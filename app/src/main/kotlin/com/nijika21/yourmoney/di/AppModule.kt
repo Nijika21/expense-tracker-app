@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.di
 
+import com.nijika21.yourmoney.domain.parser.ParserRegistry
 import com.nijika21.yourmoney.domain.time.SystemTimeProvider
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import dagger.Module
@@ -28,6 +29,15 @@ object AppModule {
     @Provides
     @Singleton
     fun provideTimeProvider(): TimeProvider = SystemTimeProvider()
+
+    /**
+     * The default parser set (§3.4). Provided rather than `@Inject`-constructed
+     * so the list stays a constructor parameter, which is what lets a test run
+     * one parser in isolation without the others' patterns interfering.
+     */
+    @Provides
+    @Singleton
+    fun provideParserRegistry(): ParserRegistry = ParserRegistry()
 
     @Provides
     @IoDispatcher

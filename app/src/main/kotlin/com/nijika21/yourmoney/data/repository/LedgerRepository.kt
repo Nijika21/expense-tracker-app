@@ -4,12 +4,16 @@ import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.data.db.entity.toEntity
+import com.nijika21.yourmoney.domain.matcher.TransferMatcher
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.Wallet
+import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
+import com.nijika21.yourmoney.domain.parser.ParsedTransaction
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -90,6 +94,82 @@ class LedgerRepository @Inject constructor(
     }
 
     /**
+     * The parser's write path — the OTOMATIS half of [catat].
+     *
+     * Kept separate rather than adding parameters to [catat] because the two
+     * have opposite contracts. A hand-logged row is whatever the user typed and
+     * is never rewritten; an automatic one carries the provenance triple
+     * (`parserId`, `parserVersion`, `rawNotificationId`) that makes a re-run over
+     * history possible (§3.4), and its `keterangan` is parser-owned and *will* be
+     * rewritten by a later parser version. `catatan` is never set here at all —
+     * that column belongs to the user, and a re-parse must not touch it (§6.8).
+     */
+    suspend fun catatOtomatis(
+        parsed: ParsedTransaction,
+        parserId: String,
+        parserVersion: Int,
+        rawNotificationId: String,
+    ): Transaction {
+        val transaction = Transaction(
+            id = UUID.randomUUID().toString(),
+            jenis = parsed.jenis,
+            nominal = parsed.nominal,
+            // The notification's own post time, not the moment we parsed it: a
+            // backlog swept at app start would otherwise stamp days-old
+            // transactions as happening now.
+            waktu = parsed.waktu,
+            walletId = parsed.walletId,
+            walletTujuanId = parsed.walletTujuanId,
+            keterangan = parsed.keterangan,
+            sumber = Sumber.OTOMATIS,
+            parserId = parserId,
+            parserVersion = parserVersion,
+            rawNotificationId = rawNotificationId,
+            matchState = if (parsed.transferCandidate) MatchState.PENDING else null,
+            createdAt = time.nowMillis(),
+        )
+        transactionDao.insert(transaction.toEntity())
+        return transaction
+    }
+
+    /** Live rows around a moment, for the duplicate check (§3.6). */
+    suspend fun liveBetween(from: Long, until: Long): List<Transaction> =
+        transactionDao.liveBetween(from, until).map { it.toDomain() }
+
+    /** Transfer candidates still waiting for a counterpart (§3.5). */
+    suspend fun openCandidates(): List<Transaction> =
+        transactionDao.openCandidates().map { it.toDomain() }
+
+    /** Live rows nothing has settled yet, for the duplicate repair pass. */
+    suspend fun unresolved(): List<Transaction> =
+        transactionDao.unresolved().map { it.toDomain() }
+
+    /** Rows waiting on a duplicate answer (§3.6 as amended). Still fully counted. */
+    fun observeDuplicateQuestions(): Flow<List<Transaction>> =
+        transactionDao.observeDuplicateQuestions().map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun transaksi(id: String): Transaction? = transactionDao.byId(id)?.toDomain()
+
+    suspend fun sudahAdaUntukRaw(rawNotificationId: String): Boolean =
+        transactionDao.existsForRaw(rawNotificationId)
+
+    /**
+     * Writes back a row the matcher or the deduplicator changed. Full-row update
+     * on purpose — unlike [setCatatan], everything these two touch is
+     * machine-owned, so there is no user text to protect from being overwritten.
+     */
+    suspend fun perbarui(transaction: Transaction) =
+        transactionDao.update(transaction.toEntity())
+
+    /** Applies a transfer merge as one unit — see `TransactionDao.applyMerge`. */
+    suspend fun terapkanPencocokan(merge: TransferMatcher.Merge) =
+        transactionDao.applyMerge(
+            pindah = merge.pindah.toEntity(),
+            absorbed = merge.absorbed.toEntity(),
+            adminFee = merge.adminFee?.toEntity(),
+        )
+
+    /**
      * Note-only write (§6.8). Deliberately its own query rather than a full row
      * update: a re-parse rewrites `keterangan`, and the note must survive that
      * untouched. Sharing an update path between the two is how notes get wiped.
@@ -149,7 +229,7 @@ class LedgerRepository @Inject constructor(
          */
         val defaultWallets = listOf(
             Wallet(
-                id = "bca",
+                id = WalletIds.BCA,
                 nama = "BCA",
                 jenis = WalletJenis.BANK,
                 terhubung = true,
@@ -158,7 +238,7 @@ class LedgerRepository @Inject constructor(
                 packageHint = "com.bca",
             ),
             Wallet(
-                id = "gopay",
+                id = WalletIds.GOPAY,
                 nama = "GoPay",
                 jenis = WalletJenis.EWALLET,
                 terhubung = true,
@@ -167,7 +247,7 @@ class LedgerRepository @Inject constructor(
                 packageHint = "com.gojek.gopay",
             ),
             Wallet(
-                id = "ovo",
+                id = WalletIds.OVO,
                 nama = "OVO",
                 jenis = WalletJenis.EWALLET,
                 terhubung = true,
@@ -176,7 +256,7 @@ class LedgerRepository @Inject constructor(
                 packageHint = "ovo.id",
             ),
             Wallet(
-                id = "shopeepay",
+                id = WalletIds.SHOPEEPAY,
                 nama = "ShopeePay",
                 jenis = WalletJenis.EWALLET,
                 terhubung = true,
@@ -187,7 +267,7 @@ class LedgerRepository @Inject constructor(
                 packageHint = "com.shopeepay.id",
             ),
             Wallet(
-                id = "tunai",
+                id = WalletIds.TUNAI,
                 nama = "Tunai",
                 jenis = WalletJenis.CASH,
                 terhubung = false,

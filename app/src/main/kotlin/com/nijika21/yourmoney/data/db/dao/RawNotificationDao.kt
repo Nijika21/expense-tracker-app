@@ -37,6 +37,22 @@ interface RawNotificationDao {
     )
     fun observeByState(state: String, limit: Int): Flow<List<RawNotificationEntity>>
 
+    /**
+     * The parse queue. Oldest first, deliberately: the transfer matcher pairs a
+     * row against ones already written, so replaying a backlog in the order it
+     * arrived reproduces what live parsing would have done. Newest-first would
+     * hand the matcher the second half of a pair before the first.
+     */
+    @Query(
+        """
+        SELECT * FROM raw_notification
+        WHERE parseState = :state
+        ORDER BY postTime ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun byState(state: String, limit: Int): List<RawNotificationEntity>
+
     @Query("SELECT COUNT(*) FROM raw_notification")
     fun observeCount(): Flow<Long>
 

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import kotlinx.coroutines.flow.Flow
@@ -72,4 +73,79 @@ interface TransactionDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM `transaction` WHERE rawNotificationId = :rawId)")
     suspend fun existsForRaw(rawId: String): Boolean
+
+    /**
+     * Live rows around a moment, for the duplicate check (§3.6). Inclusive on
+     * both ends here, unlike the half-open day window above: this is a
+     * "within N seconds either side" neighbourhood, not a calendar bucket, so a
+     * row landing exactly on the boundary is a neighbour rather than a
+     * different day's problem.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL AND waktu >= :from AND waktu <= :until
+        ORDER BY waktu ASC
+        """,
+    )
+    suspend fun liveBetween(from: Long, until: Long): List<TransactionEntity>
+
+    /**
+     * Rows waiting on a "is this the same transaction twice?" answer (§3.6 as
+     * amended). They are still counted in every total while they sit here —
+     * being unsure is not a reason to stop showing the user their own money.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL AND matchState = 'MUNGKIN_DUPLIKAT'
+        ORDER BY waktu DESC
+        """,
+    )
+    fun observeDuplicateQuestions(): Flow<List<TransactionEntity>>
+
+    /**
+     * Live rows nothing has settled yet — never checked, still waiting for a
+     * transfer counterpart, or checked and left alone. The repair pass re-runs
+     * the duplicate rule over these, so a fix to that rule reaches rows that
+     * were already written under the broken version.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL
+          AND (matchState IS NULL OR matchState = 'PENDING' OR matchState = 'UNMATCHED')
+        ORDER BY waktu ASC
+        """,
+    )
+    suspend fun unresolved(): List<TransactionEntity>
+
+    /** Transfer candidates still waiting for a counterpart (§3.5). */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL AND matchState = 'PENDING'
+        ORDER BY waktu ASC
+        """,
+    )
+    suspend fun openCandidates(): List<TransactionEntity>
+
+    /**
+     * The three writes of a transfer merge, as one unit.
+     *
+     * Atomicity is the whole point: [pindah] adds the money to the destination
+     * wallet and [absorbed] removes the row that already claimed it. Landing the
+     * first without the second is a double-counted income — exactly the bug the
+     * matcher exists to prevent — so a partial apply must not be reachable.
+     */
+    @Transaction
+    suspend fun applyMerge(
+        pindah: TransactionEntity,
+        absorbed: TransactionEntity,
+        adminFee: TransactionEntity?,
+    ) {
+        update(pindah)
+        update(absorbed)
+        if (adminFee != null) insert(adminFee)
+    }
 }
