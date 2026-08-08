@@ -1,0 +1,28 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": null,
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pemasukan sebesar IDR 150,000.00 di kategori Setoran Tunai.",
+  "bigText": null,
+  "postTime": 1786165869130,
+  "capturedAt": "2026-08-08T12:11:09+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "PINDAH_DOMPET",
+    "nominal": 150000,
+    "walletId": "tunai",
+    "walletTujuanId": "bca",
+    "keterangan": "Setor tunai",
+    "transferCandidate": false,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08.",
+    "The FIRST half of one deposit — it arrives 10.209s before the 'Berhasil - Setor Tunai' line. This is the whole reason the parser reads the category instead of stripping it: taken at face value this is a MASUK of 150.000 into BCA, and the pair would book the deposit twice.",
+    "'di kategori Setoran Tunai' is what makes it a cash movement rather than a transfer. Direction comes from Pemasukan/Pengeluaran, which is certain; only the word 'tunai' is matched inside the category — see the withdrawal fixture for why that generalisation was necessary.",
+    "No 'dari <counterparty>' clause at all, unlike the transfer sample. That is why the diary patterns are three separate regexes rather than one.",
+    "Carries 'IDR 150,000.00' — comma thousands AND a two-digit decimal, in the same string. Its own pair writes the same amount as a bare '150,000'."
+  ]
+}

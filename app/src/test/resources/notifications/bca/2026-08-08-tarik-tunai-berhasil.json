@@ -1,0 +1,26 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Berhasil - Tarik Tunai 100,000",
+  "bigText": "Berhasil - Tarik Tunai 100,000",
+  "postTime": 1786152765030,
+  "capturedAt": "2026-08-08T08:32:45+07:00",
+  "expectedSignal": "BUKAN",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "PINDAH_DOMPET",
+    "nominal": 100000,
+    "walletId": "bca",
+    "walletTujuanId": "tunai",
+    "keterangan": "Tarik tunai",
+    "transferCandidate": false,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08.",
+    "The second half of one withdrawal; its pair arrives 11.782s earlier. Same shape as the setor tunai pair, mirrored in direction: BCA loses the money, cash gains it.",
+    "11.782s is the widest real pair gap observed, and the number Deduplicator.AUTO_MERGE_MILLIS (20s) has to clear."
+  ]
+}

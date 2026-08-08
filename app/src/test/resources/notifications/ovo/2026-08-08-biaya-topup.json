@@ -1,0 +1,29 @@
+{
+  "packageName": "ovo.id",
+  "channelId": "fcm_default_channel",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "OVO",
+  "text": "Rp1.000 telah dipotong dari OVO Cash untuk biaya top up dari Bank BCA",
+  "bigText": "Rp1.000 telah dipotong dari OVO Cash untuk biaya top up dari Bank BCA",
+  "postTime": 1786189162112,
+  "capturedAt": "2026-08-08T18:39:22+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 1000,
+    "walletId": "ovo",
+    "walletTujuanId": null,
+    "keterangan": "Biaya top up",
+    "transferCandidate": false,
+    "parserId": "ovo"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. The first admin fee in the corpus, and it does not behave the way §3.5 assumed.",
+    "The real movement is BCA 11.000 -> OVO 10.000 with a 1.000 fee (confirmed by the account holder), which IS §3.5's 'outflow minus inflow = fee' shape. Only the narration differs: OVO credits the full 11.000 and charges the 1.000 separately, against OVO Cash rather than the sending bank.",
+    "So M3 books PINDAH_DOMPET(bca->ovo, 11.000) + KELUAR(ovo, 1.000), where §3.5 would give PINDAH_DOMPET(bca->ovo, 10.000) + KELUAR(bca, 1.000). Balance-identical — BCA -11.000, OVO +10.000 — differing only in which wallet carries the fee, and ours matches what OVO says happened ('dipotong dari OVO Cash').",
+    "Arrives 96ms after the topup it belongs to. It is NOT linked to that row by groupId — linking an announced fee to its parent would need its own matching pass, and M3 books it honestly as a standalone charge instead.",
+    "The text contains the words 'top up', so the fee pattern is checked BEFORE the topup pattern. One careless regex here books a Rp1.000 charge as a Rp1.000 credit.",
+    "transferCandidate is false: a fee is a charge, not one half of a movement between two wallets."
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pengeluaran sebesar IDR 10,000.00 di kategori Belanja.",
+  "bigText": "Financial Diary: Pengeluaran sebesar IDR 10,000.00 di kategori Belanja.",
+  "postTime": 1786108543632,
+  "capturedAt": "2026-08-07T20:15:43+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 10000,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "Belanja",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. This one caught a real bug.",
+    "A card purchase has NO 'dari/ke <counterparty>' clause — just a category. The parser originally required a counterparty on every non-cash Financial Diary line, so rows like this were dropped to UNRECOGNIZED: a real expense quietly missing from the ledger, which is exactly the silent failure the whole design is built to avoid.",
+    "The fix: the category becomes the keterangan when there is no counterparty. 'Belanja' is not the merchant and says less than a name would, but it is true, and it is far better than the transaction not existing.",
+    "transferCandidate is TRUE, which is NOT obvious. It was briefly set false on the theory that a counterparty-less row is always a retail purchase — then bca/2026-08-08-pengeluaran-topup-ovo turned up with exactly this structure while being the BCA half of a real OVO topup. Nothing in the text separates the two, so both stay candidates and the matcher decides. This one simply never finds a partner and ends up UNMATCHED, still the correct KELUAR it always was.",
+    "A second one of these exists on the device (IDR 20,000.00, also 'Belanja') — same shape, so it is not duplicated into the corpus."
+  ]
+}

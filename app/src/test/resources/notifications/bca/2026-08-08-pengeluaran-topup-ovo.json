@@ -1,0 +1,27 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pengeluaran sebesar IDR 11,000.00 di kategori Pembayaran.",
+  "bigText": "Financial Diary: Pengeluaran sebesar IDR 11,000.00 di kategori Pembayaran.",
+  "postTime": 1786189162902,
+  "capturedAt": "2026-08-08T18:39:22+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 11000,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "Pembayaran",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. The fixture that overturned a design decision made an hour earlier.",
+    "This is the BCA half of an OVO topup — ovo/2026-08-08-topup credits the same Rp11.000 just 886ms earlier — and it names NO counterparty at all. Structurally it is identical to bca/2026-08-07-belanja-tanpa-lawan, a card purchase, which is why the two cannot be told apart by shape.",
+    "The parser had briefly excluded counterparty-less rows from the matcher on the theory that they are always retail purchases. This one proves otherwise: excluded, it leaves a phantom Rp11.000 expense on BCA and a phantom Rp11.000 income on OVO, both in the headline figures. Now EVERY diary row is a candidate, and one that never finds a partner simply ends up UNMATCHED and stays the correct KELUAR it already was.",
+    "Category is 'Pembayaran', which does not contain 'tunai', so it is not read as a cash movement."
+  ]
+}

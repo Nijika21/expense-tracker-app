@@ -1,0 +1,28 @@
+{
+  "packageName": "com.shopeepay.id",
+  "channelId": null,
+  "template": null,
+  "title": null,
+  "text": "Pengisian saldo sebesar Rp9.500 telah ditambahkan ke ShopeePay-mu. Saldo saat ini sebesar Rp39.500.",
+  "bigText": null,
+  "postTime": 1785949200000,
+  "capturedAt": "2026-08-06T00:00:00+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 9500,
+    "walletId": "shopeepay",
+    "walletTujuanId": null,
+    "keterangan": "Isi saldo",
+    "transferCandidate": true,
+    "parserId": "shopeepay"
+  },
+  "notes": [
+    "Captured on the device 2026-08-06 and recorded verbatim in handoff.md §3; transcribed into a fixture on 2026-08-08. The text is the real wording. postTime is approximate — the exact millis were not kept, only the date — so nothing may assert on it beyond ordering.",
+    "Arrived via the standalone com.shopeepay.id, which matches the wallet's packageHint. com.shopee.id is claimed by the same parser because a receipt can come from either.",
+    "TWO amounts in one sentence, and reading the wrong one books the entire wallet balance as income. The pattern is anchored on 'Pengisian saldo sebesar' so the trailing Rp39.500 can never be picked up.",
+    "The only fixture in the corpus that states a resulting balance. Reconcile (06, M5) could check a computed balance against it. It is deliberately NOT carried on ParsedTransaction — nothing in M3 reads it, and the raw keeps it verbatim forever anyway.",
+    "transferCandidate is true: a topup is money arriving from somewhere, usually a bank that posted its own outgoing notification seconds earlier."
+  ]
+}

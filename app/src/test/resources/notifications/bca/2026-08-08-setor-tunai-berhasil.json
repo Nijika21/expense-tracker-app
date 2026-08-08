@@ -1,0 +1,29 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": null,
+  "title": "BCA mobile",
+  "text": "Berhasil - Setor Tunai 150,000",
+  "bigText": null,
+  "postTime": 1786165879339,
+  "capturedAt": "2026-08-08T12:11:19+07:00",
+  "expectedSignal": "BUKAN",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "PINDAH_DOMPET",
+    "nominal": 150000,
+    "walletId": "tunai",
+    "walletTujuanId": "bca",
+    "keterangan": "Setor tunai",
+    "transferCandidate": false,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. Nothing to redact — no personal name appears.",
+    "The SECOND half of one deposit. Its pair, bca/2026-08-08-setor-tunai-financial-diary, arrives 10.209s EARLIER — the diary line comes first, not the Berhasil line. Both must produce the identical row or the 150.000 is booked twice.",
+    "That 10.209s gap is why Deduplicator.AUTO_MERGE_MILLIS is 20s and not the 10s it was first written as: at 10s both real ATM pairs fell through into the question tier instead of merging.",
+    "Cash has no app, so the other side can never notify. Both wallets are known here, which is why this resolves to PINDAH_DOMPET immediately and never enters the transfer matcher.",
+    "Amount shape: comma thousands, no decimals, and NO Rp/IDR marker at all — unlike its own pair, which writes 'IDR 150,000.00'. Only the phrase in front of the number makes it safe to read as money.",
+    "expectedSignal is BUKAN even though this is a real transaction: TransactionSignal needs an Rp/IDR marker to see an amount and there is none. Harmless, and worth keeping as evidence — the classifier gates neither storage nor parsing, and only decides what happens to notifications NO parser claims."
+  ]
+}

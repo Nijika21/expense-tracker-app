@@ -18,9 +18,24 @@ against this directory, and every bug report becomes a new file here permanently
   are what the parser has to read. Unredacted dumps stay in the gitignored
   `corpus-raw/` at the repo root.
 - **`expectedSignal`** is the `TransactionSignal` verdict, asserted today by
-  `TransactionSignalTest`. `expectedParse` is deliberately absent until M3
-  defines the parse outcome type; adding it now would be inventing an M3 shape
-  before the parsers exist.
+  `TransactionSignalTest`. **`expectedParse`** is the registry's verdict, added
+  in M3 once there was a shape to record — `outcome` is `PARSED`, `IGNORED` or
+  `NOT_MINE`, plus the fields of the resulting row. `ParserCorpusTest` runs the
+  whole directory against it, so **a new bank wording is a new file here and
+  never a change to the test**.
+
+  The two verdicts are independent and may disagree. `bca/2026-08-08-setor-tunai-berhasil`
+  parses into a real transaction while classifying as `BUKAN`, because
+  `TransactionSignal` needs an `Rp`/`IDR` marker to see an amount and that
+  wording has none. That is harmless: the classifier gates neither storage nor
+  parsing, and only decides what happens to notifications *no* parser claims.
+
+- **Two tiers of evidence, and the difference is recorded per file.** Most
+  fixtures are verbatim adb dumps. The `2026-08-08` BCA ones are
+  **user-reported** — read off the phone and typed into a session, with no
+  channel or template captured. Their `notes` say so on the first line, and
+  `handoff.md` §6 item 12 tracks confirming them properly. Nothing below that
+  tier belongs here at all.
 
 ## What the first four files already taught us
 
@@ -41,3 +56,17 @@ against this directory, and every bug report becomes a new file here permanently
   is *Dompet Anak Bangsa* — GoPay's legal entity. So the BCA side of a GoPay
   topup is recognisable by that mask, which is a stronger matching hint than the
   amount alone.
+- **One ATM operation fires two notifications** (added 2026-08-08). A cardless
+  setor tunai sends `Berhasil - Setor tunai 150,000` *and* `Financial Diary:
+  Pemasukan sebesar IDR 150,000 di kategori Setoran Tunai`, seconds apart, for
+  the same 150.000. Read at face value that is a `PINDAH_DOMPET` plus a `MASUK`
+  — the deposit booked twice. `BcaParser` reads the **category** instead of
+  stripping it: a category mentioning *tunai* means the diary line is describing
+  the same cash movement, so both wordings emit a byte-identical row and
+  `Deduplicator` collapses them inside its 10 s auto-merge tier. The two ATM
+  fixtures exist precisely to keep that true.
+- **The same wording carries an amount marker in one notification and not in
+  the other.** `Berhasil - Setor tunai 150,000` has no `Rp`/`IDR` at all, which
+  is why `AmountNormalizer` accepts a bare number and the *parser* supplies the
+  safety by anchoring on the phrase in front of it. Nothing may hand that
+  function a number pulled out of arbitrary prose.

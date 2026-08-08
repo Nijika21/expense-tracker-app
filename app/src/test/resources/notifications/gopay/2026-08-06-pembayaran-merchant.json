@@ -8,6 +8,16 @@
   "postTime": 1785949053867,
   "capturedAt": "2026-08-06T00:57:33+07:00",
   "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 26374,
+    "walletId": "gopay",
+    "walletTujuanId": null,
+    "keterangan": "PT KEPO SOLUSI INDONESIA",
+    "transferCandidate": false,
+    "parserId": "gopay"
+  },
   "notes": [
     "A plain KELUAR from GoPay. Nothing to match, no pair.",
     "The merchant is the legal entity name, not a storefront name — keterangan will read 'PT KEPO SOLUSI INDONESIA' unless it gets prettified later.",

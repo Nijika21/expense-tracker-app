@@ -8,6 +8,9 @@
   "postTime": 1785949053779,
   "capturedAt": "2026-08-06T00:57:33+07:00",
   "expectedSignal": "BUKAN",
+  "expectedParse": {
+    "outcome": "NOT_MINE"
+  },
   "notes": [
     "The negative fixture that matters most: it arrived 88ms before a real receipt, on the same channel, from the same package.",
     "'26 GoPay Coins' is a bare number with a currency-shaped word next to it. Anything that treats a number as an amount without a Rp/IDR marker will book 26 rupiah of income that never existed.",

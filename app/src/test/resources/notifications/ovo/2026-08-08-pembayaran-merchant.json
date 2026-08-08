@@ -1,0 +1,27 @@
+{
+  "packageName": "ovo.id",
+  "channelId": "fcm_default_channel",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "OVO",
+  "text": "Yay, pembayaran sebesar Rp6.671 di PT KEPO SOLUSI INDONESIA telah berhasil 🥳✨",
+  "bigText": "Yay, pembayaran sebesar Rp6.671 di PT KEPO SOLUSI INDONESIA telah berhasil 🥳✨",
+  "postTime": 1786189327196,
+  "capturedAt": "2026-08-08T18:42:07+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 6671,
+    "walletId": "ovo",
+    "walletTujuanId": null,
+    "keterangan": "PT KEPO SOLUSI INDONESIA",
+    "transferCandidate": false,
+    "parserId": "ovo"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. Emoji included — tidying them out would defeat the purpose.",
+    "Merchant is introduced by 'di', not 'ke' as GoPay writes it, and the sentence is wrapped in marketing voice OVO is free to rewrite ('Yay, …🥳✨'). The pattern anchors on the verb and ends at 'telah berhasil', so the trailing emoji sit outside the capture.",
+    "Same merchant as gopay/2026-08-06-pembayaran-merchant — PT KEPO SOLUSI INDONESIA — through a different wallet. Useful the day something tries to reconcile merchants across sources.",
+    "A shop is not one of this user's wallets, so this is never a transfer candidate no matter how the amounts line up."
+  ]
+}

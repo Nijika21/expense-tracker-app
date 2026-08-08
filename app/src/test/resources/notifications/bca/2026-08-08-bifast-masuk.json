@@ -1,0 +1,28 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Dana masuk melalui layanan BI-Fast sebesar Rp 10,000.00",
+  "bigText": "Dana masuk melalui layanan BI-Fast sebesar Rp 10,000.00",
+  "postTime": 1786189228745,
+  "capturedAt": "2026-08-08T18:40:28+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 10000,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "Transfer masuk",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. A THIRD double-notification shape, after the ATM pair and the topup pair.",
+    "One incoming interbank transfer arrives twice: this, and bca/2026-08-08-pemasukan-bifast-diary 1.431s EARLIER. Both parse to a MASUK of Rp10.000 into BCA, so Deduplicator collapses them well inside the auto-merge window. The diary copy survives, which is the better outcome — it names the sender rather than the payment rail.",
+    "Left unparsed this just sat in the UNRECOGNIZED queue forever, which is the argument for handling it rather than ignoring it.",
+    "'Rp 10,000.00' — a SPACE after Rp, comma thousands, two decimals. BCA writes Rp both with and without the space, in the same app, on the same day.",
+    "keterangan is 'Transfer masuk' because this wording names the rail, not the person. Honest, and it rarely surfaces since the diary twin usually wins."
+  ]
+}

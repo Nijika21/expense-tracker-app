@@ -1,0 +1,28 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pemasukan sebesar IDR 10,000.00 dari VISI**ET INTE***SI di kategori Transfer Rekening.",
+  "bigText": "Financial Diary: Pemasukan sebesar IDR 10,000.00 dari VISI**ET INTE***SI di kategori Transfer Rekening.",
+  "postTime": 1786189227314,
+  "capturedAt": "2026-08-08T18:40:27+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 10000,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "VISI**ET INTE***SI",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. Untouched: 'VISI**ET INTE***SI' is a company mask written by the bank, not a personal name.",
+    "THE MASK NAMES A WALLET: 'VISI**ET INTE***SI' is PT Visionet Internasional — OVO's legal entity — exactly as '***PET **AK ***GSA' is Dompet Anak Bangsa for GoPay. So this Rp10.000 is an OVO->BCA transfer arriving.",
+    "Its OVO half does not exist. OVO sends NOTHING for an outgoing bank transfer, not even the fee: the account holder moved 10.000 and was charged 2.500, and all 12.500 left OVO with zero notifications. So this row correctly finds no counterpart and expires UNMATCHED, and OVO's computed balance overstates by 12.500 until Reconcile (06, M5) can fix it. The mask is the only evidence anywhere in the app that the money came from OVO.",
+    "The first half of an incoming BI-Fast transfer; bca/2026-08-08-bifast-masuk repeats the same Rp10.000 1.431s later. Arriving first is what makes this the copy that survives deduplication, and it is the better one to keep because it names the sender.",
+    "A THIRD mask shape: 'VISI**ET INTE***SI' masks from the middle of each word and leaves four leading characters on the first, unlike '***PET **AK ***GSA' and '**TRA **UNG ***KTR'. Nothing may assume a mask position, length or asterisk count."
+  ]
+}

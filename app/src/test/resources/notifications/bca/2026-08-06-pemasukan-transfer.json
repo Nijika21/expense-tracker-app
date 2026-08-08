@@ -8,6 +8,16 @@
   "postTime": 1785949114623,
   "capturedAt": "2026-08-06T00:58:34+07:00",
   "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 8127,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "***PET **AK ***GSA",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
   "notes": [
     "The incoming half of the GoPay -> BCA transfer; its pair is gopay/2026-08-06-transfer-keluar, 2.639s earlier.",
     "Amount shape is the opposite of GoPay's: 'IDR ' with a space, comma thousands, two decimals. Both normalise to 8127 whole rupiah.",

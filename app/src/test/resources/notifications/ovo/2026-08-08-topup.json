@@ -1,0 +1,28 @@
+{
+  "packageName": "ovo.id",
+  "channelId": "fcm_default_channel",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "OVO",
+  "text": "Top up sebesar Rp11.000 melalui Bank BCA, telah berhasil",
+  "bigText": "Top up sebesar Rp11.000 melalui Bank BCA, telah berhasil",
+  "postTime": 1786189162016,
+  "capturedAt": "2026-08-08T18:39:22+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 11000,
+    "walletId": "ovo",
+    "walletTujuanId": null,
+    "keterangan": "Top up",
+    "transferCandidate": true,
+    "parserId": "ovo"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. The account holder ran this transaction on purpose to produce a wording, having paid real fees for it.",
+    "THE SECOND LIVE TRANSFER PAIR, and much tighter than the first: bca/2026-08-08-pengeluaran-topup-ovo debits the same Rp11.000 just 886ms later. The corpus's other pair is 2.639s.",
+    "Deliberately NOT resolved to PINDAH_DOMPET here even though the text names the source ('melalui Bank BCA'). BCA posts its own outgoing notification, so claiming both sides unilaterally would double-count the outflow. The matcher owns this.",
+    "Its BCA half carries NO counterparty — just 'di kategori Pembayaran'. That is why every BCA diary row is a transfer candidate regardless of whether it names anyone: excluding counterparty-less rows left a phantom expense AND a phantom income here.",
+    "OVO's fee is charged separately and announced on its own (ovo/2026-08-08-biaya-topup), 96ms after this one — it is NOT the §3.5 'outflow minus inflow' gap. Both sides of this pair are exactly Rp11.000."
+  ]
+}

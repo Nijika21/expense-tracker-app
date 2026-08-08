@@ -82,12 +82,15 @@ class SourceRegistryTest {
     }
 
     @Test
-    fun `the two sources confirmed on hardware stay verified`() {
+    fun `the sources confirmed on hardware stay verified`() {
         // A regression guard with a purpose: if a refactor resets these, M3 has
         // no idea which package names were guesses and which were proven.
         val verified = SourceRegistry.candidates.filter { it.verified }.map { it.packageName }
         assertTrue("com.bca lost its verified flag", "com.bca" in verified)
         assertTrue("com.gojek.gopay lost its verified flag", "com.gojek.gopay" in verified)
+        // Confirmed 2026-08-06 by a real topup; each of these now has a parser
+        // written against its captured wording.
+        assertTrue("com.shopeepay.id lost its verified flag", "com.shopeepay.id" in verified)
     }
 
     @Test
@@ -95,8 +98,8 @@ class SourceRegistryTest {
         val unproven = listOf(
             "com.bca.mybca.omni.android",
             "com.gojek.app",
-            "ovo.id",
-            "com.shopeepay.id",
+            // The wallet's own app has delivered; the Shopee app it is embedded
+            // in has not, so it stays a candidate rather than evidence.
             "com.shopee.id",
         )
         for (pkg in unproven) {

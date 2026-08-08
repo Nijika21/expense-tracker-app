@@ -8,6 +8,16 @@
   "postTime": 1785949111984,
   "capturedAt": "2026-08-06T00:58:32+07:00",
   "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "KELUAR",
+    "nominal": 8127,
+    "walletId": "gopay",
+    "walletTujuanId": null,
+    "keterangan": "BCA NAMA PENERIMA",
+    "transferCandidate": true,
+    "parserId": "gopay"
+  },
   "notes": [
     "The outgoing half of a GoPay -> BCA transfer. Its pair is bca/2026-08-06-pemasukan-transfer, 2.6s later.",
     "Recipient name redacted; the original read 'BCA <full name>'. The 'BCA ' prefix is GoPay's, not part of the name.",

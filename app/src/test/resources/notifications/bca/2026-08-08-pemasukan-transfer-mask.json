@@ -1,0 +1,27 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pemasukan sebesar IDR 180,000.00 dari **TRA **UNG ***KTR di kategori Transfer Rekening.",
+  "bigText": "Financial Diary: Pemasukan sebesar IDR 180,000.00 dari **TRA **UNG ***KTR di kategori Transfer Rekening.",
+  "postTime": 1786182438985,
+  "capturedAt": "2026-08-08T16:47:18+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "MASUK",
+    "nominal": 180000,
+    "walletId": "bca",
+    "walletTujuanId": null,
+    "keterangan": "**TRA **UNG ***KTR",
+    "transferCandidate": true,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. Untouched: the mask is the bank's, not a personal name, and per the corpus rules bank-side masking stays exactly as written.",
+    "A second mask shape, three months after the first. '**TRA **UNG ***KTR' hides a different number of leading characters per word than '***PET **AK ***GSA' does, so nothing may assume a fixed mask length or a fixed asterisk count.",
+    "The counterparty IS present here, so this row is a transfer candidate — the contrast with bca/2026-08-07-belanja-tanpa-lawan, which is the same wording minus the 'dari' clause and is NOT a candidate.",
+    "Category 'Transfer Rekening' contains no 'tunai', so it stays a plain MASUK rather than being read as a cash movement."
+  ]
+}

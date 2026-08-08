@@ -2,7 +2,36 @@ package com.nijika21.yourmoney.domain.model
 
 enum class Sumber { OTOMATIS, MANUAL }
 
-enum class MatchState { PENDING, MATCHED, UNMATCHED, DUPLICATE }
+/**
+ * Where a row sits in the transfer/duplicate resolution described in §3.5–§3.6.
+ *
+ * Stored as text, so adding a value costs no migration.
+ */
+enum class MatchState {
+    /** A transfer candidate, still waiting for its counterpart. */
+    PENDING,
+
+    /** Merged into a `PINDAH_DOMPET`, or is one. */
+    MATCHED,
+
+    /** The window closed with no counterpart. Stays a plain MASUK/KELUAR. */
+    UNMATCHED,
+
+    /** Confirmed a duplicate of an earlier row. Out of every figure, still auditable. */
+    DUPLICATE,
+
+    /**
+     * *Looks* like a duplicate of an earlier row and is waiting on a human.
+     *
+     * §3.6 says to merge these outright. It is not safe to: the rule cannot
+     * tell one transaction reported twice apart from two real transactions of
+     * the same amount, to the same place, a few seconds apart — and a silent
+     * merge of the second kind deletes money the user actually spent. So the
+     * row stays fully counted until someone says otherwise (declared deviation,
+     * `handoff.md` §5).
+     */
+    MUNGKIN_DUPLIKAT,
+}
 
 /**
  * One ledger row.

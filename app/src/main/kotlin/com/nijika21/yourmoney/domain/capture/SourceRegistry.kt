@@ -42,11 +42,26 @@ object SourceRegistry {
                 "channel promotional_notifications — the channel is useless for " +
                 "filtering, receipts and ads share it.",
         ),
-        Candidate("ovo.id", "OVO"),
+        Candidate(
+            packageName = "ovo.id",
+            label = "OVO",
+            verified = true,
+            note = "2026-08-08: \"Top up sebesar Rp11.000 melalui Bank BCA, telah berhasil\", " +
+                "\"Rp1.000 telah dipotong dari OVO Cash untuk biaya top up dari Bank BCA\" and " +
+                "\"Yay, pembayaran sebesar Rp6.671 di … telah berhasil 🥳✨\", all on " +
+                "fcm_default_channel. A transfer OUT to a bank sends nothing at all — only its fee.",
+        ),
         // Both, because the receipt can come from either: the standalone wallet
         // app or the Shopee app it is embedded in. An entry that never fires
         // costs nothing; the missing one is what loses transactions.
-        Candidate("com.shopeepay.id", "ShopeePay"),
+        Candidate(
+            packageName = "com.shopeepay.id",
+            label = "ShopeePay",
+            verified = true,
+            note = "2026-08-06: \"Pengisian saldo sebesar Rp9.500 telah ditambahkan ke " +
+                "ShopeePay-mu. Saldo saat ini sebesar Rp39.500.\" — dot thousands like " +
+                "GoPay, and the only wording so far that states a resulting balance.",
+        ),
         Candidate("com.shopee.id", "Shopee (ShopeePay)"),
     )
 

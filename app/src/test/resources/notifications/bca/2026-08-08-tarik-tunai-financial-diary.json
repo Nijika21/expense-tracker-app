@@ -1,0 +1,28 @@
+{
+  "packageName": "com.bca",
+  "channelId": "bca_mobile_1",
+  "template": "android.app.Notification$BigTextStyle",
+  "title": "BCA mobile",
+  "text": "Financial Diary: Pengeluaran sebesar IDR 100,000.00 di kategori Uang Tunai.",
+  "bigText": "Financial Diary: Pengeluaran sebesar IDR 100,000.00 di kategori Uang Tunai.",
+  "postTime": 1786152753248,
+  "capturedAt": "2026-08-08T08:32:33+07:00",
+  "expectedSignal": "TRANSAKSI",
+  "expectedParse": {
+    "outcome": "PARSED",
+    "jenis": "PINDAH_DOMPET",
+    "nominal": 100000,
+    "walletId": "bca",
+    "walletTujuanId": "tunai",
+    "keterangan": "Tarik tunai",
+    "transferCandidate": false,
+    "parserId": "bca"
+  },
+  "notes": [
+    "Verbatim, off `dumpsys notification --noredact` on 2026-08-08. THE fixture that justifies a design decision made before it existed.",
+    "The withdrawal category is 'Uang Tunai' — NOT 'Tarik Tunai', which is what a reasonable person would have hardcoded. The parser matches only the word 'tunai' inside the category precisely because this text was unknown when it was written, and the guess would have been wrong.",
+    "Direction is carried by Pengeluaran, which was always certain, so the mirrored wallets fall out correctly without knowing the category text at all.",
+    "The first half of the withdrawal pair; 'Berhasil - Tarik Tunai 100,000' follows 11.782s later.",
+    "A second, unpaired copy of this exact wording exists on the device at 2026-08-08T12:09:30 — a different withdrawal 3.6 hours later. It is 3.6h away from anything else, far outside the 60s duplicate window, so the two never interfere."
+  ]
+}
