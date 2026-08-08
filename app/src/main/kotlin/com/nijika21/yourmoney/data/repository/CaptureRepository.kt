@@ -12,6 +12,8 @@ import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,6 +45,23 @@ class CaptureRepository @Inject constructor(
     private val time: TimeProvider,
 ) {
 
+    private val gate = Mutex()
+
+    /**
+     * One capture at a time.
+     *
+     * The `sbnKey` + content-hash check below is a read followed by a write, and
+     * the two callers — the live `onNotificationPosted` and the shade backfill on
+     * connect — launch into the same multi-threaded application scope and can be
+     * looking at the same notification at once. Both would see "not stored yet"
+     * and both would insert. `@Insert(onConflict = IGNORE)` cannot save it: the
+     * primary key is a fresh UUID every time, so there is no conflict to ignore.
+     *
+     * The result is two raw rows for one notification, which become two ledger
+     * rows with *different* raw ids — so `Deduplicator` does look at them, but
+     * only auto-merges within 20 s; past that the app asks the user about a
+     * duplicate it created itself.
+     */
     suspend fun capture(
         packageName: String,
         sbnKey: String,
@@ -50,18 +69,18 @@ class CaptureRepository @Inject constructor(
         text: String?,
         bigText: String?,
         postTime: Long,
-    ): CaptureResult {
+    ): CaptureResult = gate.withLock {
         // The privacy boundary, checked first and before anything is written.
         // Only whitelisted packages ever have their content persisted, even
         // though the listener permission exposes the entire stream.
         if (!SourceRegistry.isCaptured(packageName)) {
             discoveredDao.record(packageName, time.nowMillis())
-            return CaptureResult.DISCOVERED_ONLY
+            return@withLock CaptureResult.DISCOVERED_ONLY
         }
 
         val contentHash = ContentHasher.hash(packageName, title, text, bigText)
         if (rawDao.existsBySbnKeyAndHash(sbnKey, contentHash)) {
-            return CaptureResult.DUPLICATE
+            return@withLock CaptureResult.DUPLICATE
         }
 
         rawDao.insert(
@@ -81,7 +100,7 @@ class CaptureRepository @Inject constructor(
                 receivedAt = time.nowMillis(),
             ),
         )
-        return CaptureResult.STORED
+        CaptureResult.STORED
     }
 
     fun observeRecent(limit: Int = 200): Flow<List<RawNotification>> =

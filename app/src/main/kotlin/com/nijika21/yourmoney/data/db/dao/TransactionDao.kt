@@ -51,7 +51,7 @@ interface TransactionDao {
         """
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL AND waktu >= :from AND waktu < :until
-        ORDER BY waktu DESC
+        ORDER BY waktu DESC, id ASC
         """,
     )
     fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>>
@@ -85,7 +85,7 @@ interface TransactionDao {
         """
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL AND waktu >= :from AND waktu <= :until
-        ORDER BY waktu ASC
+        ORDER BY waktu ASC, id ASC
         """,
     )
     suspend fun liveBetween(from: Long, until: Long): List<TransactionEntity>
@@ -99,7 +99,7 @@ interface TransactionDao {
         """
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL AND matchState = 'MUNGKIN_DUPLIKAT'
-        ORDER BY waktu DESC
+        ORDER BY waktu DESC, id ASC
         """,
     )
     fun observeDuplicateQuestions(): Flow<List<TransactionEntity>>
@@ -115,7 +115,7 @@ interface TransactionDao {
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL
           AND (matchState IS NULL OR matchState = 'PENDING' OR matchState = 'UNMATCHED')
-        ORDER BY waktu ASC
+        ORDER BY waktu ASC, id ASC
         """,
     )
     suspend fun unresolved(): List<TransactionEntity>
@@ -125,13 +125,62 @@ interface TransactionDao {
         """
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL AND matchState = 'PENDING'
-        ORDER BY waktu ASC
+        ORDER BY waktu ASC, id ASC
         """,
     )
     suspend fun openCandidates(): List<TransactionEntity>
 
     /**
-     * The three writes of a transfer merge, as one unit.
+     * Column-scoped writes for the matcher and the deduplicator.
+     *
+     * These replace full-row `@Update`s built from a list snapshot. That pattern
+     * wrote all 17 columns from an object read at some earlier point, so anything
+     * another writer changed in between was silently reverted — a row the user
+     * had just deleted came back from the dead with `deletedAt = null` and
+     * started counting again, and a note typed during a sweep was overwritten
+     * with the snapshot's old `catatan`. The note case is exactly what
+     * [updateCatatan] exists to prevent; the machine-owned path simply never got
+     * the same treatment.
+     *
+     * Every one of them is also guarded on `deletedAt IS NULL`, which turns "do
+     * not touch a deleted row" from a convention into something the database
+     * enforces.
+     */
+    @Query(
+        """
+        UPDATE `transaction` SET matchState = :state, editedAt = :now
+        WHERE id = :id AND deletedAt IS NULL
+        """,
+    )
+    suspend fun setMatchState(id: String, state: String?, now: Long)
+
+    /** `COALESCE` so an existing group is never re-pointed — see `TransferMatcher.merge`. */
+    @Query(
+        """
+        UPDATE `transaction`
+        SET matchState = :state, groupId = COALESCE(groupId, :groupId), editedAt = :now
+        WHERE id = :id AND deletedAt IS NULL
+        """,
+    )
+    suspend fun setMatchStateAndGroup(id: String, state: String?, groupId: String?, now: Long)
+
+    /** Confirming a duplicate: out of every figure, still on the record (§6.4). */
+    @Query(
+        """
+        UPDATE `transaction`
+        SET matchState = :state, groupId = COALESCE(groupId, :groupId),
+            deletedAt = :now, editedAt = :now
+        WHERE id = :id AND deletedAt IS NULL
+        """,
+    )
+    suspend fun markResolvedAndDeleted(id: String, state: String, groupId: String?, now: Long)
+
+    /** Links a twin to a freshly minted group without disturbing anything else. */
+    @Query("UPDATE `transaction` SET groupId = :groupId WHERE id = :id AND groupId IS NULL")
+    suspend fun linkToGroupIfUnlinked(id: String, groupId: String)
+
+    /**
+     * The two writes of a transfer merge, as one unit.
      *
      * Atomicity is the whole point: [pindah] adds the money to the destination
      * wallet and [absorbed] removes the row that already claimed it. Landing the
@@ -139,13 +188,8 @@ interface TransactionDao {
      * matcher exists to prevent — so a partial apply must not be reachable.
      */
     @Transaction
-    suspend fun applyMerge(
-        pindah: TransactionEntity,
-        absorbed: TransactionEntity,
-        adminFee: TransactionEntity?,
-    ) {
+    suspend fun applyMerge(pindah: TransactionEntity, absorbed: TransactionEntity) {
         update(pindah)
         update(absorbed)
-        if (adminFee != null) insert(adminFee)
     }
 }

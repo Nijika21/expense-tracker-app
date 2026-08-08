@@ -104,6 +104,17 @@ class TxNotificationListenerService : NotificationListenerService() {
         // Worth a log: on OEM skins this is the symptom of the app being
         // battery-killed, which is exactly what setup step 4 exists to prevent.
         Log.w(TAG, "Listener disconnected — capture is DOWN until it reconnects.")
+
+        // Ask for the binding back instead of waiting to be offered it. Left
+        // alone the system rebinds on its own schedule, which on this OEM can be
+        // a long time — and every notification posted while unbound is
+        // unrecoverable unless it is still in the shade when we return. The whole
+        // architecture around this file (shade backfill, repair sweeps, setup
+        // step 4) assumes XOS kills us; this is the one lever that was not being
+        // pulled.
+        runCatching {
+            requestRebind(ComponentName(this, TxNotificationListenerService::class.java))
+        }.onFailure { Log.e(TAG, "requestRebind failed", it) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

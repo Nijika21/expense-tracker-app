@@ -13,7 +13,10 @@ import com.nijika21.yourmoney.domain.parser.Deduplicator
 import com.nijika21.yourmoney.domain.parser.ParseOutcome
 import com.nijika21.yourmoney.domain.parser.ParserRegistry
 import com.nijika21.yourmoney.domain.time.TimeProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +30,23 @@ data class ParseRun(
     val autoDeduped: Int = 0,
     val flaggedForReview: Int = 0,
     val expired: Int = 0,
-)
+    /**
+     * Raws that threw and were left BARU for the next sweep.
+     *
+     * Counted rather than swallowed. A throwing parser used to be the one way a
+     * transaction could vanish with **no** evidence anywhere: the raw stayed
+     * BARU, the exception went to `getOrDefault`, and diagnostics read
+     * `parsed=0 unrecognized=0` — indistinguishable from an empty queue. That is
+     * strictly worse than the UNRECOGNIZED path, which exists precisely so a
+     * wording nobody handles stays visible.
+     */
+    val failed: Int = 0,
+    /** The most recent failure, so diagnostics can say *what* broke, not just that something did. */
+    val lastError: String? = null,
+) {
+    /** Raws this run moved out of BARU. Drives the drain loop's termination. */
+    val settled: Int get() = parsed + ignored + unrecognized
+}
 
 /**
  * The second half of the ingestion pipeline (TDD §3.3): raws in, ledger rows out.
@@ -52,6 +71,31 @@ class ParsingRepository @Inject constructor(
 ) {
 
     /**
+     * One sweep at a time, whoever asked.
+     *
+     * Every stage here is a read-modify-write over a whole-table snapshot, and
+     * three places start one independently — app start, the shade backfill on
+     * listener connect, and every captured notification — all into an
+     * application scope backed by a multi-threaded dispatcher. The overlap is not
+     * exotic; it *is* the cold-start sequence, because the process is starting
+     * precisely because the system is binding the listener.
+     *
+     * Concurrently, three things break. Two sweeps both read a raw as unparsed
+     * and both write a row for it — `sudahAdaUntukRaw` is a check-then-act, the
+     * ids are fresh UUIDs so `ABORT` never fires, and `Deduplicator` deliberately
+     * refuses to merge two rows off one raw, so the double count is permanent.
+     * Two rows both find the same open counterpart and both merge against it,
+     * soft-deleting two inflows for one transfer. And [expireStaleCandidates]
+     * writes a stale snapshot over a merge that landed in between, turning a
+     * `PINDAH_DOMPET` back into a plain KELUAR while its other half stays
+     * deleted.
+     *
+     * A single lock closes all three. It is cheap: the work is IO-bound and there
+     * is no second sweep worth running in parallel with the first.
+     */
+    private val gate = Mutex()
+
+    /**
      * Rows the deduplicator could not settle on its own. Still counted in every
      * total while they wait — see [Deduplicator].
      */
@@ -63,16 +107,17 @@ class ParsingRepository @Inject constructor(
      * out of every figure (it stays on the record); false restores it to an
      * ordinary transaction and stops asking.
      */
-    suspend fun answerDuplicateQuestion(id: String, sameTransaction: Boolean) {
-        val row = ledger.transaksi(id) ?: return
-        if (row.matchState != MatchState.MUNGKIN_DUPLIKAT) return
+    suspend fun answerDuplicateQuestion(id: String, sameTransaction: Boolean) = gate.withLock {
+        val row = ledger.transaksi(id) ?: return@withLock
+        if (row.matchState != MatchState.MUNGKIN_DUPLIKAT) return@withLock
         val now = time.nowMillis()
-        ledger.perbarui(
+        ledger.terapkanKeputusan(
             if (sameTransaction) {
                 Deduplicator.confirm(row, row.groupId, now)
             } else {
                 Deduplicator.reject(row, now)
             },
+            now,
         )
     }
 
@@ -84,12 +129,59 @@ class ParsingRepository @Inject constructor(
      * continues, because a single malformed row must not stop the rest of the
      * queue from reaching the ledger.
      */
-    suspend fun parsePending(limit: Int = 500): ParseRun {
+    suspend fun parsePending(limit: Int = 500): ParseRun = gate.withLock { drainPending(limit) }
+
+    /**
+     * The body of [parsePending], without the lock, so the sweep can reuse it.
+     * [gate] is not reentrant — calling the public method from inside the lock
+     * would deadlock the whole pipeline on the first app start.
+     *
+     * **Drains the queue before expiring anything.** The old version parsed one
+     * batch of [limit] and then immediately closed every stale candidate, so with
+     * a backlog larger than a batch — three days of XOS killing the app is enough
+     * — a transfer's first half was expired to UNMATCHED before its counterpart
+     * was ever read, and `isOpenCandidate` requires PENDING, so the pair could
+     * never merge afterwards. That is a phantom expense *and* a phantom income,
+     * the exact double-wrong figure the matcher exists to prevent. Nothing
+     * re-invoked the sweep either, so the remainder sat BARU until the next
+     * notification happened to arrive.
+     */
+    private suspend fun drainPending(limit: Int): ParseRun {
         var run = ParseRun()
-        for (entity in rawDao.byState(ParseState.BARU.name, limit)) {
-            run = runCatching { parseOne(entity.toDomain(), run) }.getOrDefault(run)
+        while (true) {
+            val batch = rawDao.byState(ParseState.BARU.name, limit)
+            if (batch.isEmpty()) break
+
+            val settledBefore = run.settled
+            for (entity in batch) {
+                run = attemptParse(entity.toDomain(), run)
+            }
+
+            // Every raw in the batch threw, so the same rows would come back
+            // forever. Stop and let the failure count report it.
+            if (run.settled == settledBefore) break
+            if (batch.size < limit) break
         }
         return run.copy(expired = expireStaleCandidates())
+    }
+
+    /**
+     * One raw, with its failure recorded rather than discarded. Each raw is
+     * independent: one that throws is left BARU and the sweep continues, because
+     * a single malformed row must not stop the rest of the queue reaching the
+     * ledger.
+     */
+    private suspend fun attemptParse(raw: RawNotification, run: ParseRun): ParseRun = try {
+        parseOne(raw, run)
+    } catch (cancellation: CancellationException) {
+        // Never swallowed: `runCatching` used to catch this too, so a cancelled
+        // sweep kept grinding through the whole queue instead of unwinding.
+        throw cancellation
+    } catch (failure: Throwable) {
+        run.copy(
+            failed = run.failed + 1,
+            lastError = "${raw.packageName}: ${failure::class.simpleName}: ${failure.message}",
+        )
     }
 
     /**
@@ -111,14 +203,14 @@ class ParsingRepository @Inject constructor(
      * changes outcome when a new build with different parsers has been
      * installed, which is exactly when the app starts.
      */
-    suspend fun sweepIncludingUnrecognized(limit: Int = 500): ParseRun {
+    suspend fun sweepIncludingUnrecognized(limit: Int = 500): ParseRun = gate.withLock {
         var run = ParseRun()
         for (entity in rawDao.byState(ParseState.UNRECOGNIZED.name, limit)) {
-            run = runCatching { parseOne(entity.toDomain(), run) }.getOrDefault(run)
+            run = attemptParse(entity.toDomain(), run)
         }
-        val fresh = parsePending(limit)
+        val fresh = drainPending(limit)
         val repaired = redetectDuplicates()
-        return ParseRun(
+        ParseRun(
             parsed = run.parsed + fresh.parsed,
             ignored = run.ignored + fresh.ignored,
             unrecognized = run.unrecognized + fresh.unrecognized,
@@ -127,6 +219,8 @@ class ParsingRepository @Inject constructor(
             flaggedForReview = run.flaggedForReview + fresh.flaggedForReview +
                 repaired.flaggedForReview,
             expired = fresh.expired,
+            failed = run.failed + fresh.failed,
+            lastError = fresh.lastError ?: run.lastError,
         )
     }
 
@@ -160,16 +254,16 @@ class ParsingRepository @Inject constructor(
 
             val now = time.nowMillis()
             val groupId = twin.groupId ?: UUID.randomUUID().toString()
-            if (twin.groupId == null) ledger.perbarui(twin.copy(groupId = groupId))
+            if (twin.groupId == null) ledger.tautkanKeGrup(twin.id, groupId)
 
             run = when (Deduplicator.verdictFor(current, twin)) {
                 Deduplicator.Verdict.AUTO_MERGE -> {
-                    ledger.perbarui(Deduplicator.confirm(current, groupId, now))
+                    ledger.terapkanKeputusan(Deduplicator.confirm(current, groupId, now), now)
                     run.copy(autoDeduped = run.autoDeduped + 1)
                 }
 
                 Deduplicator.Verdict.ASK -> {
-                    ledger.perbarui(Deduplicator.flag(current, twin, groupId, now))
+                    ledger.terapkanKeputusan(Deduplicator.flag(current, twin, groupId, now), now)
                     run.copy(flaggedForReview = run.flaggedForReview + 1)
                 }
             }
@@ -255,17 +349,17 @@ class ParsingRepository @Inject constructor(
         val groupId = twin.groupId ?: UUID.randomUUID().toString()
         // Both halves carry the link, so the pair is reconstructible from either
         // side — a question that can only name one of the two rows is useless.
-        if (twin.groupId == null) ledger.perbarui(twin.copy(groupId = groupId))
+        if (twin.groupId == null) ledger.tautkanKeGrup(twin.id, groupId)
 
         return when (Deduplicator.verdictFor(row, twin)) {
             Deduplicator.Verdict.AUTO_MERGE -> {
-                ledger.perbarui(Deduplicator.confirm(row, groupId, now))
+                ledger.terapkanKeputusan(Deduplicator.confirm(row, groupId, now), now)
                 Deduped(run.copy(autoDeduped = run.autoDeduped + 1), surviving = null)
             }
 
             Deduplicator.Verdict.ASK -> {
                 val flagged = Deduplicator.flag(row, twin, groupId, now)
-                ledger.perbarui(flagged)
+                ledger.terapkanKeputusan(flagged, now)
                 // Still counted in full, so it is still a legitimate transfer half.
                 Deduped(run.copy(flaggedForReview = run.flaggedForReview + 1), flagged)
             }
@@ -282,7 +376,6 @@ class ParsingRepository @Inject constructor(
             a = row,
             b = counterpart,
             groupId = UUID.randomUUID().toString(),
-            feeId = UUID.randomUUID().toString(),
             now = time.nowMillis(),
         ) ?: return run
 
@@ -303,7 +396,7 @@ class ParsingRepository @Inject constructor(
         var expired = 0
         for (candidate in ledger.openCandidates()) {
             if (!TransferMatcher.isExpired(candidate, now)) continue
-            ledger.perbarui(TransferMatcher.expire(candidate, now))
+            ledger.terapkanKeputusan(TransferMatcher.expire(candidate, now), now)
             expired++
         }
         return expired

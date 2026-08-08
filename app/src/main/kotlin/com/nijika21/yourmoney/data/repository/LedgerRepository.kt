@@ -89,6 +89,9 @@ class LedgerRepository @Inject constructor(
             sumber = Sumber.MANUAL,
             createdAt = now,
         )
+        require(transaction.movesMoneyCoherently) {
+            "$jenis with walletTujuanId=$walletTujuanId would not balance"
+        }
         transactionDao.insert(transaction.toEntity())
         return transaction
     }
@@ -128,6 +131,9 @@ class LedgerRepository @Inject constructor(
             matchState = if (parsed.transferCandidate) MatchState.PENDING else null,
             createdAt = time.nowMillis(),
         )
+        require(transaction.movesMoneyCoherently) {
+            "${parsed.jenis} from parser $parserId would not balance"
+        }
         transactionDao.insert(transaction.toEntity())
         return transaction
     }
@@ -161,12 +167,42 @@ class LedgerRepository @Inject constructor(
     suspend fun perbarui(transaction: Transaction) =
         transactionDao.update(transaction.toEntity())
 
+    /**
+     * Applies a [Deduplicator]/[TransferMatcher] decision by writing **only** the
+     * columns that decision owns.
+     *
+     * The pure functions still compute the outcome as a whole [Transaction] —
+     * that is what makes them testable without a database — but persisting that
+     * object wholesale would carry a stale `deletedAt` and a stale `catatan` back
+     * to disk with it. Here only the resolution columns travel.
+     */
+    suspend fun terapkanKeputusan(decided: Transaction, now: Long) {
+        val state = decided.matchState?.name
+        when {
+            decided.deletedAt != null ->
+                transactionDao.markResolvedAndDeleted(
+                    id = decided.id,
+                    state = state ?: MatchState.DUPLICATE.name,
+                    groupId = decided.groupId,
+                    now = now,
+                )
+
+            decided.groupId != null ->
+                transactionDao.setMatchStateAndGroup(decided.id, state, decided.groupId, now)
+
+            else -> transactionDao.setMatchState(decided.id, state, now)
+        }
+    }
+
+    /** Links a row to a group without touching anything else it owns. */
+    suspend fun tautkanKeGrup(id: String, groupId: String) =
+        transactionDao.linkToGroupIfUnlinked(id, groupId)
+
     /** Applies a transfer merge as one unit — see `TransactionDao.applyMerge`. */
     suspend fun terapkanPencocokan(merge: TransferMatcher.Merge) =
         transactionDao.applyMerge(
             pindah = merge.pindah.toEntity(),
             absorbed = merge.absorbed.toEntity(),
-            adminFee = merge.adminFee?.toEntity(),
         )
 
     /**

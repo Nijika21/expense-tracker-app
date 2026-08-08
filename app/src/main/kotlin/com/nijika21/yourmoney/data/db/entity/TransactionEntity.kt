@@ -57,7 +57,13 @@ fun TransactionEntity.toDomain(): Transaction = Transaction(
     parserId = parserId,
     parserVersion = parserVersion,
     rawNotificationId = rawNotificationId,
-    matchState = matchState?.let { MatchState.valueOf(it) },
+    // Resolved by lookup, never `valueOf`. This column is text precisely so a new
+    // MatchState costs no migration — which means the schema version does not
+    // change either, so an older build opens the database happily and then meets
+    // a value it has never heard of. `valueOf` would throw inside a Room `Flow`
+    // and take out every row in the query along with the screen, for one cell.
+    // An unknown resolution reads as "unresolved", which every caller handles.
+    matchState = matchState?.let { stored -> MatchState.entries.firstOrNull { it.name == stored } },
     groupId = groupId,
     createdAt = createdAt,
     editedAt = editedAt,

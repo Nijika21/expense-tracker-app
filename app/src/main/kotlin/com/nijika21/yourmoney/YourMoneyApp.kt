@@ -13,9 +13,21 @@ import javax.inject.Inject
 @HiltAndroidApp
 class YourMoneyApp : Application() {
 
-    @Inject lateinit var ledgerRepository: LedgerRepository
+    /**
+     * `Lazy`, not a direct injection, and that is the whole point of the comment
+     * below.
+     *
+     * Injecting the repositories outright made Hilt build the object graph on the
+     * **main thread** inside `onCreate`, before the `scope.launch` below ever
+     * ran: a repository needs a DAO, a DAO needs the database, and
+     * `provideDatabase` does `System.loadLibrary("sqlcipher")`, a synchronous
+     * `SharedPreferences` load and a hardware-backed Keystore unwrap in its body.
+     * Room's own main-thread check never fires, because none of that is a query.
+     * Dereferencing inside the coroutine is what actually keeps the promise.
+     */
+    @Inject lateinit var ledgerRepository: dagger.Lazy<LedgerRepository>
 
-    @Inject lateinit var parsingRepository: ParsingRepository
+    @Inject lateinit var parsingRepository: dagger.Lazy<ParsingRepository>
 
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
@@ -26,7 +38,7 @@ class YourMoneyApp : Application() {
         // the time a screen renders, and blocking startup on a DB open would cost
         // the cold-start budget in §10 for nothing.
         scope.launch {
-            runCatching { ledgerRepository.seedWalletsIfEmpty() }
+            runCatching { ledgerRepository.get().seedWalletsIfEmpty() }
                 .onFailure { Log.e("YM.App", "Wallet seed failed", it) }
 
             // Drains whatever the listener captured while the app was not
@@ -35,7 +47,7 @@ class YourMoneyApp : Application() {
             // recognise (§3.4's repair path). Ordered after the seed on purpose:
             // a parsed row names a wallet, and naming one that has not been
             // written yet would be a foreign key into nothing.
-            runCatching { parsingRepository.sweepIncludingUnrecognized() }
+            runCatching { parsingRepository.get().sweepIncludingUnrecognized() }
                 .onFailure { Log.e("YM.App", "Parse sweep failed", it) }
         }
     }
