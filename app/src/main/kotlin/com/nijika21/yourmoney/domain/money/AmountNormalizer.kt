@@ -63,6 +63,16 @@ object AmountNormalizer {
         }
 
         if (digitsPart.isEmpty()) return null
+
+        // Once the decimal tail is gone, exactly one character may still be doing
+        // the grouping. Both means the string is not a shape any of these sources
+        // writes, and [grouped] alone would wave it through: `10,000.000` matches
+        // as 10 + `,000` + `.000` and returns **ten million for ten thousand**.
+        // That is the 1000x error this whole file's null-rather-than-guess rule
+        // exists to prevent, and it is one wording rewrite away — BCA already
+        // writes two decimals, and a third would land here.
+        if (digitsPart.contains('.') && digitsPart.contains(',')) return null
+
         if (!digitsPart.matches(grouped) && !digitsPart.matches(plain)) return null
 
         // Truncating the fraction rather than rounding it is deliberate: the only

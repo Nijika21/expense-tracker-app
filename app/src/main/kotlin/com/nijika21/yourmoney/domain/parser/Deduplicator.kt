@@ -72,7 +72,7 @@ object Deduplicator {
             .filter { other ->
                 other.id != row.id &&
                     other.deletedAt == null &&
-                    other.waktu <= row.waktu &&
+                    isEarlier(other, row) &&
                     row.waktu - other.waktu <= WINDOW_MILLIS &&
                     other.walletId == row.walletId &&
                     // Destination matters for PINDAH_DOMPET: two transfers of the
@@ -88,12 +88,40 @@ object Deduplicator {
                     !sameRaw(other, row)
             }
             // The closest one, so a question names the row a human will actually
-            // recognise as the other half of the pair.
-            .maxByOrNull { it.waktu }
+            // recognise as the other half of the pair. Ties broken on id for the
+            // same reason [isEarlier] exists.
+            .maxWithOrNull(compareBy({ it.waktu }, { it.id }))
     }
 
+    /**
+     * A strict total order, so "earlier" is never true in both directions.
+     *
+     * With a plain `<=` two rows sharing a millisecond were each other's earlier
+     * twin, and which one got deleted came down to whichever SQLite happened to
+     * return first — so the surviving row was not reproducible. On an incoming
+     * BCA transfer that is not academic: one copy names the sender
+     * (`VISI**ET INTE***SI`) and the other only names the rail, and the coin
+     * flip could keep the useless one.
+     */
+    private fun isEarlier(candidate: Transaction, row: Transaction): Boolean =
+        candidate.waktu < row.waktu ||
+            (candidate.waktu == row.waktu && candidate.id < row.id)
+
+    /**
+     * Automatic merging requires that both rows came from the same kind of
+     * source. A hand-typed row and a parsed row that happen to agree are the one
+     * case this rule genuinely cannot read: the user may have logged the very
+     * transaction the parser later found (merge is right), or logged a different
+     * one of the same size (merge destroys it). `sameRaw` cannot separate them
+     * either — a manual row has no raw at all, so that guard is always false
+     * here. Unsure means ask, which is what the second tier is for.
+     */
     fun verdictFor(row: Transaction, twin: Transaction): Verdict =
-        if (row.waktu - twin.waktu <= AUTO_MERGE_MILLIS) Verdict.AUTO_MERGE else Verdict.ASK
+        if (row.sumber == twin.sumber && row.waktu - twin.waktu <= AUTO_MERGE_MILLIS) {
+            Verdict.AUTO_MERGE
+        } else {
+            Verdict.ASK
+        }
 
     /**
      * Marks [row] as needing an answer. It is **not** deleted and **not**
@@ -126,9 +154,15 @@ object Deduplicator {
             editedAt = now,
         )
 
-    /** The human said no: two real transactions that happened to look alike. */
+    /**
+     * The human said no: two real transactions that happened to look alike.
+     *
+     * Lands on [MatchState.BUKAN_DUPLIKAT] rather than back on `null`, so the
+     * answer is a fact about the row instead of the absence of one. `null` means
+     * "never examined", which is exactly what the repair pass goes looking for.
+     */
     fun reject(row: Transaction, now: Long): Transaction =
-        row.copy(matchState = null, editedAt = now)
+        row.copy(matchState = MatchState.BUKAN_DUPLIKAT, editedAt = now)
 
     /**
      * A row already **resolved** — merged into a transfer, or already answered —
@@ -146,7 +180,12 @@ object Deduplicator {
         row.deletedAt == null &&
             when (row.matchState) {
                 null, MatchState.PENDING, MatchState.UNMATCHED -> true
-                MatchState.MATCHED, MatchState.DUPLICATE, MatchState.MUNGKIN_DUPLIKAT -> false
+                MatchState.MATCHED,
+                MatchState.DUPLICATE,
+                MatchState.MUNGKIN_DUPLIKAT,
+                // Answered. Asking again is how the question became unanswerable.
+                MatchState.BUKAN_DUPLIKAT,
+                -> false
             }
 
     private fun sameRaw(a: Transaction, b: Transaction): Boolean =

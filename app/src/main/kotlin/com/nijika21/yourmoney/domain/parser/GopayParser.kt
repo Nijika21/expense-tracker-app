@@ -38,7 +38,7 @@ class GopayParser : NotificationParser {
     override val packages: Set<String> = setOf("com.gojek.gopay")
 
     override fun parse(raw: RawNotification): ParseOutcome {
-        val body = raw.bigText?.takeIf { it.isNotBlank() } ?: raw.text ?: return ParseOutcome.NotMine
+        val body = raw.body() ?: return ParseOutcome.NotMine
 
         transferOut.find(body)?.let { match ->
             val nominal = AmountNormalizer.parse(match.groupValues[1]) ?: return ParseOutcome.NotMine
@@ -82,8 +82,8 @@ class GopayParser : NotificationParser {
     private companion object {
         /** `Rp8.127 udah dikirim ke BCA NAMA PENERIMA.` */
         val transferOut = Regex(
-            """(Rp\s*[\d.,]+)\s+udah\s+dikirim\s+ke\s+(.+?)\.?\s*$""",
-            RegexOption.IGNORE_CASE,
+            """(Rp\s*[\d.,]*\d)\s+udah\s+dikirim\s+ke\s+(.+?)\.?\s*$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
         )
 
         /**
@@ -92,8 +92,8 @@ class GopayParser : NotificationParser {
          * freely, so the anchor is the verb, never the start of the string.
          */
         val merchantPayment = Regex(
-            """barusan\s+bayar\s+(Rp\s*[\d.,]+)\s+ke\s+(.+?)\.?\s*$""",
-            RegexOption.IGNORE_CASE,
+            """barusan\s+bayar\s+(Rp\s*[\d.,]*\d)\s+ke\s+(.+?)\.?\s*$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
         )
     }
 }

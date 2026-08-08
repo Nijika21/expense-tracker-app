@@ -38,7 +38,7 @@ class TransferMatcherTest {
 
     @Test
     fun `the live corpus pair collapses into one transfer`() {
-        val merge = TransferMatcher.merge(gopayOut, bcaIn, "g1", "f1", NOW)
+        val merge = TransferMatcher.merge(gopayOut, bcaIn, "g1", NOW)
         assertNotNull(merge)
         requireNotNull(merge)
 
@@ -47,8 +47,6 @@ class TransferMatcherTest {
         assertEquals(WalletIds.BCA, merge.pindah.walletTujuanId)
         assertEquals(8127L, merge.pindah.nominal)
         assertEquals(MatchState.MATCHED, merge.pindah.matchState)
-        // No gap between the two amounts, so no fee row.
-        assertNull(merge.adminFee)
     }
 
     @Test
@@ -56,14 +54,14 @@ class TransferMatcherTest {
         // A brand-new id would have to point at one of two raws and would strand
         // the other; a later re-parse would then produce a second copy of a
         // transfer that is already in the ledger.
-        val merge = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", "f1", NOW))
+        val merge = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", NOW))
         assertEquals(gopayOut.id, merge.pindah.id)
         assertEquals(gopayOut.rawNotificationId, merge.pindah.rawNotificationId)
     }
 
     @Test
     fun `the absorbed half leaves the ledger but stays on the record`() {
-        val merge = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", "f1", NOW))
+        val merge = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", NOW))
         assertEquals(bcaIn.id, merge.absorbed.id)
         assertNotNull("must stop counting, or the income is doubled", merge.absorbed.deletedAt)
         assertEquals("g1", merge.absorbed.groupId)
@@ -72,44 +70,50 @@ class TransferMatcherTest {
 
     @Test
     fun `argument order does not change the result`() {
-        val forwards = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", "f1", NOW))
-        val backwards = requireNotNull(TransferMatcher.merge(bcaIn, gopayOut, "g1", "f1", NOW))
+        val forwards = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", NOW))
+        val backwards = requireNotNull(TransferMatcher.merge(bcaIn, gopayOut, "g1", NOW))
         assertEquals(forwards.pindah, backwards.pindah)
         assertEquals(forwards.absorbed, backwards.absorbed)
     }
 
     @Test
-    fun `a shortfall becomes an admin fee row linked by groupId`() {
-        // A topup: the bank sends 12.000, the wallet receives 9.500.
+    fun `a shortfall is not a transfer`() {
+        // §3.5 would read this as a 9.500 transfer plus a 2.500 admin fee. No
+        // wallet on this device has ever behaved that way: the amounts always
+        // agree, and a fee arrives as its own notification (OVO's Rp1.000).
+        // Inferring one from a gap is a guess, and the guess costs a real
+        // transaction — so this pair stays two rows and becomes a question.
         val bankOut = row("out", Jenis.KELUAR, 12_000, WalletIds.BCA, LIVE_PAIR_START)
         val walletIn =
             row("in", Jenis.MASUK, 9_500, WalletIds.SHOPEEPAY, LIVE_PAIR_START + 4_000)
 
-        val merge = requireNotNull(TransferMatcher.merge(bankOut, walletIn, "g1", "f1", NOW))
+        assertNull(TransferMatcher.findCounterpart(bankOut, listOf(walletIn)))
+        assertNull(TransferMatcher.merge(bankOut, walletIn, "g1", NOW))
+    }
 
-        // nominal is the INFLOW amount — what actually landed (§3.5).
-        assertEquals(9_500L, merge.pindah.nominal)
+    @Test
+    fun `an unrelated purchase never pairs with a topup`() {
+        // The regression this whole rule exists for. BcaParser deliberately
+        // offers every Financial Diary row as a candidate — including card
+        // purchases naming nobody — so under the old ±10.000 tolerance an
+        // ordinary Rp50.000 purchase and an unrelated Rp45.000 topup a minute
+        // later merged into an invented transfer plus an invented Rp5.000 fee,
+        // quietly removing 45.000 from both of the day's headline figures.
+        val purchase = row("buy", Jenis.KELUAR, 50_000, WalletIds.BCA, LIVE_PAIR_START)
+        val topup =
+            row("top", Jenis.MASUK, 45_000, WalletIds.SHOPEEPAY, LIVE_PAIR_START + 60_000)
 
-        val fee = requireNotNull(merge.adminFee)
-        assertEquals(2_500L, fee.nominal)
-        assertEquals(Jenis.KELUAR, fee.jenis)
-        assertEquals("the fee leaves the sending wallet", WalletIds.BCA, fee.walletId)
-        assertEquals("biaya admin", fee.keterangan)
-        assertEquals("g1", fee.groupId)
-        assertEquals("g1", merge.pindah.groupId)
+        assertNull(TransferMatcher.findCounterpart(purchase, listOf(topup)))
     }
 
     @Test
     fun `a merge moves no money in or out of the ledger`() {
         // The invariant that matters: whatever the merge does to the shape of the
         // rows, every wallet's balance has to end up exactly where it started.
-        val bankOut = row("out", Jenis.KELUAR, 12_000, WalletIds.BCA, LIVE_PAIR_START)
-        val walletIn =
-            row("in", Jenis.MASUK, 9_500, WalletIds.SHOPEEPAY, LIVE_PAIR_START + 4_000)
-        val before = netByWallet(listOf(bankOut, walletIn))
+        val before = netByWallet(listOf(gopayOut, bcaIn))
 
-        val merge = requireNotNull(TransferMatcher.merge(bankOut, walletIn, "g1", "f1", NOW))
-        val after = netByWallet(listOfNotNull(merge.pindah, merge.absorbed, merge.adminFee))
+        val merge = requireNotNull(TransferMatcher.merge(gopayOut, bcaIn, "g1", NOW))
+        val after = netByWallet(listOf(merge.pindah, merge.absorbed))
 
         assertEquals(before, after)
     }
@@ -136,17 +140,27 @@ class TransferMatcherTest {
     }
 
     @Test
-    fun `receiving more than was sent is not a transfer`() {
-        // Money cannot appear in transit. This is two separate transactions.
-        val tooMuch = bcaIn.copy(nominal = 9_000)
-        assertNull(TransferMatcher.findCounterpart(gopayOut, listOf(tooMuch)))
+    fun `only identical amounts pair`() {
+        // Off in either direction, by any distance, is two transactions. One
+        // rupiah out is enough — there is no tolerance left to lean on.
+        for (nominal in listOf(8_126L, 8_128L, 9_000L, 100_000L)) {
+            assertNull(
+                "$nominal must not pair with 8127",
+                TransferMatcher.findCounterpart(gopayOut, listOf(bcaIn.copy(nominal = nominal))),
+            )
+        }
+        assertNotNull(TransferMatcher.findCounterpart(gopayOut, listOf(bcaIn)))
     }
 
     @Test
-    fun `a gap larger than any plausible fee is not a transfer`() {
-        val bankOut = row("out", Jenis.KELUAR, 100_000, WalletIds.BCA, LIVE_PAIR_START)
-        val walletIn = row("in", Jenis.MASUK, 9_500, WalletIds.SHOPEEPAY, LIVE_PAIR_START + 1_000)
-        assertNull(TransferMatcher.findCounterpart(bankOut, listOf(walletIn)))
+    fun `the closest candidate in time is chosen`() {
+        // Two equally valid counterparts: with firstOrNull the winner was
+        // whichever the query happened to return first.
+        val nearer = bcaIn.copy(id = "near", waktu = LIVE_PAIR_START + 3_000)
+        val further = bcaIn.copy(id = "far", waktu = LIVE_PAIR_START + 40_000)
+
+        assertEquals("near", TransferMatcher.findCounterpart(gopayOut, listOf(nearer, further))?.id)
+        assertEquals("near", TransferMatcher.findCounterpart(gopayOut, listOf(further, nearer))?.id)
     }
 
     @Test

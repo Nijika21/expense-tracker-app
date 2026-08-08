@@ -52,7 +52,7 @@ class OvoParser : NotificationParser {
     override val packages: Set<String> = setOf("ovo.id")
 
     override fun parse(raw: RawNotification): ParseOutcome {
-        val body = raw.bigText?.takeIf { it.isNotBlank() } ?: raw.text ?: return ParseOutcome.NotMine
+        val body = raw.body() ?: return ParseOutcome.NotMine
 
         // Fee first. Its text also contains the words "top up", and checking the
         // topup pattern first would be one careless regex away from booking the
@@ -112,12 +112,12 @@ class OvoParser : NotificationParser {
 
     private companion object {
         val topup = Regex(
-            """Top\s*up\s+sebesar\s+(Rp\s*[\d.,]+)""",
+            """Top\s*up\s+sebesar\s+(Rp\s*[\d.,]*\d)""",
             RegexOption.IGNORE_CASE,
         )
 
         val topupFee = Regex(
-            """(Rp\s*[\d.,]+)\s+telah\s+dipotong\s+dari\s+OVO\s+Cash""",
+            """(Rp\s*[\d.,]*\d)\s+telah\s+dipotong\s+dari\s+OVO\s+Cash""",
             RegexOption.IGNORE_CASE,
         )
 
@@ -127,7 +127,7 @@ class OvoParser : NotificationParser {
          * anchor is the verb rather than the start of the string.
          */
         val payment = Regex(
-            """pembayaran\s+sebesar\s+(Rp\s*[\d.,]+)\s+di\s+(.+?)\s+telah\s+berhasil""",
+            """pembayaran\s+sebesar\s+(Rp\s*[\d.,]*\d)\s+di\s+(.+?)\s+telah\s+berhasil""",
             RegexOption.IGNORE_CASE,
         )
     }

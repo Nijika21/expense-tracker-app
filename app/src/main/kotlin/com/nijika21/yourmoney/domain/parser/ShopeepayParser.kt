@@ -31,7 +31,7 @@ class ShopeepayParser : NotificationParser {
     override val packages: Set<String> = setOf("com.shopeepay.id", "com.shopee.id")
 
     override fun parse(raw: RawNotification): ParseOutcome {
-        val body = raw.bigText?.takeIf { it.isNotBlank() } ?: raw.text ?: return ParseOutcome.NotMine
+        val body = raw.body() ?: return ParseOutcome.NotMine
 
         val match = topup.find(body) ?: return ParseOutcome.NotMine
         val nominal = AmountNormalizer.parse(match.groupValues[1]) ?: return ParseOutcome.NotMine
@@ -58,7 +58,7 @@ class ShopeepayParser : NotificationParser {
          * Getting that backwards would book the whole wallet balance as income.
          */
         val topup = Regex(
-            """Pengisian\s+saldo\s+sebesar\s+(Rp\s*[\d.,]+)""",
+            """Pengisian\s+saldo\s+sebesar\s+(Rp\s*[\d.,]*\d)""",
             RegexOption.IGNORE_CASE,
         )
     }

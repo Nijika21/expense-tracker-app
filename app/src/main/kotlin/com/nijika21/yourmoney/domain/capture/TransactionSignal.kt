@@ -106,6 +106,22 @@ object TransactionSignal {
         "penawaran",
     )
 
+    /**
+     * The promo vocabulary as whole words.
+     *
+     * Plain `contains` matched inside longer words, and the veto is not
+     * cost-free: a `BUKAN` verdict files the raw as IGNORED (see
+     * `ParsingRepository`), which takes it **out of the work queue** rather than
+     * leaving it visible as an unrecognised wording. So `"menang"` hiding inside
+     * `"menangani"` was enough to make a new bank wording disappear — the exact
+     * opposite of the never-lose-a-transaction rule the classifier serves.
+     *
+     * The haystack is already lowercased by [classify].
+     */
+    private val promoPattern = Regex(
+        promoWords.joinToString(separator = "|") { """\b${Regex.escape(it.trim())}\b""" },
+    )
+
     fun classify(title: String?, text: String?, bigText: String?): CaptureSignal {
         val haystack = listOfNotNull(title, text, bigText)
             .joinToString(separator = " ")
@@ -119,7 +135,7 @@ object TransactionSignal {
         // transactions. The errors are not symmetric — a false positive costs a
         // glance at the M3 queue, a false negative loses a transaction silently.
         if (completionPhrases.any { it in haystack }) return CaptureSignal.TRANSAKSI
-        if (promoWords.any { it in haystack }) return CaptureSignal.BUKAN
+        if (promoPattern.containsMatchIn(haystack)) return CaptureSignal.BUKAN
 
         return CaptureSignal.MUNGKIN
     }

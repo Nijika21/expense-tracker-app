@@ -43,7 +43,7 @@ class BcaParser : NotificationParser {
     override val packages: Set<String> = setOf("com.bca")
 
     override fun parse(raw: RawNotification): ParseOutcome {
-        val body = raw.bigText?.takeIf { it.isNotBlank() } ?: raw.text ?: return ParseOutcome.NotMine
+        val body = raw.body() ?: return ParseOutcome.NotMine
 
         cashOperation(body, raw)?.let { return it }
         financialDiary(body, raw)?.let { return it }
@@ -179,9 +179,9 @@ class BcaParser : NotificationParser {
          * at all, which is safe only because the phrase in front of it anchors it.
          */
         val cashOperations: List<Pair<Regex, CashMovement>> = listOf(
-            Regex("""Berhasil\s*[-–—]?\s*Tarik\s+Tunai\s+([\d.,]+)""", RegexOption.IGNORE_CASE) to
+            Regex("""Berhasil\s*[-–—]?\s*Tarik\s+Tunai\s+([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
                 tarikTunai,
-            Regex("""Berhasil\s*[-–—]?\s*Setor\s+Tunai\s+([\d.,]+)""", RegexOption.IGNORE_CASE) to
+            Regex("""Berhasil\s*[-–—]?\s*Setor\s+Tunai\s+([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
                 setorTunai,
         )
 
@@ -192,20 +192,37 @@ class BcaParser : NotificationParser {
          * transfer sample has both.
          */
         val diaryHead = Regex(
-            """Financial\s+Diary:\s*(Pemasukan|Pengeluaran)\s+sebesar\s+IDR\s*([\d.,]+)""",
+            """Financial\s+Diary:\s*(Pemasukan|Pengeluaran)\s+sebesar\s+IDR\s*([\d.,]*\d)""",
             RegexOption.IGNORE_CASE,
         )
 
-        val diaryKategori = Regex("""di\s+kategori\s+(.+?)\.?\s*$""", RegexOption.IGNORE_CASE)
+        /**
+         * Ends at the first full stop or newline rather than running to the end
+         * of the body, which is load-bearing twice over.
+         *
+         * The old `(.+?)\.?\s*$` was lazy but still had to reach `$`, so it
+         * swallowed whatever followed: `di kategori Belanja. Butuh uang tunai?
+         * Tarik di ATM.` yielded the category *"Belanja. Butuh uang tunai? Tarik
+         * di ATM"*, which contains "tunai" — and the cash branch below then books
+         * an ordinary card purchase as `PINDAH_DOMPET bca→tunai`, inflating the
+         * cash balance and hiding the spending. One promotional sentence in BCA's
+         * copy was enough.
+         *
+         * The same anchor also failed on any body with a second line (`$` is not
+         * MULTILINE and `.` does not cross `\n`), which returned no category at
+         * all and dropped confirmed cash rows into UNRECOGNIZED.
+         */
+        val diaryKategori = Regex("""di\s+kategori\s+([^.\n]+)""", RegexOption.IGNORE_CASE)
 
+        /** MULTILINE so a trailing second line cannot hide the counterparty. */
         val diaryCounterparty = Regex(
             """\s(?:dari|ke)\s+(.+?)(?:\s+di\s+kategori\s|\.?\s*$)""",
-            RegexOption.IGNORE_CASE,
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
         )
 
         /** Note the space after `Rp` here — BCA writes it both ways. */
         val biFast = Regex(
-            """Dana\s+masuk\s+melalui\s+layanan\s+BI-Fast\s+sebesar\s+(Rp\s*[\d.,]+)""",
+            """Dana\s+masuk\s+melalui\s+layanan\s+BI-Fast\s+sebesar\s+(Rp\s*[\d.,]*\d)""",
             RegexOption.IGNORE_CASE,
         )
     }

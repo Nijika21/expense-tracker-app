@@ -79,4 +79,30 @@ class AmountNormalizerTest {
         assertEquals(0L, AmountNormalizer.parse("Rp0"))
         assertEquals(0L, AmountNormalizer.parse("IDR 0.00"))
     }
+
+    @Test
+    fun `two separators in grouping position are declined, not multiplied by a thousand`() {
+        // The worst bug this file can have, and it was reachable. A trailing group
+        // of three digits is treated as thousands, so "10,000.000" kept its whole
+        // tail and matched the grouped pattern as 10 + ",000" + ".000" —
+        // returning TEN MILLION for ten thousand. BCA already writes two
+        // decimals; a copy change to three would have landed exactly here.
+        assertNull(AmountNormalizer.parse("10,000.000"))
+        assertNull(AmountNormalizer.parse("1,000.000"))
+        assertNull(AmountNormalizer.parse("IDR 10,000.000"))
+
+        // The legitimate mixes still work: the decimal tail is dropped first, so
+        // only one separator is left doing the grouping.
+        assertEquals(8127L, AmountNormalizer.parse("IDR 8,127.00"))
+        assertEquals(1000L, AmountNormalizer.parse("Rp1.000,50"))
+        assertEquals(1234567L, AmountNormalizer.parse("1.234.567,89"))
+    }
+
+    @Test
+    fun `a trailing sentence period does not reach the parser`() {
+        // Guards the parser-side fix rather than this file: the amount captures
+        // are `[\d.,]*\d`, so a full stop after the figure is left behind. Were
+        // one to arrive anyway, declining is the right answer.
+        assertNull(AmountNormalizer.parse("Rp 10,000.00."))
+    }
 }

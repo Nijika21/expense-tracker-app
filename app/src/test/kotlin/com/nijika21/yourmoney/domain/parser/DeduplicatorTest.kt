@@ -81,8 +81,53 @@ class DeduplicatorTest {
         val flagged = Deduplicator.flag(second, twin, "g1", NOW)
 
         val kept = Deduplicator.reject(flagged, NOW)
-        assertNull("rejecting must clear the flag, not leave it pending", kept.matchState)
-        assertNull(kept.deletedAt)
+        assertEquals(MatchState.BUKAN_DUPLIKAT, kept.matchState)
+        assertNull("both rows keep counting", kept.deletedAt)
+        assertEquals(second.nominal, kept.nominal)
+    }
+
+    @Test
+    fun `an answered question is never asked again`() {
+        // The bug: reject() used to clear the state back to null, and null is
+        // precisely what the repair pass looks for ("never examined"). Every
+        // filter still matched, the verdict was still ASK, and the same groupId
+        // came back — so the identical question reappeared on the next app start,
+        // and the one after that, forever.
+        val second = row("b", waktu = T0 + 30_000)
+        val twin = requireNotNull(Deduplicator.findEarlierTwin(second, listOf(first)))
+        val answered = Deduplicator.reject(Deduplicator.flag(second, twin, "g1", NOW), NOW)
+
+        assertNull(
+            "a row the user has ruled on must not be re-flagged",
+            Deduplicator.findEarlierTwin(answered, listOf(first)),
+        )
+    }
+
+    @Test
+    fun `a hand-typed row is never merged away without asking`() {
+        // Two rows that agree but come from different kinds of source are the one
+        // case this rule genuinely cannot read: the user may have logged the very
+        // transaction the parser later found, or a different one of the same
+        // size. `sameRaw` cannot separate them either — a manual row has no raw —
+        // so the only safe verdict is a question.
+        val typed = row("a", waktu = T0, sumber = Sumber.MANUAL)
+        val parsed = row("b", waktu = T0 + 5_000, sumber = Sumber.OTOMATIS)
+
+        val twin = requireNotNull(Deduplicator.findEarlierTwin(parsed, listOf(typed)))
+        assertEquals(Deduplicator.Verdict.ASK, Deduplicator.verdictFor(parsed, twin))
+    }
+
+    @Test
+    fun `rows sharing a millisecond resolve in exactly one direction`() {
+        // With a plain `<=` each row was the other's earlier twin, so which one
+        // got deleted came down to whichever SQLite returned first. On an
+        // incoming BCA transfer that is not academic: one copy names the sender
+        // and the other only names the rail.
+        val a = row("aaa", waktu = T0)
+        val b = row("bbb", waktu = T0)
+
+        assertNotNull(Deduplicator.findEarlierTwin(b, listOf(a)))
+        assertNull(Deduplicator.findEarlierTwin(a, listOf(b)))
     }
 
     @Test
@@ -160,7 +205,13 @@ class DeduplicatorTest {
     @Test
     fun `rows already resolved are not asked about again`() {
         val second = row("b", waktu = T0 + 3_000)
-        for (state in listOf(MatchState.MATCHED, MatchState.DUPLICATE, MatchState.MUNGKIN_DUPLIKAT)) {
+        val settled = listOf(
+            MatchState.MATCHED,
+            MatchState.DUPLICATE,
+            MatchState.MUNGKIN_DUPLIKAT,
+            MatchState.BUKAN_DUPLIKAT,
+        )
+        for (state in settled) {
             assertNull(
                 "$state should be settled already",
                 Deduplicator.findEarlierTwin(second.copy(matchState = state), listOf(first)),
@@ -198,6 +249,7 @@ class DeduplicatorTest {
         nominal: Long = 150_000,
         walletId: String = WalletIds.BCA,
         tujuan: String? = null,
+        sumber: Sumber = Sumber.OTOMATIS,
     ) = Transaction(
         id = id,
         jenis = jenis,
@@ -206,7 +258,7 @@ class DeduplicatorTest {
         walletId = walletId,
         walletTujuanId = tujuan,
         keterangan = "fixture",
-        sumber = Sumber.OTOMATIS,
+        sumber = sumber,
         parserId = "test",
         parserVersion = 1,
         rawNotificationId = "raw-$id",

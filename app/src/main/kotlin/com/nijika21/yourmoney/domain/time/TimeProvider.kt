@@ -18,12 +18,22 @@ interface TimeProvider {
     fun zone(): ZoneId
 }
 
-class SystemTimeProvider(
-    override val clock: Clock = Clock.systemDefaultZone(),
-) : TimeProvider {
-    override fun nowMillis(): Long = clock.millis()
+/**
+ * Resolves the zone on **every** call rather than freezing it at construction.
+ *
+ * `Clock.systemDefaultZone()` captures `ZoneId.systemDefault()` once, and this is
+ * a `@Singleton`, so the zone used to be fixed for the life of the process. Fly
+ * from Jakarta to Tokyo without the app being killed and every calendar bucket
+ * keeps using UTC+7: a purchase at 00:30 local lands on yesterday, and the cash
+ * reminder nags about a day that is already finished. `nowMillis` was never
+ * affected — epoch millis carry no zone — so only the day-shaped functions drift,
+ * which is exactly the kind of bug that looks like a data problem.
+ */
+class SystemTimeProvider : TimeProvider {
+    override val clock: Clock get() = Clock.system(ZoneId.systemDefault())
+    override fun nowMillis(): Long = System.currentTimeMillis()
     override fun today(): LocalDate = LocalDate.now(clock)
-    override fun zone(): ZoneId = clock.zone
+    override fun zone(): ZoneId = ZoneId.systemDefault()
 }
 
 /** Test double. Kept in main so both unit and instrumentation tests can use it. */

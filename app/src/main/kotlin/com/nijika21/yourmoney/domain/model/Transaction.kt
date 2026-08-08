@@ -31,6 +31,18 @@ enum class MatchState {
      * `handoff.md` §5).
      */
     MUNGKIN_DUPLIKAT,
+
+    /**
+     * A human looked at a [MUNGKIN_DUPLIKAT] and said the two rows are different
+     * transactions. **Terminal** — that is the entire point.
+     *
+     * The first version cleared the flag back to `null` instead, which put the
+     * row straight back into the pool the repair pass re-examines. Every filter
+     * still matched, the verdict was still ASK, and the same `groupId` was
+     * reused, so the identical question came back on the next app start and the
+     * one after that. An answer that does not stick is not an answer.
+     */
+    BUKAN_DUPLIKAT,
 }
 
 /**
@@ -73,6 +85,25 @@ data class Transaction(
     init {
         require(nominal >= 0) { "nominal must be non-negative, was $nominal" }
     }
+
+    /**
+     * Whether this row can actually move the money it claims to.
+     *
+     * A `PINDAH_DOMPET` takes [nominal] out of [walletId] and puts it into
+     * [walletTujuanId]. With no destination the second half never happens: the
+     * balance drops, and the row appears in neither Masuk nor Keluar, so nothing
+     * on any screen accounts for the loss. Nothing forbade that — and the ledger
+     * property tests always generate a destination, so the invariant they exist
+     * to protect had a hole underneath them.
+     *
+     * Checked on the **write** paths rather than in `init` on purpose. A row
+     * already in the database that violates this must still be readable: reads go
+     * through `toDomain` inside a Room `Flow`, so throwing there would take out
+     * every row in the query and the screen with it, which is a far worse failure
+     * than the one being guarded against.
+     */
+    val movesMoneyCoherently: Boolean
+        get() = if (jenis == Jenis.PINDAH_DOMPET) walletTujuanId != null else walletTujuanId == null
 
     val isDeleted: Boolean get() = deletedAt != null
 }

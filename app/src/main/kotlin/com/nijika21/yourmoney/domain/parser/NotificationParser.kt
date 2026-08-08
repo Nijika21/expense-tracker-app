@@ -73,3 +73,24 @@ interface NotificationParser {
     val packages: Set<String>
     fun parse(raw: RawNotification): ParseOutcome
 }
+
+/**
+ * The text every parser searches: **both** fields, not the better one.
+ *
+ * `bigText` usually contains `text` and then some, which is why picking it alone
+ * looked safe. `BigTextStyle` does not guarantee it, though — a source is free to
+ * put the receipt in `text` and a call to action in `bigText`, and a parser
+ * reading only `bigText` would then never see the transaction at all. It would
+ * fail safe, into UNRECOGNIZED, but a row nobody notices sitting in a queue is
+ * still a row missing from the ledger.
+ *
+ * Joined with a newline rather than a space so nothing can match across the seam,
+ * and de-duplicated for the common case where the two are identical.
+ */
+internal fun RawNotification.body(): String? =
+    listOfNotNull(
+        bigText?.takeIf { it.isNotBlank() },
+        text?.takeIf { it.isNotBlank() },
+    ).distinct()
+        .joinToString(separator = "\n")
+        .takeIf { it.isNotBlank() }
