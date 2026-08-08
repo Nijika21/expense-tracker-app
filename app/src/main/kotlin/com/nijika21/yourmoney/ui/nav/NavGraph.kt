@@ -161,6 +161,7 @@ fun YourMoneyNavGraph(
                     state = state,
                     onOpenListenerSettings = onOpenListenerSettings,
                     onClearDiscovered = viewModel::clearDiscovered,
+                    onAnswerDuplicate = viewModel::answerDuplicate,
                 )
             }
         }

@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.CaptureRepository
+import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.capture.TransactionSignal
 import com.nijika21.yourmoney.domain.model.RawNotification
+import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +33,12 @@ data class DiagnosticsUiState(
     val capturedCount: Long = 0,
     val recent: List<RawNotification> = emptyList(),
     val discovered: List<DiscoveredSource> = emptyList(),
+    /**
+     * Rows the deduplicator would not settle alone (§3.6 as amended). They are
+     * counted in full while they sit here, so this list being ignored costs
+     * nothing — it is a place to answer, not a blocker.
+     */
+    val duplicateQuestions: List<Transaction> = emptyList(),
 ) {
     /**
      * Classified once, here, rather than per row during composition — and split
@@ -70,6 +78,7 @@ data class DiagnosticsUiState(
 class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val captureRepository: CaptureRepository,
+    private val parsingRepository: ParsingRepository,
 ) : AndroidViewModel(application) {
 
     private val listenerEnabled = MutableStateFlow(
@@ -81,12 +90,14 @@ class DiagnosticsViewModel @Inject constructor(
         captureRepository.observeCapturedCount(),
         captureRepository.observeRecent(),
         captureRepository.observeDiscoveredSources(),
-    ) { enabled, count, recent, discovered ->
+        parsingRepository.observeDuplicateQuestions(),
+    ) { enabled, count, recent, discovered, duplicates ->
         DiagnosticsUiState(
             listenerEnabled = enabled,
             capturedCount = count,
             recent = recent,
             discovered = discovered,
+            duplicateQuestions = duplicates,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -105,5 +116,16 @@ class DiagnosticsViewModel @Inject constructor(
 
     fun clearDiscovered() {
         viewModelScope.launch { captureRepository.clearDiscoveredSources() }
+    }
+
+    /**
+     * Answers a "same transaction twice?" question. Plain and unstyled on
+     * purpose — this is a dev surface so the rule is exercisable end to end; the
+     * real one belongs wherever the user actually reviews transactions.
+     */
+    fun answerDuplicate(id: String, sameTransaction: Boolean) {
+        viewModelScope.launch {
+            parsingRepository.answerDuplicateQuestion(id, sameTransaction)
+        }
     }
 }

@@ -23,10 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.model.RawNotification
+import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -50,6 +53,7 @@ fun DiagnosticsScreen(
     state: DiagnosticsUiState,
     onOpenListenerSettings: () -> Unit,
     onClearDiscovered: () -> Unit,
+    onAnswerDuplicate: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -69,7 +73,7 @@ fun DiagnosticsScreen(
             Text("Diagnostik tangkapan", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapXs))
             Text(
-                "M1 — mengumpulkan contoh notifikasi asli. Parser belum ada.",
+                "M3 — parser jalan. Notifikasi yang belum dikenali muncul di sini.",
                 style = type.rowMeta,
                 color = colors.textMuted,
             )
@@ -81,6 +85,13 @@ fun DiagnosticsScreen(
                 capturedCount = state.capturedCount,
                 onOpenListenerSettings = onOpenListenerSettings,
             )
+        }
+
+        if (state.duplicateQuestions.isNotEmpty()) {
+            item { SectionTitle("Mungkin dobel (${state.duplicateQuestions.size})") }
+            items(state.duplicateQuestions, key = { it.id }) { row ->
+                DuplicateQuestionRow(row = row, onAnswer = onAnswerDuplicate)
+            }
         }
 
         item { SectionTitle("Sumber yang dipantau") }
@@ -170,6 +181,43 @@ fun DiagnosticsScreen(
         }
 
         item { Spacer(Modifier.height(dimens.gapXl)) }
+    }
+}
+
+/**
+ * Deliberately plain — no card, no press wash, no shaped surface.
+ *
+ * This is the dev-side answer to §3.6's question so the rule is exercisable end
+ * to end; the real one belongs wherever the user actually reviews a transaction,
+ * and styling it here would only make it look finished when it is not.
+ *
+ * The row is still counted in every total while it waits, so ignoring this
+ * entirely is a safe thing for the user to do.
+ */
+@Composable
+private fun DuplicateQuestionRow(row: Transaction, onAnswer: (String, Boolean) -> Unit) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "${row.keterangan} · ${Rupiah.format(row.nominal)}",
+            style = type.rowTitle,
+            color = colors.textPrimary,
+        )
+        Text(
+            "${row.jenis.name} · ${row.walletId} · masih dihitung",
+            style = type.caption,
+            color = colors.textMuted,
+        )
+        Row {
+            TextButton(onClick = { onAnswer(row.id, true) }) {
+                Text("Sama, hapus satu", style = type.rowMeta, color = colors.textSecondary)
+            }
+            TextButton(onClick = { onAnswer(row.id, false) }) {
+                Text("Beda, simpan dua", style = type.rowMeta, color = colors.textSecondary)
+            }
+        }
     }
 }
 
