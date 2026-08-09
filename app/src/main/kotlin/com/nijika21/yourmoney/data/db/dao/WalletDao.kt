@@ -50,6 +50,13 @@ interface WalletDao {
     suspend fun deleteAll()
 
     /**
+     * The one wallet field the user edits directly rather than deriving (M5,
+     * Dompet-07) — everything else about balance is computed, never stored.
+     */
+    @Query("UPDATE wallet SET saldoAwal = :saldoAwal WHERE id = :id")
+    suspend fun updateSaldoAwal(id: String, saldoAwal: Long)
+
+    /**
      * The balance rule from TDD §6.3, verbatim. `transaction` is a SQL
      * reserved word, hence the backticks.
      *

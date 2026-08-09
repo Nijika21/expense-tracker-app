@@ -1,7 +1,9 @@
 package com.nijika21.yourmoney.data.repository
 
+import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.data.db.entity.toEntity
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
@@ -33,6 +35,7 @@ import javax.inject.Singleton
 class LedgerRepository @Inject constructor(
     private val walletDao: WalletDao,
     private val transactionDao: TransactionDao,
+    private val reconcileDao: ReconcileDao,
     private val time: TimeProvider,
 ) {
 
@@ -234,6 +237,53 @@ class LedgerRepository @Inject constructor(
 
     /** Soft delete (§6.4). The row stays for the audit trail and stops moving money. */
     suspend fun hapus(id: String) = transactionDao.softDelete(id, time.nowMillis())
+
+    /**
+     * The one wallet field the user edits directly (M5, Dompet-07) — everything
+     * else about balance is computed, never stored (§6.3).
+     */
+    suspend fun setSaldoAwal(walletId: String, saldoAwal: Long) =
+        walletDao.updateSaldoAwal(walletId, saldoAwal)
+
+    /**
+     * M5's reconcile wizard (06). [saldoPrediksi] is what the app computed for
+     * [walletId] at the moment reconciling started — passed in rather than
+     * re-read here, so the event records what the *user actually compared
+     * against*, not a value that may have moved a beat later.
+     *
+     * A `reconcile_event` row is written either way, since "checked and it was
+     * already right" is worth recording too. A correcting `KOREKSI_NAIK`/
+     * `KOREKSI_TURUN` transaction is written only when [saldoAsli] actually
+     * differs — same shape [catat] already produces, so `PeriodTotals` keeps it
+     * out of the headline Masuk/Keluar figures automatically (§4).
+     */
+    suspend fun reconcile(walletId: String, saldoPrediksi: Long, saldoAsli: Long): Transaction? {
+        val now = time.nowMillis()
+        val selisih = saldoAsli - saldoPrediksi
+        val koreksi = if (selisih != 0L) {
+            catat(
+                jenis = if (selisih > 0) Jenis.KOREKSI_NAIK else Jenis.KOREKSI_TURUN,
+                nominal = kotlin.math.abs(selisih),
+                walletId = walletId,
+                keterangan = "Penyesuaian saldo",
+                waktu = now,
+            )
+        } else {
+            null
+        }
+        reconcileDao.insert(
+            ReconcileEventEntity(
+                id = UUID.randomUUID().toString(),
+                walletId = walletId,
+                waktu = now,
+                saldoPrediksi = saldoPrediksi,
+                saldoAsli = saldoAsli,
+                selisih = selisih,
+                transactionId = koreksi?.id,
+            ),
+        )
+        return koreksi
+    }
 
     /**
      * Puts the user's wallets in place before the ledger has anything in it.

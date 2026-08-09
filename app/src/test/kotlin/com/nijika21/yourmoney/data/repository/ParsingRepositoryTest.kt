@@ -41,7 +41,7 @@ class ParsingRepositoryTest {
 
     private fun repository(vararg parsers: NotificationParser) = ParsingRepository(
         rawDao = rawDao,
-        ledger = LedgerRepository(FakeWalletDao(), txDao, time),
+        ledger = LedgerRepository(FakeWalletDao(), txDao, FakeReconcileDao(), time),
         registry = ParserRegistry(parsers.toList()),
         time = time,
     )

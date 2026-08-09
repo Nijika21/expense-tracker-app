@@ -8,6 +8,7 @@ import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import dagger.Module
@@ -60,4 +61,6 @@ object DatabaseModule {
     @Provides
     fun provideDiscoveredSourceDao(db: YourMoneyDatabase): DiscoveredSourceDao =
         db.discoveredSourceDao()
+
+    @Provides fun provideReconcileDao(db: YourMoneyDatabase): ReconcileDao = db.reconcileDao()
 }

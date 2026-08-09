@@ -1,10 +1,12 @@
 package com.nijika21.yourmoney.data.repository
 
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
+import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.WalletEntity
 import kotlinx.coroutines.flow.Flow
@@ -193,6 +195,18 @@ class FakeWalletDao : WalletDao {
     override suspend fun count(): Long = wallets.size.toLong()
     override suspend fun allIds(): List<String> = wallets.map { it.id }
     override suspend fun deleteAll() = wallets.clear()
+    override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
+        val current = wallets.firstOrNull { it.id == id } ?: return
+        wallets.removeAll { it.id == id }
+        wallets += current.copy(saldoAwal = saldoAwal)
+    }
     override fun observeAll(): Flow<List<WalletEntity>> = flowOf(wallets.toList())
     override fun observeWithBalances(): Flow<List<WalletBalanceRow>> = emptyFlow()
+}
+
+class FakeReconcileDao : ReconcileDao {
+    val events = mutableListOf<ReconcileEventEntity>()
+    override suspend fun insert(event: ReconcileEventEntity) {
+        events += event
+    }
 }
