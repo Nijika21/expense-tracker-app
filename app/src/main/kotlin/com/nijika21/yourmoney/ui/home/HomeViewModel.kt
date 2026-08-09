@@ -3,7 +3,9 @@ package com.nijika21.yourmoney.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
+import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
@@ -22,7 +24,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/**
+ * One "mungkin transaksi ganda" row (§3.6), formatted for [HomeScreen]. Its
+ * two-answer shape doesn't fit [TxRowUi]'s single `onClick`, so it gets its
+ * own type rather than stretching that one to cover both.
+ */
+data class DuplicateRowUi(
+    val id: String,
+    val keterangan: String,
+    val amount: String,
+    val meta: String,
+)
 
 /**
  * Home's state. Money and dates arrive already formatted (§4) — a composable that
@@ -43,6 +58,14 @@ data class HomeUiState(
      */
     val saldoAwalKosong: Boolean = false,
     val transaksiHariIni: List<TxRowUi> = emptyList(),
+    /** Still waiting on a "same transaction twice?" answer (§3.6). Fully counted meanwhile. */
+    val duplicateQuestions: List<DuplicateRowUi> = emptyList(),
+    /**
+     * Rows whose transfer window closed with no counterpart (§3.5) — already an
+     * ordinary MASUK/KELUAR, already counted correctly on their own side. Tapping
+     * one nudges into Catat to hand-log the missing leg as a single Pindah entry.
+     */
+    val unmatched: List<TxRowUi> = emptyList(),
     val loading: Boolean = true,
 ) {
     val hariKosong: Boolean get() = transaksiHariIni.isEmpty()
@@ -51,6 +74,7 @@ data class HomeUiState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val parsing: ParsingRepository,
     private val time: TimeProvider,
 ) : ViewModel() {
 
@@ -71,9 +95,14 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         ledger.observeWallets(),
         todayTransactions,
-    ) { wallets, transaksi ->
+        ledger.observeDuplicateQuestions(),
+        ledger.observeUnmatched(),
+    ) { wallets, transaksi, duplicates, unmatched ->
         val totals = PeriodTotals.of(transaksi)
         val zone = time.zone()
+
+        fun walletName(walletId: String) =
+            wallets.firstOrNull { it.wallet.id == walletId }?.wallet?.nama ?: walletId
 
         HomeUiState(
             hari = formatDay(time.nowMillis(), zone),
@@ -105,6 +134,29 @@ class HomeViewModel @Inject constructor(
                     jenis = tx.jenis,
                 )
             },
+            duplicateQuestions = duplicates.map { row ->
+                DuplicateRowUi(
+                    id = row.id,
+                    keterangan = displayKeterangan(row.keterangan, row.jenis),
+                    amount = formatRowAmount(row.jenis, row.nominal),
+                    meta = "${walletName(row.walletId)} · ${formatClock(row.waktu, zone)}",
+                )
+            },
+            unmatched = unmatched.map { row ->
+                val label = when (row.jenis) {
+                    Jenis.KELUAR -> "Keluar dari ${walletName(row.walletId)}, belum ketahuan ke mana"
+                    Jenis.MASUK -> "Masuk ke ${walletName(row.walletId)}, belum ketahuan dari mana"
+                    else -> displayKeterangan(row.keterangan, row.jenis)
+                }
+                TxRowUi(
+                    id = row.id,
+                    keterangan = label,
+                    walletAndTime = formatClock(row.waktu, zone),
+                    catatan = null,
+                    amount = formatRowAmount(row.jenis, row.nominal),
+                    jenis = row.jenis,
+                )
+            },
             loading = false,
         )
     }.stateIn(
@@ -112,4 +164,9 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(),
     )
+
+    /** Answers a "same transaction twice?" question (§3.6) — real UI now, not the Diagnostics dev toggle. */
+    fun answerDuplicate(id: String, sameTransaction: Boolean) {
+        viewModelScope.launch { parsing.answerDuplicateQuestion(id, sameTransaction) }
+    }
 }

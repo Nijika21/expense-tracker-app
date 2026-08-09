@@ -4,9 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,9 +29,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.EmptyState
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.ScreenHeader
+import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.TxRow
 import com.nijika21.yourmoney.ui.components.YmCard
@@ -60,6 +64,8 @@ fun HomeScreen(
     state: HomeUiState,
     onOpenDiagnostics: () -> Unit,
     onOpenTransaction: (String) -> Unit,
+    onAnswerDuplicate: (String, Boolean) -> Unit,
+    onOpenUnmatched: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -106,6 +112,38 @@ fun HomeScreen(
             }
         }
 
+        if (state.duplicateQuestions.isNotEmpty()) {
+            item { SectionHeader("Mungkin transaksi ganda") }
+            item {
+                CardGroup {
+                    state.duplicateQuestions.forEachIndexed { index, row ->
+                        if (index > 0) RowDivider()
+                        DuplicateRow(row = row, onAnswer = onAnswerDuplicate)
+                    }
+                }
+            }
+        }
+
+        if (state.unmatched.isNotEmpty()) {
+            item { SectionHeader("Transfer belum berpasangan") }
+            item {
+                CardGroup {
+                    val shapes = YourMoneyTheme.shapes
+                    val lastIndex = state.unmatched.lastIndex
+                    state.unmatched.forEachIndexed { index, row ->
+                        if (index > 0) RowDivider()
+                        val rowShape = when {
+                            lastIndex == 0 -> shapes.card
+                            index == 0 -> shapes.cardTop
+                            index == lastIndex -> shapes.cardBottom
+                            else -> RectangleShape
+                        }
+                        TxRow(row = row, onClick = onOpenUnmatched, shape = rowShape)
+                    }
+                }
+            }
+        }
+
         item { SectionHeader("Transaksi") }
 
         if (state.transaksiHariIni.isEmpty()) {
@@ -140,6 +178,50 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(dimens.gapL)) }
+    }
+}
+
+/**
+ * A duplicate question inline, not a dialog — several can be open at once
+ * (§3.6), and stacking modal dialogs for each is worse than reading them as
+ * an ordinary card list. "Sama" reads as [DangerButton] because it deletes a
+ * row; "Beda" is the safe/neutral answer, never the lime "save" colour.
+ */
+@Composable
+private fun DuplicateRow(row: DuplicateRowUi, onAnswer: (String, Boolean) -> Unit) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                row.keterangan,
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(row.amount, style = type.bodyMoney, color = colors.textPrimary)
+        }
+        Text(row.meta, style = type.rowMeta, color = colors.textMuted)
+        Spacer(Modifier.height(dimens.gapXs))
+        Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+            DangerButton(
+                "Sama, hapus satu",
+                onClick = { onAnswer(row.id, true) },
+                modifier = Modifier.weight(1f),
+            )
+            SecondaryButton(
+                "Beda, simpan dua",
+                onClick = { onAnswer(row.id, false) },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

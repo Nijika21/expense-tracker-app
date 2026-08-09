@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import javax.inject.Inject
@@ -83,10 +84,55 @@ class CatatViewModel @Inject constructor(
     private val walletTujuanId = savedState.getStateFlow<String?>(KEY_WALLET_TUJUAN, null)
     private val menyimpan = savedState.getStateFlow(KEY_MENYIMPAN, false)
 
+    /**
+     * Non-blank only when this draft was opened from Home's unmatched-transfer
+     * nudge — remembered in [SavedStateHandle] like every other field, so the
+     * origin survives a rotation mid-fill. Read once in [simpan] to soft-delete
+     * the orphaned row it is replacing.
+     */
+    private val unmatchedSourceId = savedState.getStateFlow(KEY_UNMATCHED_ID, "")
+
     private val tersimpan = Channel<Unit>(Channel.BUFFERED)
 
     /** One-shot, so a save navigates exactly once and not again on recomposition. */
     val saved: Flow<Unit> = tersimpan.receiveAsFlow()
+
+    /**
+     * Seeds a Pindah draft from the row Home's unmatched-transfer nudge is
+     * about to replace — one `savedState[KEY_UNMATCHED_ID]` nav arg is all
+     * [NavGraph] passes; everything else (which wallet, which direction, when
+     * it happened) is read back from the row itself rather than ferried
+     * through the route, since that is exactly what [LedgerRepository.transaksi]
+     * already exists to answer.
+     *
+     * Which field the known wallet fills depends on the row's own [Jenis]: an
+     * unmatched KELUAR is the *source* half of the missing transfer, an
+     * unmatched MASUK is the *destination* half — getting this backwards would
+     * silently reverse the correction. Only [Jenis.MASUK]/[Jenis.KELUAR] rows
+     * are ever unmatched (§3.5), so nothing else reaches this branch.
+     */
+    init {
+        val unmatchedId = savedState.get<String>(KEY_UNMATCHED_ID)?.takeIf { it.isNotBlank() }
+        if (unmatchedId != null) {
+            viewModelScope.launch {
+                val row = ledger.transaksi(unmatchedId) ?: return@launch
+                savedState[KEY_JENIS] = Jenis.PINDAH_DOMPET.name
+                savedState[KEY_NOMINAL] = row.nominal.toString()
+                savedState[KEY_CURSOR] = row.nominal.toString().length
+                when (row.jenis) {
+                    Jenis.KELUAR -> savedState[KEY_WALLET] = row.walletId
+                    Jenis.MASUK -> savedState[KEY_WALLET_TUJUAN] = row.walletId
+                    else -> Unit
+                }
+                // Back-dated to when the money actually moved, not to today —
+                // the whole point of correcting an old unmatched row is that it
+                // is usually not from today.
+                val zoned = Instant.ofEpochMilli(row.waktu).atZone(time.zone())
+                savedState[KEY_TANGGAL] = zoned.toLocalDate().toEpochDay()
+                savedState[KEY_WAKTU_MENIT] = zoned.toLocalTime().toSecondOfDay() / 60
+            }
+        }
+    }
 
     /** The form, as one value. The separate flows would not fit `combine`. */
     private data class Draft(
@@ -275,6 +321,13 @@ class CatatViewModel @Inject constructor(
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
                 )
             }.onSuccess {
+                // The row this draft came from now lives inside the Pindah entry
+                // just written. Leaving it in place would debit the source
+                // wallet a second time and still credit nothing on the other
+                // side — soft-deleted rather than left counting twice.
+                unmatchedSourceId.value.takeIf { it.isNotBlank() }?.let { orphanId ->
+                    runCatching { ledger.hapus(orphanId) }
+                }
                 tersimpan.send(Unit)
             }.also {
                 savedState[KEY_MENYIMPAN] = false
@@ -299,5 +352,7 @@ class CatatViewModel @Inject constructor(
         const val KEY_WALLET = "walletId"
         const val KEY_WALLET_TUJUAN = "walletTujuanId"
         const val KEY_MENYIMPAN = "menyimpan"
+        /** Matches the nav argument name in `NavGraph.Destination.CATAT` exactly. */
+        const val KEY_UNMATCHED_ID = "unmatchedId"
     }
 }

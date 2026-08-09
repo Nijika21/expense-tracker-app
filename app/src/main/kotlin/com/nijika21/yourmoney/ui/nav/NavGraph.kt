@@ -13,10 +13,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
 import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsScreen
@@ -31,10 +33,11 @@ import com.nijika21.yourmoney.ui.lainnya.LainnyaScreen
 import com.nijika21.yourmoney.ui.riwayat.RiwayatScreen
 
 /**
- * Routes as plain constants. No arguments anywhere yet, and the transaction
- * detail surface is deliberately *not* a route — it is a sheet hosted by the
- * screen that opened it (§6.8), so annotating a row never loses the list behind
- * the scrim.
+ * Routes as plain constants — [CATAT] is the one exception, carrying the
+ * unmatched-transfer nudge's single optional argument (see its own doc). The
+ * transaction detail surface is deliberately *not* a route either — it is a
+ * sheet hosted by the screen that opened it (§6.8), so annotating a row never
+ * loses the list behind the scrim.
  *
  * [HOME], [RIWAYAT], [DOMPET] and [LAINNYA] are the bottom nav's 4 real tabs
  * (`handoff.md` §6 item 10); [CATAT] is reached from the nav's raised FAB, not
@@ -50,8 +53,19 @@ object Destination {
     const val RIWAYAT = "riwayat"
     const val DOMPET = "dompet"
     const val LAINNYA = "lainnya"
-    const val CATAT = "catat"
+    private const val CATAT_BASE = "catat"
+
+    /**
+     * `unmatchedId` is the graph's only nav argument, added narrowly for the
+     * unmatched-transfer nudge (Home → Catat) rather than as general route
+     * infrastructure. Optional and query-style so the bare FAB entry point
+     * ([catat] with no argument) still matches the same route.
+     */
+    const val CATAT = "$CATAT_BASE?unmatchedId={unmatchedId}"
     const val DIAGNOSTICS = "diagnostics"
+
+    fun catat(unmatchedId: String? = null): String =
+        if (unmatchedId == null) CATAT_BASE else "$CATAT_BASE?unmatchedId=$unmatchedId"
 
     val bottomNavRoutes = setOf(HOME, RIWAYAT, DOMPET, LAINNYA)
 }
@@ -89,6 +103,8 @@ fun YourMoneyNavGraph(
                     state = state,
                     onOpenDiagnostics = { navController.navigate(Destination.DIAGNOSTICS) },
                     onOpenTransaction = sheetViewModel::open,
+                    onAnswerDuplicate = viewModel::answerDuplicate,
+                    onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) },
                     modifier = Modifier.statusBarsPadding(),
                 )
 
@@ -118,7 +134,15 @@ fun YourMoneyNavGraph(
                 LainnyaScreen()
             }
 
-            composable(Destination.CATAT) {
+            composable(
+                route = Destination.CATAT,
+                arguments = listOf(
+                    navArgument("unmatchedId") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                ),
+            ) {
                 val viewModel: CatatViewModel = hiltViewModel()
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -162,7 +186,6 @@ fun YourMoneyNavGraph(
                     state = state,
                     onOpenListenerSettings = onOpenListenerSettings,
                     onClearDiscovered = viewModel::clearDiscovered,
-                    onAnswerDuplicate = viewModel::answerDuplicate,
                 )
             }
         }
@@ -196,7 +219,7 @@ fun YourMoneyNavGraph(
                         }
                     }
                 },
-                onCatat = { navController.navigate(Destination.CATAT) },
+                onCatat = { navController.navigate(Destination.catat()) },
             )
         }
     }
