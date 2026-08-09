@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -33,17 +35,21 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.ScreenHeader
 import com.nijika21.yourmoney.ui.components.WalletRow
+import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
  * Per-wallet detail. The Total + per-wallet list Home used to show inline
- * (§6 item 11, moved here verbatim). Tapping a wallet opens its setup sheet
- * (M5, Dompet-07 opening balance + Reconcile-06) — see [WalletDetailSheet].
+ * (§6 item 11, moved here verbatim). Tapping a wallet opens its saldo-awal
+ * sheet ([WalletDetail]); "Samakan saldo sekarang" opens the separate global
+ * Reconcile sheet ([ReconcileSheetHost]) — one flow, reached from one place,
+ * rather than a per-wallet "Cocokkan" section repeated on every row's sheet.
  */
 @Composable
 fun DompetScreen(
     state: DompetUiState,
     onOpenWallet: (String) -> Unit,
+    onSamakanSaldo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -55,6 +61,7 @@ fun DompetScreen(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = dimens.screenPadding),
     ) {
         Spacer(Modifier.height(dimens.gapM))
@@ -97,6 +104,60 @@ fun DompetScreen(
                 )
             }
         }
+
+        Spacer(Modifier.height(dimens.gapM))
+        PrimaryButton(text = "Samakan saldo sekarang", onClick = onSamakanSaldo)
+
+        Spacer(Modifier.height(dimens.gapL))
+        Text(
+            "FILE",
+            style = type.sectionTitle,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(bottom = dimens.gapS),
+        )
+        CardGroup {
+            InertRow(
+                label = "Folder PDF",
+                // M6 hasn't shipped a real path setting yet — this is the
+                // sensible default location, same one the mockup names.
+                meta = "Your Money / Riwayat",
+                action = "Ubah",
+            )
+            RowDivider()
+            InertRow(
+                // No real "last backup" timestamp exists yet either (M9 hasn't
+                // started) — saying so plainly beats inventing one.
+                label = "Backup data",
+                meta = "Belum pernah",
+                action = "Simpan",
+            )
+        }
+        Spacer(Modifier.height(dimens.gapL))
+    }
+}
+
+/**
+ * A FILE-section row: title, meta line, and a lime action link that does
+ * nothing yet — M6/M9 own the logic behind "Ubah"/"Simpan"; this is the UI
+ * the account holder asked to have ready before those milestones land.
+ */
+@Composable
+private fun InertRow(label: String, meta: String, action: String) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = YourMoneyTheme.dimens.cardPadding, vertical = YourMoneyTheme.dimens.gapS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = type.rowTitle, color = colors.textPrimary)
+            Text(meta, style = type.caption, color = colors.textMuted)
+        }
+        Text(action, style = type.label, color = colors.accentLimeDim)
     }
 }
 
@@ -105,9 +166,7 @@ fun DompetScreen(
 fun WalletDetailSheetHost(
     state: WalletSheetState,
     onSaldoAwalInput: (String) -> Unit,
-    onSaldoAsliInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
-    onCocokkanSaldo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -123,9 +182,7 @@ fun WalletDetailSheetHost(
         WalletDetail(
             state = state,
             onSaldoAwalInput = onSaldoAwalInput,
-            onSaldoAsliInput = onSaldoAsliInput,
             onSimpanSaldoAwal = onSimpanSaldoAwal,
-            onCocokkanSaldo = onCocokkanSaldo,
         )
     }
 }
@@ -134,9 +191,7 @@ fun WalletDetailSheetHost(
 private fun WalletDetail(
     state: WalletSheetState,
     onSaldoAwalInput: (String) -> Unit,
-    onSaldoAsliInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
-    onCocokkanSaldo: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -170,7 +225,110 @@ private fun WalletDetail(
         )
 
         Spacer(Modifier.height(dimens.gapL))
-        Text("COCOKKAN SALDO", style = type.sectionTitle, color = colors.textSecondary)
+    }
+}
+
+/**
+ * The global "Samakan saldo sekarang" sheet — one [ModalBottomSheet], two
+ * steps swapped inside it rather than two separate sheets, so picking a
+ * wallet feels like advancing in place instead of closing one dialog to open
+ * another. Step 2 is the same compare-and-correct UI [WalletDetail]'s old
+ * Cocokkan section had, moved here rather than rewritten.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReconcileSheetHost(
+    state: ReconcileSheetState,
+    onPilihWallet: (String) -> Unit,
+    onKembali: () -> Unit,
+    onSaldoAsliInput: (String) -> Unit,
+    onCocokkanSaldo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!state.terbuka) return
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = YourMoneyTheme.colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+    ) {
+        if (state.pilihDompet) {
+            ReconcileWalletPicker(wallets = state.wallets, onPick = onPilihWallet)
+        } else {
+            ReconcileCocokkan(
+                state = state,
+                onKembali = onKembali,
+                onSaldoAsliInput = onSaldoAsliInput,
+                onCocokkanSaldo = onCocokkanSaldo,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReconcileWalletPicker(wallets: List<WalletChoiceUi>, onPick: (String) -> Unit) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.screenPadding)
+            .navigationBarsPadding(),
+    ) {
+        Text("Samakan saldo dompet mana?", style = type.screenTitle, color = colors.textPrimary)
+        Spacer(Modifier.height(dimens.gapM))
+        wallets.forEach { wallet ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .pressable { onPick(wallet.id) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(wallet.nama, style = type.rowTitle, color = colors.textPrimary)
+            }
+        }
+        Spacer(Modifier.height(dimens.gapXl))
+    }
+}
+
+@Composable
+private fun ReconcileCocokkan(
+    state: ReconcileSheetState,
+    onKembali: () -> Unit,
+    onSaldoAsliInput: (String) -> Unit,
+    onCocokkanSaldo: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.screenPadding)
+            .imePadding()
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "←",
+                style = type.rowTitle,
+                color = colors.textSecondary,
+                modifier = Modifier.pressable { onKembali() }.padding(dimens.gapXs),
+            )
+            Spacer(Modifier.width(dimens.gapS))
+            Text(state.walletNama, style = type.screenTitle, color = colors.textPrimary)
+        }
+        Text("Perkiraan aplikasi: ${state.saldoPrediksi}", style = type.rowMeta, color = colors.textSecondary)
+
+        Spacer(Modifier.height(dimens.gapM))
         Text(
             "Ketik angka yang benar-benar terlihat di aplikasi bank/e-wallet. " +
                 "Selisihnya dicatat sebagai koreksi, di luar Keluar dan Masuk.",

@@ -27,6 +27,7 @@ import com.nijika21.yourmoney.ui.detail.TransactionSheetViewModel
 import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsViewModel
 import com.nijika21.yourmoney.ui.dompet.DompetScreen
 import com.nijika21.yourmoney.ui.dompet.DompetViewModel
+import com.nijika21.yourmoney.ui.dompet.ReconcileSheetHost
 import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
 import com.nijika21.yourmoney.ui.home.HomeViewModel
@@ -129,16 +130,28 @@ fun YourMoneyNavGraph(
                 val viewModel: DompetViewModel = hiltViewModel()
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val sheetState by viewModel.sheet.collectAsStateWithLifecycle()
+                val reconcileState by viewModel.reconcile.collectAsStateWithLifecycle()
 
-                DompetScreen(state = state, onOpenWallet = viewModel::openWallet)
+                DompetScreen(
+                    state = state,
+                    onOpenWallet = viewModel::openWallet,
+                    onSamakanSaldo = viewModel::openReconcile,
+                )
 
                 WalletDetailSheetHost(
                     state = sheetState,
                     onSaldoAwalInput = viewModel::setSaldoAwalInput,
-                    onSaldoAsliInput = viewModel::setSaldoAsliInput,
                     onSimpanSaldoAwal = viewModel::simpanSaldoAwal,
-                    onCocokkanSaldo = viewModel::cocokkanSaldo,
                     onDismiss = viewModel::dismissWallet,
+                )
+
+                ReconcileSheetHost(
+                    state = reconcileState,
+                    onPilihWallet = viewModel::pilihWalletReconcile,
+                    onKembali = viewModel::kembaliPilihDompet,
+                    onSaldoAsliInput = viewModel::setSaldoAsliInputReconcile,
+                    onCocokkanSaldo = viewModel::cocokkanSaldo,
+                    onDismiss = viewModel::dismissReconcile,
                 )
             }
 

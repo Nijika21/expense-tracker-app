@@ -29,24 +29,44 @@ data class DompetUiState(
 )
 
 /**
- * A wallet's setup sheet (M5, Dompet-07 + Reconcile-06). No design bundle
- * exists for either yet (§6 item 2) — both flows are built to the simplest
- * shape that is correct and comfortable (rule 0), on the assumption they get
- * a proper pass in the later Home/Catat/Dompet redesign session anyway.
+ * A wallet's saldo-awal sheet, opened by tapping its row. Reconcile ("Cocokkan
+ * saldo") used to live here too (M5's first pass, no design bundle yet at the
+ * time) — the redesign moved it out into [ReconcileSheetState], a global
+ * two-step sheet reached from Dompet's "Samakan saldo sekarang" button
+ * instead of per-row, so this one trims back to the one thing it's still for.
  */
 data class WalletSheetState(
     val walletId: String? = null,
     val walletNama: String = "",
-    /** Computed balance right now, formatted — read-only context for both actions below. */
+    /** Computed balance right now, formatted — read-only context for the action below. */
     val saldoSaatIni: String = "",
     val saldoAwalInput: String = "",
-    val saldoAsliInput: String = "",
     val menyimpan: Boolean = false,
-    /** What the last "Cocokkan" actually did, shown until the sheet closes or runs again. */
-    val hasilCocok: String? = null,
 ) {
     val terbuka: Boolean get() = walletId != null
 }
+
+private enum class ReconcileStep { PILIH_DOMPET, COCOKKAN }
+
+/**
+ * The global "Samakan saldo sekarang" sheet — step 1 picks which wallet, step
+ * 2 is the same compare-and-correct UI [WalletSheetState]'s old Cocokkan
+ * section had, just reached from one shared entry point instead of a row tap.
+ */
+data class ReconcileSheetState(
+    val terbuka: Boolean = false,
+    val pilihDompet: Boolean = true,
+    val wallets: List<WalletChoiceUi> = emptyList(),
+    val walletId: String? = null,
+    val walletNama: String = "",
+    val saldoPrediksi: String = "",
+    val saldoAsliInput: String = "",
+    val menyimpan: Boolean = false,
+    /** What the last "Cocokkan" actually did, shown until a new wallet is picked or the sheet closes. */
+    val hasilCocok: String? = null,
+)
+
+data class WalletChoiceUi(val id: String, val nama: String)
 
 @HiltViewModel
 class DompetViewModel @Inject constructor(
@@ -95,11 +115,7 @@ class DompetViewModel @Inject constructor(
     }
 
     fun setSaldoAwalInput(text: String) {
-        _sheet.value = _sheet.value.copy(saldoAwalInput = text.filter(Char::isDigit), hasilCocok = null)
-    }
-
-    fun setSaldoAsliInput(text: String) {
-        _sheet.value = _sheet.value.copy(saldoAsliInput = text.filter(Char::isDigit), hasilCocok = null)
+        _sheet.value = _sheet.value.copy(saldoAwalInput = text.filter(Char::isDigit))
     }
 
     fun simpanSaldoAwal() {
@@ -122,14 +138,50 @@ class DompetViewModel @Inject constructor(
         }
     }
 
-    /** M5's reconcile wizard (06) — compares [WalletSheetState.saldoAsliInput] against what the app computed. */
+    private val _reconcile = MutableStateFlow(ReconcileSheetState())
+    val reconcile: StateFlow<ReconcileSheetState> = _reconcile.asStateFlow()
+
+    /** "Samakan saldo sekarang" — opens on step 1, the wallet picker. */
+    fun openReconcile() {
+        _reconcile.value = ReconcileSheetState(
+            terbuka = true,
+            wallets = wallets.value.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) },
+        )
+    }
+
+    fun dismissReconcile() {
+        _reconcile.value = ReconcileSheetState()
+    }
+
+    fun pilihWalletReconcile(id: String) {
+        val entry = wallets.value.firstOrNull { it.wallet.id == id } ?: return
+        _reconcile.value = _reconcile.value.copy(
+            pilihDompet = false,
+            walletId = id,
+            walletNama = entry.wallet.nama,
+            saldoPrediksi = Rupiah.approx(entry.saldo),
+            saldoAsliInput = "",
+            hasilCocok = null,
+        )
+    }
+
+    /** Back to step 1, to reconcile a different wallet without closing the sheet. */
+    fun kembaliPilihDompet() {
+        _reconcile.value = _reconcile.value.copy(pilihDompet = true, hasilCocok = null)
+    }
+
+    fun setSaldoAsliInputReconcile(text: String) {
+        _reconcile.value = _reconcile.value.copy(saldoAsliInput = text.filter(Char::isDigit), hasilCocok = null)
+    }
+
+    /** M5's reconcile wizard (06) — compares [ReconcileSheetState.saldoAsliInput] against what the app computed. */
     fun cocokkanSaldo() {
-        val state = _sheet.value
+        val state = _reconcile.value
         val walletId = state.walletId ?: return
         val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
         val saldoAsli = state.saldoAsliInput.toLongOrNull() ?: return
         val saldoPrediksi = entry.saldo
-        _sheet.value = state.copy(menyimpan = true)
+        _reconcile.value = state.copy(menyimpan = true)
         viewModelScope.launch {
             runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
                 .onSuccess { koreksi ->
@@ -138,13 +190,13 @@ class DompetViewModel @Inject constructor(
                     } else {
                         "Disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}"
                     }
-                    _sheet.value = _sheet.value.copy(
+                    _reconcile.value = _reconcile.value.copy(
                         saldoAsliInput = "",
-                        saldoSaatIni = Rupiah.approx(saldoAsli),
+                        saldoPrediksi = Rupiah.approx(saldoAsli),
                         hasilCocok = hasil,
                     )
                 }
-            _sheet.value = _sheet.value.copy(menyimpan = false)
+            _reconcile.value = _reconcile.value.copy(menyimpan = false)
         }
     }
 }
