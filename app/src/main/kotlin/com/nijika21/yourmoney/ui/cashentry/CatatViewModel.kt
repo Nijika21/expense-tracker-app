@@ -38,11 +38,19 @@ data class CatatUiState(
     val waktuDisplay: String = "",
     val wallets: List<WalletChoice> = emptyList(),
     val walletId: String? = null,
+    /** Only meaningful when [jenis] is `PINDAH_DOMPET` — the other wallet a hand-typed transfer moves money into. */
+    val walletTujuanId: String? = null,
     val menyimpan: Boolean = false,
 ) {
-    /** Zero is not a transaction. Everything else about the form is optional. */
+    /**
+     * Zero is not a transaction. A transfer additionally needs a destination
+     * distinct from the source — otherwise it would move money nowhere, which
+     * [Transaction.movesMoneyCoherently] would reject anyway, just later and
+     * with no explanation on screen.
+     */
     val bisaSimpan: Boolean
-        get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L
+        get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
+            (jenis != Jenis.PINDAH_DOMPET || (walletTujuanId != null && walletTujuanId != walletId))
 }
 
 /**
@@ -72,6 +80,7 @@ class CatatViewModel @Inject constructor(
     // opened, which would go stale the longer the form sits half-filled.
     private val waktuMenit = savedState.getStateFlow<Int?>(KEY_WAKTU_MENIT, null)
     private val walletId = savedState.getStateFlow<String?>(KEY_WALLET, null)
+    private val walletTujuanId = savedState.getStateFlow<String?>(KEY_WALLET_TUJUAN, null)
     private val menyimpan = savedState.getStateFlow(KEY_MENYIMPAN, false)
 
     private val tersimpan = Channel<Unit>(Channel.BUFFERED)
@@ -88,6 +97,7 @@ class CatatViewModel @Inject constructor(
         val tanggalEpochDay: Long,
         val waktuMenit: Int?,
         val walletId: String?,
+        val walletTujuanId: String?,
     )
 
     /** Amount and caret move together, so they collapse into one flow first. */
@@ -104,7 +114,8 @@ class CatatViewModel @Inject constructor(
             tanggalEpochDay,
             waktuMenit,
             walletId,
-        ) { (a, j, k), tanggal, waktu, wallet ->
+            walletTujuanId,
+        ) { (a, j, k), tanggal, waktu, wallet, walletTujuan ->
             Draft(
                 nominal = a.first,
                 cursor = a.second,
@@ -113,6 +124,7 @@ class CatatViewModel @Inject constructor(
                 tanggalEpochDay = tanggal,
                 waktuMenit = waktu,
                 walletId = wallet,
+                walletTujuanId = walletTujuan,
             )
         }
 
@@ -140,6 +152,7 @@ class CatatViewModel @Inject constructor(
             walletId = form.walletId
                 ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
                 ?: wallets.firstOrNull()?.wallet?.id,
+            walletTujuanId = form.walletTujuanId,
             menyimpan = saving,
         )
     }.stateIn(
@@ -214,6 +227,18 @@ class CatatViewModel @Inject constructor(
 
     fun setWallet(id: String) {
         savedState[KEY_WALLET] = id
+        // A transfer whose source and destination are the same wallet moves
+        // no money — clearing rather than leaving it stuck matches picking a
+        // new source after a duplicate answer elsewhere: silently keeping an
+        // invalid pairing around is worse than asking the destination again.
+        if (savedState.get<String?>(KEY_WALLET_TUJUAN) == id) {
+            savedState[KEY_WALLET_TUJUAN] = null
+        }
+    }
+
+    /** Only used when [Jenis.PINDAH_DOMPET] is selected. */
+    fun setWalletTujuan(id: String) {
+        savedState[KEY_WALLET_TUJUAN] = id
     }
 
     fun simpan() {
@@ -247,6 +272,7 @@ class CatatViewModel @Inject constructor(
                     // nominal/deskripsi/tanggal/waktu only.
                     catatan = null,
                     waktu = waktuMillis,
+                    walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
                 )
             }.onSuccess {
                 tersimpan.send(Unit)
@@ -271,6 +297,7 @@ class CatatViewModel @Inject constructor(
         const val KEY_TANGGAL = "tanggalEpochDay"
         const val KEY_WAKTU_MENIT = "waktuMenit"
         const val KEY_WALLET = "walletId"
+        const val KEY_WALLET_TUJUAN = "walletTujuanId"
         const val KEY_MENYIMPAN = "menyimpan"
     }
 }

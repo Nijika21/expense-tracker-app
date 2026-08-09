@@ -140,6 +140,7 @@ fun YourMoneyNavGraph(
                     onTanggal = viewModel::setTanggal,
                     onWaktu = viewModel::setWaktu,
                     onWallet = viewModel::setWallet,
+                    onWalletTujuan = viewModel::setWalletTujuan,
                     onSimpan = viewModel::simpan,
                     onBatal = { navController.popBackStack() },
                     modifier = Modifier.systemBarsPadding(),

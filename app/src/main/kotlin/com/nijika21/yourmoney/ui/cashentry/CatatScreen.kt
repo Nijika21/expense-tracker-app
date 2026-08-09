@@ -85,6 +85,7 @@ fun CatatScreen(
     onTanggal: (LocalDate) -> Unit,
     onWaktu: (Int?) -> Unit,
     onWallet: (String) -> Unit,
+    onWalletTujuan: (String) -> Unit,
     onSimpan: () -> Unit,
     onBatal: () -> Unit,
     modifier: Modifier = Modifier,
@@ -93,7 +94,10 @@ fun CatatScreen(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
 
+    val pindah = state.jenis == Jenis.PINDAH_DOMPET
+
     var pilihDompet by remember { mutableStateOf(false) }
+    var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihTanggal by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
     // Two keyboards must never be on screen at once. When a note is being typed
@@ -127,20 +131,44 @@ fun CatatScreen(
             )
 
             SegmentedControl(
-                options = listOf("Keluar", "Masuk"),
-                selectedIndex = if (state.jenis == Jenis.MASUK) 1 else 0,
-                onSelect = { onJenis(if (it == 1) Jenis.MASUK else Jenis.KELUAR) },
+                options = listOf("Keluar", "Masuk", "Pindah"),
+                selectedIndex = when (state.jenis) {
+                    Jenis.MASUK -> 1
+                    Jenis.PINDAH_DOMPET -> 2
+                    else -> 0
+                },
+                onSelect = {
+                    onJenis(
+                        when (it) {
+                            1 -> Jenis.MASUK
+                            2 -> Jenis.PINDAH_DOMPET
+                            else -> Jenis.KELUAR
+                        },
+                    )
+                },
             )
 
             Spacer(Modifier.height(dimens.gapM))
 
             CardGroup {
                 TapRow(
-                    label = "Dompet",
+                    // "Dari" once a destination exists to be "Ke" — otherwise the
+                    // two rows read as an unlabelled pair with no way to tell
+                    // which wallet is which.
+                    label = if (pindah) "Dari" else "Dompet",
                     value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
                     onClick = { pilihDompet = true },
                     shape = YourMoneyTheme.shapes.cardTop,
                 )
+                if (pindah) {
+                    RowDivider()
+                    TapRow(
+                        label = "Ke",
+                        value = state.wallets.firstOrNull { it.id == state.walletTujuanId }
+                            ?.nama ?: "Pilih dompet",
+                        onClick = { pilihDompetTujuan = true },
+                    )
+                }
                 RowDivider()
                 FieldRow(
                     label = "Keterangan",
@@ -200,6 +228,20 @@ fun CatatScreen(
                 pilihDompet = false
             },
             onDismiss = { pilihDompet = false },
+        )
+    }
+
+    if (pilihDompetTujuan) {
+        WalletPicker(
+            // The source wallet is never a valid destination — a transfer to
+            // itself moves nothing, and `bisaSimpan` would refuse it anyway.
+            wallets = state.wallets.filterNot { it.id == state.walletId },
+            selectedId = state.walletTujuanId,
+            onPick = {
+                onWalletTujuan(it)
+                pilihDompetTujuan = false
+            },
+            onDismiss = { pilihDompetTujuan = false },
         )
     }
 
