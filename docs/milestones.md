@@ -29,7 +29,7 @@ A milestone is **done only when it runs on the device** — compiling is not don
     backspace hold-repeat stops on release. Detail sheet driven end to end: note
     committed on dismiss, survived reopen, stamped `pernah diubah`, delete confirmed
     and the row left the hero, the wallet total and the list
-- [ ] M3 — Parsers against the real corpus, dedup, transfer matcher, admin-fee split
+- [x] M3 — Parsers against the real corpus, dedup, transfer matcher, admin-fee split
 - [ ] M4 — Reminder engine: alarms, FGS, vibration, ongoing notification, blacklist, queue
 - [ ] M5 — Reconcile wizard (06), Dompet (07)
 - [ ] M6 — Riwayat + Paging (04), monthly summary + PDF (05)
