@@ -37,12 +37,6 @@ data class DiagnosticsUiState(
     val recent: List<RawNotification> = emptyList(),
     val discovered: List<DiscoveredSource> = emptyList(),
     /**
-     * Rows the deduplicator would not settle alone (§3.6 as amended). They are
-     * counted in full while they sit here, so this list being ignored costs
-     * nothing — it is a place to answer, not a blocker.
-     */
-    val duplicateQuestions: List<Transaction> = emptyList(),
-    /**
      * Rows whose transfer window closed with no counterpart (§3.5). Already
      * counted normally as an ordinary MASUK/KELUAR — this is visibility, not
      * a decision waiting on an answer.
@@ -70,6 +64,12 @@ data class DiagnosticsUiState(
 
     /** Kept and shown, never hidden: the classifier is a heuristic and can be wrong. */
     val bukan: List<CapturedRow> get() = captured.filter { it.signal == CaptureSignal.BUKAN }
+
+    /** [unrecognized], classified the same way [captured] is — reuses [RawRow] as-is. */
+    val unrecognizedRows: List<CapturedRow>
+        get() = unrecognized.map { raw ->
+            CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
+        }
     /** Candidate packages that have actually delivered something. */
     val confirmedCandidates: List<String>
         get() = SourceRegistry.candidates
@@ -87,13 +87,12 @@ data class DiagnosticsUiState(
         get() = discovered.filterNot { it.isKnownCandidate }.take(30)
 }
 
-/** The five sources [DiagnosticsViewModel] already combined before this pair grew to eight. */
+/** The four sources [DiagnosticsViewModel] already combined before this pair grew to seven. */
 private data class CoreDiagnostics(
     val listenerEnabled: Boolean,
     val capturedCount: Long,
     val recent: List<RawNotification>,
     val discovered: List<DiscoveredSource>,
-    val duplicateQuestions: List<Transaction>,
 )
 
 @HiltViewModel
@@ -113,12 +112,11 @@ class DiagnosticsViewModel @Inject constructor(
         captureRepository.observeCapturedCount(),
         captureRepository.observeRecent(),
         captureRepository.observeDiscoveredSources(),
-        parsingRepository.observeDuplicateQuestions(),
-    ) { enabled, count, recent, discovered, duplicates ->
-        CoreDiagnostics(enabled, count, recent, discovered, duplicates)
+    ) { enabled, count, recent, discovered ->
+        CoreDiagnostics(enabled, count, recent, discovered)
     }
 
-    // `combine` tops out at five typed flows, and this is already eight
+    // `combine` tops out at five typed flows, and this is already seven
     // sources — nested rather than one flat call for that reason alone.
     val uiState: StateFlow<DiagnosticsUiState> = combine(
         core,
@@ -131,7 +129,6 @@ class DiagnosticsViewModel @Inject constructor(
             capturedCount = c.capturedCount,
             recent = c.recent,
             discovered = c.discovered,
-            duplicateQuestions = c.duplicateQuestions,
             unmatched = unmatched,
             unrecognized = unrecognized,
             lastRun = lastRun,
@@ -153,16 +150,5 @@ class DiagnosticsViewModel @Inject constructor(
 
     fun clearDiscovered() {
         viewModelScope.launch { captureRepository.clearDiscoveredSources() }
-    }
-
-    /**
-     * Answers a "same transaction twice?" question. Plain and unstyled on
-     * purpose — this is a dev surface so the rule is exercisable end to end; the
-     * real one belongs wherever the user actually reviews transactions.
-     */
-    fun answerDuplicate(id: String, sameTransaction: Boolean) {
-        viewModelScope.launch {
-            parsingRepository.answerDuplicateQuestion(id, sameTransaction)
-        }
     }
 }

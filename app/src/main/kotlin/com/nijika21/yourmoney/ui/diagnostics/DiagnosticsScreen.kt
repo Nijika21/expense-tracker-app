@@ -23,13 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.model.RawNotification
-import com.nijika21.yourmoney.domain.model.Transaction
-import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -53,7 +51,6 @@ fun DiagnosticsScreen(
     state: DiagnosticsUiState,
     onOpenListenerSettings: () -> Unit,
     onClearDiscovered: () -> Unit,
-    onAnswerDuplicate: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -87,12 +84,7 @@ fun DiagnosticsScreen(
             )
         }
 
-        if (state.duplicateQuestions.isNotEmpty()) {
-            item { SectionTitle("Mungkin dobel (${state.duplicateQuestions.size})") }
-            items(state.duplicateQuestions, key = { it.id }) { row ->
-                DuplicateQuestionRow(row = row, onAnswer = onAnswerDuplicate)
-            }
-        }
+        item { LastRunCard(state.lastRun) }
 
         item { SectionTitle("Sumber yang dipantau") }
 
@@ -171,6 +163,19 @@ fun DiagnosticsScreen(
             items(state.bukan, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
         }
 
+        if (state.unrecognizedRows.isNotEmpty()) {
+            item {
+                SectionTitle("Belum dikenali (${state.unrecognizedRows.size})")
+                Text(
+                    "Tidak ada parser yang mengenali kata-katanya. Perlu parser baru, atau " +
+                        "notifikasi ini memang bukan transaksi.",
+                    style = type.caption,
+                    color = colors.textMuted,
+                )
+            }
+            items(state.unrecognizedRows, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
+        }
+
         item {
             Spacer(Modifier.height(dimens.gapM))
             Text(
@@ -184,40 +189,47 @@ fun DiagnosticsScreen(
     }
 }
 
-/**
- * Deliberately plain — no card, no press wash, no shaped surface.
- *
- * This is the dev-side answer to §3.6's question so the rule is exercisable end
- * to end; the real one belongs wherever the user actually reviews a transaction,
- * and styling it here would only make it look finished when it is not.
- *
- * The row is still counted in every total while it waits, so ignoring this
- * entirely is a safe thing for the user to do.
- */
+/** What the most recent parse sweep did — parser-health only, nothing ledger-facing here. */
 @Composable
-private fun DuplicateQuestionRow(row: Transaction, onAnswer: (String, Boolean) -> Unit) {
+private fun LastRunCard(run: ParseRun) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.card, YourMoneyTheme.shapes.card)
+            .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.card)
+            .padding(dimens.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+    ) {
+        Text("Proses terakhir", style = type.rowTitle, color = colors.textPrimary)
+        LastRunLine("Diproses", run.parsed)
+        LastRunLine("Diabaikan", run.ignored)
+        LastRunLine("Belum dikenali", run.unrecognized)
+        LastRunLine("Digabung jadi transfer", run.merged)
+        LastRunLine("Dobel otomatis", run.autoDeduped)
+        LastRunLine("Ditandai untuk ditinjau", run.flaggedForReview)
+        LastRunLine("Kedaluwarsa", run.expired)
+        LastRunLine("Gagal", run.failed)
+        run.lastError?.let {
+            Text(it, style = type.caption, color = colors.danger)
+        }
+    }
+}
+
+@Composable
+private fun LastRunLine(label: String, value: Int) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "${row.keterangan} · ${Rupiah.format(row.nominal)}",
-            style = type.rowTitle,
-            color = colors.textPrimary,
-        )
-        Text(
-            "${row.jenis.name} · ${row.walletId} · masih dihitung",
-            style = type.caption,
-            color = colors.textMuted,
-        )
-        Row {
-            TextButton(onClick = { onAnswer(row.id, true) }) {
-                Text("Sama, hapus satu", style = type.rowMeta, color = colors.textSecondary)
-            }
-            TextButton(onClick = { onAnswer(row.id, false) }) {
-                Text("Beda, simpan dua", style = type.rowMeta, color = colors.textSecondary)
-            }
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = type.rowMeta, color = colors.textSecondary)
+        Text("$value", style = type.rowMeta, color = colors.textPrimary)
     }
 }
 
