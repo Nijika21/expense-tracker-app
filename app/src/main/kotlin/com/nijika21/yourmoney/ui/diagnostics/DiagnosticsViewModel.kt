@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.CaptureRepository
+import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
@@ -13,6 +15,7 @@ import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +42,16 @@ data class DiagnosticsUiState(
      * nothing — it is a place to answer, not a blocker.
      */
     val duplicateQuestions: List<Transaction> = emptyList(),
+    /**
+     * Rows whose transfer window closed with no counterpart (§3.5). Already
+     * counted normally as an ordinary MASUK/KELUAR — this is visibility, not
+     * a decision waiting on an answer.
+     */
+    val unmatched: List<Transaction> = emptyList(),
+    /** Notifications no parser has ever recognised — a wording gap, not noise. */
+    val unrecognized: List<RawNotification> = emptyList(),
+    /** What the most recent parse sweep did — see `ParsingRepository.lastRun`. */
+    val lastRun: ParseRun = ParseRun(),
 ) {
     /**
      * Classified once, here, rather than per row during composition — and split
@@ -74,30 +87,54 @@ data class DiagnosticsUiState(
         get() = discovered.filterNot { it.isKnownCandidate }.take(30)
 }
 
+/** The five sources [DiagnosticsViewModel] already combined before this pair grew to eight. */
+private data class CoreDiagnostics(
+    val listenerEnabled: Boolean,
+    val capturedCount: Long,
+    val recent: List<RawNotification>,
+    val discovered: List<DiscoveredSource>,
+    val duplicateQuestions: List<Transaction>,
+)
+
 @HiltViewModel
 class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val captureRepository: CaptureRepository,
     private val parsingRepository: ParsingRepository,
+    private val ledgerRepository: LedgerRepository,
 ) : AndroidViewModel(application) {
 
     private val listenerEnabled = MutableStateFlow(
         TxNotificationListenerService.isEnabled(application),
     )
 
-    val uiState: StateFlow<DiagnosticsUiState> = combine(
+    private val core: Flow<CoreDiagnostics> = combine(
         listenerEnabled.asStateFlow(),
         captureRepository.observeCapturedCount(),
         captureRepository.observeRecent(),
         captureRepository.observeDiscoveredSources(),
         parsingRepository.observeDuplicateQuestions(),
     ) { enabled, count, recent, discovered, duplicates ->
+        CoreDiagnostics(enabled, count, recent, discovered, duplicates)
+    }
+
+    // `combine` tops out at five typed flows, and this is already eight
+    // sources — nested rather than one flat call for that reason alone.
+    val uiState: StateFlow<DiagnosticsUiState> = combine(
+        core,
+        ledgerRepository.observeUnmatched(),
+        captureRepository.observeUnrecognized(),
+        parsingRepository.lastRun,
+    ) { c, unmatched, unrecognized, lastRun ->
         DiagnosticsUiState(
-            listenerEnabled = enabled,
-            capturedCount = count,
-            recent = recent,
-            discovered = discovered,
-            duplicateQuestions = duplicates,
+            listenerEnabled = c.listenerEnabled,
+            capturedCount = c.capturedCount,
+            recent = c.recent,
+            discovered = c.discovered,
+            duplicateQuestions = c.duplicateQuestions,
+            unmatched = unmatched,
+            unrecognized = unrecognized,
+            lastRun = lastRun,
         )
     }.stateIn(
         scope = viewModelScope,
