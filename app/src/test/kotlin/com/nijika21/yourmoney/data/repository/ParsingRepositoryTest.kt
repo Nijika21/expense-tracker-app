@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.data.repository
 
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.ParseState
@@ -179,7 +180,7 @@ class ParsingRepositoryTest {
         assertEquals(1, run.flaggedForReview)
         assertEquals("being unsure is not a reason to hide money", 2, txDao.live().size)
 
-        val flagged = txDao.live().single { it.matchState == MatchState.MUNGKIN_DUPLIKAT.name }
+        val flagged = txDao.live().single { it.dupState == DupState.MUNGKIN.name }
         repo.answerDuplicateQuestion(flagged.id, sameTransaction = true)
 
         assertEquals(1, txDao.live().size)
@@ -195,16 +196,16 @@ class ParsingRepositoryTest {
         val repo = repository(StubParser())
         repo.parsePending()
 
-        val flagged = txDao.live().single { it.matchState == MatchState.MUNGKIN_DUPLIKAT.name }
+        val flagged = txDao.live().single { it.dupState == DupState.MUNGKIN.name }
         repo.answerDuplicateQuestion(flagged.id, sameTransaction = false)
-        assertEquals(MatchState.BUKAN_DUPLIKAT.name, txDao.rows.getValue(flagged.id).matchState)
+        assertEquals(DupState.BUKAN.name, txDao.rows.getValue(flagged.id).dupState)
 
         repeat(3) { repo.sweepIncludingUnrecognized() }
 
         assertEquals("both rows survive", 2, txDao.live().size)
         assertNull(
             "and nothing re-flags the one already ruled on",
-            txDao.live().firstOrNull { it.matchState == MatchState.MUNGKIN_DUPLIKAT.name },
+            txDao.live().firstOrNull { it.dupState == DupState.MUNGKIN.name },
         )
     }
 

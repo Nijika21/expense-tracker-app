@@ -3,7 +3,7 @@ package com.nijika21.yourmoney.domain.model
 enum class Sumber { OTOMATIS, MANUAL }
 
 /**
- * Where a row sits in the transfer/duplicate resolution described in §3.5–§3.6.
+ * Where a row sits in the **transfer** resolution of §3.5. Nothing else.
  *
  * Stored as text, so adding a value costs no migration.
  */
@@ -16,10 +16,21 @@ enum class MatchState {
 
     /** The window closed with no counterpart. Stays a plain MASUK/KELUAR. */
     UNMATCHED,
+}
 
-    /** Confirmed a duplicate of an earlier row. Out of every figure, still auditable. */
-    DUPLICATE,
-
+/**
+ * Where a row sits in the **duplicate** resolution of §3.6. `null` means nobody
+ * has looked at it yet.
+ *
+ * This is a separate column from [MatchState] because the two are separate
+ * questions, and cramming both into one enum made them collide in ways that
+ * cost money. Flagging a row as a possible duplicate overwrote `PENDING`, so a
+ * row awaiting an answer could never also be half of a transfer — and answering
+ * "not a duplicate" could not restore what the flag had erased, because nothing
+ * recorded that the row had been a candidate. Two independent facts need two
+ * independent columns; schema 2 gives them one each.
+ */
+enum class DupState {
     /**
      * *Looks* like a duplicate of an earlier row and is waiting on a human.
      *
@@ -30,19 +41,22 @@ enum class MatchState {
      * row stays fully counted until someone says otherwise (declared deviation,
      * `handoff.md` §5).
      */
-    MUNGKIN_DUPLIKAT,
+    MUNGKIN,
 
     /**
-     * A human looked at a [MUNGKIN_DUPLIKAT] and said the two rows are different
+     * A human looked at a [MUNGKIN] and said the two rows are different
      * transactions. **Terminal** — that is the entire point.
      *
-     * The first version cleared the flag back to `null` instead, which put the
+     * An earlier version cleared the flag back to `null` instead, which put the
      * row straight back into the pool the repair pass re-examines. Every filter
      * still matched, the verdict was still ASK, and the same `groupId` was
      * reused, so the identical question came back on the next app start and the
      * one after that. An answer that does not stick is not an answer.
      */
-    BUKAN_DUPLIKAT,
+    BUKAN,
+
+    /** Confirmed a duplicate of an earlier row. Out of every figure, still auditable. */
+    DUPLIKAT,
 }
 
 /**
@@ -75,6 +89,8 @@ data class Transaction(
     val parserVersion: Int? = null,
     val rawNotificationId: String? = null,
     val matchState: MatchState? = null,
+    /** The duplicate question, independent of [matchState]. `null` = never examined. */
+    val dupState: DupState? = null,
     /** Links a transfer to its admin-fee row (§3.5). */
     val groupId: String? = null,
     val createdAt: Long,

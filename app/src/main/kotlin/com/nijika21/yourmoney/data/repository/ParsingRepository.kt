@@ -5,6 +5,7 @@ import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.TransactionSignal
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.ParseState
 import com.nijika21.yourmoney.domain.model.RawNotification
@@ -109,7 +110,7 @@ class ParsingRepository @Inject constructor(
      */
     suspend fun answerDuplicateQuestion(id: String, sameTransaction: Boolean) = gate.withLock {
         val row = ledger.transaksi(id) ?: return@withLock
-        if (row.matchState != MatchState.MUNGKIN_DUPLIKAT) return@withLock
+        if (row.dupState != DupState.MUNGKIN) return@withLock
         val now = time.nowMillis()
         ledger.terapkanKeputusan(
             if (sameTransaction) {

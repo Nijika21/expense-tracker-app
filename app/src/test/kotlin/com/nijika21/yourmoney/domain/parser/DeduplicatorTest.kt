@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.domain.parser
 
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
@@ -47,7 +48,7 @@ class DeduplicatorTest {
         assertEquals(Deduplicator.Verdict.AUTO_MERGE, Deduplicator.verdictFor(second, twin))
 
         val confirmed = Deduplicator.confirm(second, "g1", NOW)
-        assertEquals(MatchState.DUPLICATE, confirmed.matchState)
+        assertEquals(DupState.DUPLIKAT, confirmed.dupState)
         assertNotNull("a confirmed duplicate must stop counting", confirmed.deletedAt)
         assertEquals("g1", confirmed.groupId)
     }
@@ -60,7 +61,7 @@ class DeduplicatorTest {
         assertEquals(Deduplicator.Verdict.ASK, Deduplicator.verdictFor(second, twin))
 
         val flagged = Deduplicator.flag(second, twin, "g1", NOW)
-        assertEquals(MatchState.MUNGKIN_DUPLIKAT, flagged.matchState)
+        assertEquals(DupState.MUNGKIN, flagged.dupState)
         // The whole point of the deviation: it keeps counting until answered.
         assertNull("a flagged row must still count in every total", flagged.deletedAt)
         assertEquals(second.nominal, flagged.nominal)
@@ -81,7 +82,7 @@ class DeduplicatorTest {
         val flagged = Deduplicator.flag(second, twin, "g1", NOW)
 
         val kept = Deduplicator.reject(flagged, NOW)
-        assertEquals(MatchState.BUKAN_DUPLIKAT, kept.matchState)
+        assertEquals(DupState.BUKAN, kept.dupState)
         assertNull("both rows keep counting", kept.deletedAt)
         assertEquals(second.nominal, kept.nominal)
     }
@@ -203,28 +204,30 @@ class DeduplicatorTest {
     }
 
     @Test
-    fun `rows already resolved are not asked about again`() {
+    fun `a row already ruled on for duplication is not asked about again`() {
         val second = row("b", waktu = T0 + 3_000)
-        val settled = listOf(
-            MatchState.MATCHED,
-            MatchState.DUPLICATE,
-            MatchState.MUNGKIN_DUPLIKAT,
-            MatchState.BUKAN_DUPLIKAT,
-        )
-        for (state in settled) {
+        for (state in DupState.entries) {
             assertNull(
-                "$state should be settled already",
+                "$state is an answer, not an invitation to ask again",
+                Deduplicator.findEarlierTwin(second.copy(dupState = state), listOf(first)),
+            )
+        }
+    }
+
+    @Test
+    fun `the transfer verdict has no say over the duplicate question`() {
+        val second = row("b", waktu = T0 + 3_000)
+        // These are two independent questions and, since schema 2, two
+        // independent columns. Reading matchState here tangled them: excluding
+        // PENDING once skipped every transfer candidate and let an incoming
+        // transfer count twice, and excluding MATCHED meant a row merged into a
+        // transfer was treated as settled for a question nobody had asked.
+        for (state in MatchState.entries) {
+            assertNotNull(
+                "$state says nothing about whether this is a duplicate",
                 Deduplicator.findEarlierTwin(second.copy(matchState = state), listOf(first)),
             )
         }
-        // An unmatched transfer candidate is still fair game — it stayed a plain
-        // MASUK/KELUAR, so it can still turn out to be a duplicate of one.
-        assertNotNull(
-            Deduplicator.findEarlierTwin(
-                second.copy(matchState = MatchState.UNMATCHED),
-                listOf(first),
-            ),
-        )
     }
 
     @Test

@@ -12,7 +12,14 @@ import com.nijika21.yourmoney.domain.model.RawNotification
         Index(value = ["contentHash"]),
         Index(value = ["packageName", "postTime"]),
         Index(value = ["parseState"]),
-        Index(value = ["sbnKey"]),
+        /**
+         * **Unique**, and it replaces the standalone `sbnKey` index because it
+         * covers the same prefix lookups. This pair is the re-post rule of §3.6:
+         * `CaptureRepository` checks it and then inserts, which two coroutines
+         * could both pass. `@Insert(onConflict = IGNORE)` could never catch that
+         * — the primary key is a fresh UUID, so there was no conflict to ignore.
+         */
+        Index(value = ["sbnKey", "contentHash"], unique = true),
     ],
 )
 data class RawNotificationEntity(

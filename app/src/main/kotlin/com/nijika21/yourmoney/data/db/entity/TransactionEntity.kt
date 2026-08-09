@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.data.db.entity
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
@@ -21,7 +22,18 @@ import com.nijika21.yourmoney.domain.model.Transaction
         Index(value = ["walletTujuanId"]),
         Index(value = ["jenis"]),
         Index(value = ["groupId"]),
-        Index(value = ["rawNotificationId"]),
+        /**
+         * **Unique.** The pipeline's mutexes already stop two sweeps writing two
+         * rows for one notification, but a lock only holds within one process —
+         * this holds across process death and any future caller that forgets.
+         * SQLite treats NULLs as distinct, so hand-logged rows (which have no
+         * raw) are unaffected.
+         */
+        Index(value = ["rawNotificationId"], unique = true),
+        /** Serves `openCandidates`, which runs at least twice per notification. */
+        Index(value = ["matchState", "waktu"]),
+        /** Serves `observeDuplicateQuestions` and the repair pass. */
+        Index(value = ["dupState"]),
     ],
 )
 data class TransactionEntity(
@@ -38,6 +50,7 @@ data class TransactionEntity(
     val parserVersion: Int? = null,
     val rawNotificationId: String? = null,
     val matchState: String? = null,
+    val dupState: String? = null,
     val groupId: String? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
@@ -64,6 +77,7 @@ fun TransactionEntity.toDomain(): Transaction = Transaction(
     // and take out every row in the query along with the screen, for one cell.
     // An unknown resolution reads as "unresolved", which every caller handles.
     matchState = matchState?.let { stored -> MatchState.entries.firstOrNull { it.name == stored } },
+    dupState = dupState?.let { stored -> DupState.entries.firstOrNull { it.name == stored } },
     groupId = groupId,
     createdAt = createdAt,
     editedAt = editedAt,
@@ -84,6 +98,7 @@ fun Transaction.toEntity(): TransactionEntity = TransactionEntity(
     parserVersion = parserVersion,
     rawNotificationId = rawNotificationId,
     matchState = matchState?.name,
+    dupState = dupState?.name,
     groupId = groupId,
     createdAt = createdAt,
     editedAt = editedAt,

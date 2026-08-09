@@ -5,6 +5,7 @@ import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.data.db.entity.toEntity
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
@@ -177,20 +178,27 @@ class LedgerRepository @Inject constructor(
      * to disk with it. Here only the resolution columns travel.
      */
     suspend fun terapkanKeputusan(decided: Transaction, now: Long) {
-        val state = decided.matchState?.name
         when {
-            decided.deletedAt != null ->
-                transactionDao.markResolvedAndDeleted(
-                    id = decided.id,
-                    state = state ?: MatchState.DUPLICATE.name,
-                    groupId = decided.groupId,
-                    now = now,
-                )
+            // Confirmed duplicate: collapse it and stop it counting.
+            decided.deletedAt != null -> transactionDao.markDuplicateDeleted(
+                id = decided.id,
+                dupState = (decided.dupState ?: DupState.DUPLIKAT).name,
+                groupId = decided.groupId,
+                now = now,
+            )
 
-            decided.groupId != null ->
-                transactionDao.setMatchStateAndGroup(decided.id, state, decided.groupId, now)
+            // Flagged or answered. Deliberately does not carry matchState with
+            // it: the duplicate question and the transfer question are separate
+            // columns since schema 2, and writing both here is what used to
+            // erase a row's PENDING status.
+            decided.dupState != null -> transactionDao.setDupStateAndGroup(
+                id = decided.id,
+                dupState = decided.dupState.name,
+                groupId = decided.groupId,
+                now = now,
+            )
 
-            else -> transactionDao.setMatchState(decided.id, state, now)
+            else -> transactionDao.setMatchState(decided.id, decided.matchState?.name, now)
         }
     }
 

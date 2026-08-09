@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.domain.parser
 
+import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Transaction
 
@@ -28,7 +29,7 @@ import com.nijika21.yourmoney.domain.model.Transaction
  * event reported twice, essentially always. So:
  *
  * - **≤ [AUTO_MERGE_MILLIS]** — merged outright, no question asked.
- * - **up to [WINDOW_MILLIS]** — flagged [MatchState.MUNGKIN_DUPLIKAT] and left
+ * - **up to [WINDOW_MILLIS]** — flagged [DupState.MUNGKIN] and left
  *   **counting in full** until a human answers.
  *
  * User decision, 2026-08-08; recorded as a declared deviation in `handoff.md` §5.
@@ -131,7 +132,13 @@ object Deduplicator {
     fun flag(row: Transaction, twin: Transaction, groupId: String, now: Long): Transaction {
         require(twin.id != row.id) { "a row cannot be its own duplicate" }
         return row.copy(
-            matchState = MatchState.MUNGKIN_DUPLIKAT,
+            // [matchState] is deliberately untouched. It used to be overwritten
+            // here, which quietly destroyed the row's PENDING status — so a row
+            // waiting on a duplicate answer could never also be half of a
+            // transfer, and answering "not a duplicate" could not restore what
+            // the flag had erased. The two questions are independent, and since
+            // schema 2 so are their columns.
+            dupState = DupState.MUNGKIN,
             groupId = row.groupId ?: groupId,
             editedAt = now,
         )
@@ -148,7 +155,7 @@ object Deduplicator {
      */
     fun confirm(row: Transaction, groupId: String?, now: Long): Transaction =
         row.copy(
-            matchState = MatchState.DUPLICATE,
+            dupState = DupState.DUPLIKAT,
             groupId = row.groupId ?: groupId,
             deletedAt = now,
             editedAt = now,
@@ -157,36 +164,32 @@ object Deduplicator {
     /**
      * The human said no: two real transactions that happened to look alike.
      *
-     * Lands on [MatchState.BUKAN_DUPLIKAT] rather than back on `null`, so the
-     * answer is a fact about the row instead of the absence of one. `null` means
-     * "never examined", which is exactly what the repair pass goes looking for.
+     * Lands on [DupState.BUKAN] rather than back on `null`, so the answer is a
+     * fact about the row instead of the absence of one. `null` means "never
+     * examined", which is exactly what the repair pass goes looking for.
+     *
+     * `matchState` survives untouched, so a row that was a transfer candidate
+     * before the question is still one after it.
      */
     fun reject(row: Transaction, now: Long): Transaction =
-        row.copy(matchState = MatchState.BUKAN_DUPLIKAT, editedAt = now)
+        row.copy(dupState = DupState.BUKAN, editedAt = now)
 
     /**
-     * A row already **resolved** — merged into a transfer, or already answered —
-     * is not up for this question again. Anything still open is.
+     * A row nobody has examined for duplication is open; one already flagged,
+     * answered or collapsed is not. **Only [Transaction.dupState] decides.**
      *
-     * [MatchState.PENDING] belongs on the open side, and getting that wrong hid
-     * the bug this comment exists for. Rows are born PENDING the moment they are
-     * transfer candidates, and the pipeline runs the duplicate check *before* the
-     * matcher — so excluding PENDING excluded every candidate from deduplication
-     * entirely. One incoming transfer arrived as two notifications 1.4 s apart,
-     * both became candidates, neither was ever compared to the other, and the
-     * day's Masuk read Rp200.000 against a real Rp190.000.
+     * This used to read `matchState`, and the entanglement cost real money
+     * twice. Excluding PENDING excluded *every* transfer candidate from the
+     * duplicate check — rows are born PENDING and the pipeline deduplicates
+     * before it matches — so one incoming transfer arrived as two notifications
+     * 1.4 s apart, neither was ever compared to the other, and the day's Masuk
+     * read Rp200.000 against a real Rp190.000. Including MATCHED then meant a row
+     * merged into a transfer counted as settled for duplicates too, which is a
+     * different question entirely. Schema 2 gives the two verdicts their own
+     * columns, and this predicate stops guessing which one it is looking at.
      */
     private fun isOpenToFlagging(row: Transaction): Boolean =
-        row.deletedAt == null &&
-            when (row.matchState) {
-                null, MatchState.PENDING, MatchState.UNMATCHED -> true
-                MatchState.MATCHED,
-                MatchState.DUPLICATE,
-                MatchState.MUNGKIN_DUPLIKAT,
-                // Answered. Asking again is how the question became unanswerable.
-                MatchState.BUKAN_DUPLIKAT,
-                -> false
-            }
+        row.deletedAt == null && row.dupState == null
 
     private fun sameRaw(a: Transaction, b: Transaction): Boolean =
         a.rawNotificationId != null && a.rawNotificationId == b.rawNotificationId

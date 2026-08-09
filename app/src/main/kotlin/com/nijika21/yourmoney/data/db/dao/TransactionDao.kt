@@ -98,23 +98,26 @@ interface TransactionDao {
     @Query(
         """
         SELECT * FROM `transaction`
-        WHERE deletedAt IS NULL AND matchState = 'MUNGKIN_DUPLIKAT'
+        WHERE deletedAt IS NULL AND dupState = 'MUNGKIN'
         ORDER BY waktu DESC, id ASC
         """,
     )
     fun observeDuplicateQuestions(): Flow<List<TransactionEntity>>
 
     /**
-     * Live rows nothing has settled yet — never checked, still waiting for a
-     * transfer counterpart, or checked and left alone. The repair pass re-runs
-     * the duplicate rule over these, so a fix to that rule reaches rows that
-     * were already written under the broken version.
+     * Live rows whose **duplicate** question nobody has answered. The repair pass
+     * re-runs the rule over these, so a fix to it reaches rows already written
+     * under the broken version.
+     *
+     * Keyed on `dupState` alone since schema 2. It used to test `matchState`,
+     * which meant a row merged into a transfer counted as settled for duplicates
+     * too — two unrelated verdicts tangled together — while every hand-logged
+     * row (`matchState IS NULL` forever) came back on every single cold start.
      */
     @Query(
         """
         SELECT * FROM `transaction`
-        WHERE deletedAt IS NULL
-          AND (matchState IS NULL OR matchState = 'PENDING' OR matchState = 'UNMATCHED')
+        WHERE deletedAt IS NULL AND dupState IS NULL
         ORDER BY waktu ASC, id ASC
         """,
     )
@@ -154,26 +157,31 @@ interface TransactionDao {
     )
     suspend fun setMatchState(id: String, state: String?, now: Long)
 
-    /** `COALESCE` so an existing group is never re-pointed — see `TransferMatcher.merge`. */
+    /**
+     * The duplicate verdict, and only it. `matchState` is untouched, so a row
+     * waiting on this question keeps whatever transfer status it already had.
+     * `COALESCE` so an existing group is never re-pointed — see
+     * `TransferMatcher.merge`.
+     */
     @Query(
         """
         UPDATE `transaction`
-        SET matchState = :state, groupId = COALESCE(groupId, :groupId), editedAt = :now
+        SET dupState = :dupState, groupId = COALESCE(groupId, :groupId), editedAt = :now
         WHERE id = :id AND deletedAt IS NULL
         """,
     )
-    suspend fun setMatchStateAndGroup(id: String, state: String?, groupId: String?, now: Long)
+    suspend fun setDupStateAndGroup(id: String, dupState: String?, groupId: String?, now: Long)
 
     /** Confirming a duplicate: out of every figure, still on the record (§6.4). */
     @Query(
         """
         UPDATE `transaction`
-        SET matchState = :state, groupId = COALESCE(groupId, :groupId),
+        SET dupState = :dupState, groupId = COALESCE(groupId, :groupId),
             deletedAt = :now, editedAt = :now
         WHERE id = :id AND deletedAt IS NULL
         """,
     )
-    suspend fun markResolvedAndDeleted(id: String, state: String, groupId: String?, now: Long)
+    suspend fun markDuplicateDeleted(id: String, dupState: String, groupId: String?, now: Long)
 
     /** Links a twin to a freshly minted group without disturbing anything else. */
     @Query("UPDATE `transaction` SET groupId = :groupId WHERE id = :id AND groupId IS NULL")

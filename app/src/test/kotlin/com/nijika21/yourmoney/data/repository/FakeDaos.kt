@@ -67,10 +67,7 @@ class FakeTransactionDao : TransactionDao {
 
     override suspend fun unresolved(): List<TransactionEntity> =
         rows.values
-            .filter {
-                it.deletedAt == null &&
-                    (it.matchState == null || it.matchState == "PENDING" || it.matchState == "UNMATCHED")
-            }
+            .filter { it.deletedAt == null && it.dupState == null }
             .sortedWith(compareBy({ it.waktu }, { it.id }))
 
     override suspend fun openCandidates(): List<TransactionEntity> =
@@ -81,23 +78,24 @@ class FakeTransactionDao : TransactionDao {
     override suspend fun setMatchState(id: String, state: String?, now: Long) =
         mutateLive(id) { it.copy(matchState = state, editedAt = now) }
 
-    override suspend fun setMatchStateAndGroup(
+    override suspend fun setDupStateAndGroup(
         id: String,
-        state: String?,
+        dupState: String?,
         groupId: String?,
         now: Long,
     ) = mutateLive(id) {
-        it.copy(matchState = state, groupId = it.groupId ?: groupId, editedAt = now)
+        // matchState untouched, exactly like the SQL.
+        it.copy(dupState = dupState, groupId = it.groupId ?: groupId, editedAt = now)
     }
 
-    override suspend fun markResolvedAndDeleted(
+    override suspend fun markDuplicateDeleted(
         id: String,
-        state: String,
+        dupState: String,
         groupId: String?,
         now: Long,
     ) = mutateLive(id) {
         it.copy(
-            matchState = state,
+            dupState = dupState,
             groupId = it.groupId ?: groupId,
             deletedAt = now,
             editedAt = now,
