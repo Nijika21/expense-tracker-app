@@ -256,6 +256,35 @@ class ParsingRepositoryTest {
         assertNull("expiring must not delete money", row.deletedAt)
     }
 
+    // --------------------------------------------------------------- lastRun
+
+    @Test
+    fun `lastRun is a zeroed run before any sweep has happened`() = runTest {
+        assertEquals(0, repository(StubParser()).lastRun.value.settled)
+    }
+
+    @Test
+    fun `lastRun reflects the most recent sweep, not a running total`() = runTest {
+        // Diagnostik has nothing to await a return value from — the listener
+        // fires a sweep and moves on — so it has to read state instead. That
+        // state must be this run's alone, or a failure from hours ago would
+        // read as still happening right now.
+        rawDao.insert(raw("bad", "boom", postTime = T0))
+        val repo = repository(ExplodingParser(), StubParser())
+        repo.parsePending()
+        assertEquals(1, repo.lastRun.value.failed)
+
+        // Take "bad" out of the queue rather than fixing it, so a second clean
+        // sweep is the whole story — if lastRun accumulated instead of
+        // replacing, failed would still read 1 here.
+        rawDao.markState("bad", ParseState.IGNORED.name, null)
+        rawDao.insert(raw("good", "masuk 150000", postTime = T0 + 1_000))
+
+        repo.parsePending()
+        assertEquals(0, repo.lastRun.value.failed)
+        assertEquals(1, repo.lastRun.value.parsed)
+    }
+
     // ------------------------------------------------------------- fixtures
 
     private fun raw(id: String, body: String, postTime: Long) = RawNotificationEntity(

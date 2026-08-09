@@ -155,6 +155,10 @@ class LedgerRepository @Inject constructor(
     fun observeDuplicateQuestions(): Flow<List<Transaction>> =
         transactionDao.observeDuplicateQuestions().map { rows -> rows.map { it.toDomain() } }
 
+    /** Rows whose transfer window closed with no counterpart (§3.5). */
+    fun observeUnmatched(): Flow<List<Transaction>> =
+        transactionDao.observeUnmatched().map { rows -> rows.map { it.toDomain() } }
+
     suspend fun transaksi(id: String): Transaction? = transactionDao.byId(id)?.toDomain()
 
     suspend fun sudahAdaUntukRaw(rawNotificationId: String): Boolean =

@@ -16,6 +16,9 @@ import com.nijika21.yourmoney.domain.parser.ParserRegistry
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -96,6 +99,18 @@ class ParsingRepository @Inject constructor(
      */
     private val gate = Mutex()
 
+    private val _lastRun = MutableStateFlow(ParseRun())
+
+    /**
+     * What the most recent sweep did. Diagnostik reads this rather than a
+     * return value, because nothing that triggers a sweep — the listener, app
+     * start — sticks around to receive one. Starts at a zeroed [ParseRun]
+     * before the first sweep has run, which reads the same as "nothing to do"
+     * rather than "unknown"; that is fine, since a fresh app start runs one
+     * within moments anyway.
+     */
+    val lastRun: StateFlow<ParseRun> = _lastRun.asStateFlow()
+
     /**
      * Rows the deduplicator could not settle on its own. Still counted in every
      * total while they wait — see [Deduplicator].
@@ -130,7 +145,9 @@ class ParsingRepository @Inject constructor(
      * continues, because a single malformed row must not stop the rest of the
      * queue from reaching the ledger.
      */
-    suspend fun parsePending(limit: Int = 500): ParseRun = gate.withLock { drainPending(limit) }
+    suspend fun parsePending(limit: Int = 500): ParseRun = gate.withLock {
+        drainPending(limit).also { _lastRun.value = it }
+    }
 
     /**
      * The body of [parsePending], without the lock, so the sweep can reuse it.
@@ -222,7 +239,7 @@ class ParsingRepository @Inject constructor(
             expired = fresh.expired,
             failed = run.failed + fresh.failed,
             lastError = fresh.lastError ?: run.lastError,
-        )
+        ).also { _lastRun.value = it }
     }
 
     /**

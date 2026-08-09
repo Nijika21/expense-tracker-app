@@ -122,6 +122,7 @@ class FakeTransactionDao : TransactionDao {
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeById(id: String): Flow<TransactionEntity?> = emptyFlow()
     override fun observeDuplicateQuestions(): Flow<List<TransactionEntity>> = emptyFlow()
+    override fun observeUnmatched(): Flow<List<TransactionEntity>> = emptyFlow()
 
     /** `WHERE id = :id AND deletedAt IS NULL`, which is the point of these queries. */
     private inline fun mutateLive(id: String, change: (TransactionEntity) -> TransactionEntity) {

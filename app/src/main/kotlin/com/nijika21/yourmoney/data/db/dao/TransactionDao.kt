@@ -134,6 +134,21 @@ interface TransactionDao {
     suspend fun openCandidates(): List<TransactionEntity>
 
     /**
+     * Live rows whose transfer window closed with no counterpart (§3.5). Not a
+     * pending decision — the row is already an ordinary MASUK/KELUAR and
+     * already counted normally. This is visibility only: surfacing *why* a
+     * transaction that once looked like half a transfer ended up alone.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL AND matchState = 'UNMATCHED'
+        ORDER BY waktu DESC, id ASC
+        """,
+    )
+    fun observeUnmatched(): Flow<List<TransactionEntity>>
+
+    /**
      * Column-scoped writes for the matcher and the deduplicator.
      *
      * These replace full-row `@Update`s built from a list snapshot. That pattern

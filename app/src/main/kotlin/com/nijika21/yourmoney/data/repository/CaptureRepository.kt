@@ -106,6 +106,11 @@ class CaptureRepository @Inject constructor(
     fun observeRecent(limit: Int = 200): Flow<List<RawNotification>> =
         rawDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
 
+    /** Raws nothing has recognised yet — a wording gap, not classified noise. */
+    fun observeUnrecognized(limit: Int = 50): Flow<List<RawNotification>> =
+        rawDao.observeByState(ParseState.UNRECOGNIZED.name, limit)
+            .map { rows -> rows.map { it.toDomain() } }
+
     fun observeCapturedCount(): Flow<Long> = rawDao.observeCount()
 
     fun observeDiscoveredSources(): Flow<List<DiscoveredSource>> =
