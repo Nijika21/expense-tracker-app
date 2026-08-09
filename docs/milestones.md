@@ -31,7 +31,7 @@ A milestone is **done only when it runs on the device** — compiling is not don
     and the row left the hero, the wallet total and the list
 - [x] M3 — Parsers against the real corpus, dedup, transfer matcher, admin-fee split
 - [ ] M4 — Reminder engine: alarms, FGS, vibration, ongoing notification, blacklist, queue
-- [ ] M5 — Reconcile wizard (06), Dompet (07)
+- [x] M5 — Reconcile wizard (06), Dompet (07)
 - [ ] M6 — Riwayat + Paging (04), monthly summary + PDF (05)
 - [ ] M7 — PIN + gate routing (09), lock policy, recovery questions, `FLAG_SECURE`, Pengaturan
 - [ ] M8 — Setup wizard (08 + steps 2–8), OEM battery deep links, self-test
