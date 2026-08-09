@@ -6,6 +6,7 @@ import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
@@ -14,7 +15,6 @@ import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.displayKeterangan
 import com.nijika21.yourmoney.ui.format.formatClock
-import com.nijika21.yourmoney.ui.format.formatDay
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
@@ -45,19 +45,27 @@ data class DuplicateRowUi(
  * drift apart between screens.
  */
 data class HomeUiState(
-    val hari: String = "",
+    /**
+     * Overall wallet balance, hero of the redesigned Home. No `≈` here — that
+     * mark is Dompet's alone, where it sits beside the per-wallet breakdown
+     * the caveat is actually about. Home just shows the number.
+     */
+    val totalSaldo: String = Rupiah.format(0),
     val keluarHariIni: String = Rupiah.format(0),
-    val masukHariIni: String? = null,
+    /** Always shown now, as a peer of [keluarHariIni] — the redesign no longer hides a Rp0 day. */
+    val masukHariIni: String = Rupiah.format(0),
     val koreksiHariIni: String? = null,
     val wallets: List<WalletRowUi> = emptyList(),
-    val totalSaldo: String = Rupiah.approx(0),
     /**
      * Every wallet still opens at zero, so the total is only the sum of what has
      * been recorded since install — which goes negative on the first expense and
      * looks alarming until you know why. The caption says why.
      */
     val saldoAwalKosong: Boolean = false,
-    val transaksiHariIni: List<TxRowUi> = emptyList(),
+    /** Today's rows with `Sumber.OTOMATIS` — parsed from a real notification. */
+    val online: List<TxRowUi> = emptyList(),
+    /** Today's rows with `Sumber.MANUAL` — hand-logged, from either Catat tab. */
+    val tunai: List<TxRowUi> = emptyList(),
     /** Still waiting on a "same transaction twice?" answer (§3.6). Fully counted meanwhile. */
     val duplicateQuestions: List<DuplicateRowUi> = emptyList(),
     /**
@@ -68,7 +76,7 @@ data class HomeUiState(
     val unmatched: List<TxRowUi> = emptyList(),
     val loading: Boolean = true,
 ) {
-    val hariKosong: Boolean get() = transaksiHariIni.isEmpty()
+    val hariKosong: Boolean get() = online.isEmpty() && tunai.isEmpty()
 }
 
 @HiltViewModel
@@ -104,12 +112,20 @@ class HomeViewModel @Inject constructor(
         fun walletName(walletId: String) =
             wallets.firstOrNull { it.wallet.id == walletId }?.wallet?.nama ?: walletId
 
+        fun txRow(tx: Transaction) = TxRowUi(
+            id = tx.id,
+            keterangan = displayKeterangan(tx.keterangan, tx.jenis),
+            walletAndTime = "${walletName(tx.walletId)} · ${formatClock(tx.waktu, zone)}",
+            catatan = tx.catatan,
+            amount = formatRowAmount(tx.jenis, tx.nominal),
+            jenis = tx.jenis,
+        )
+        val (otomatis, manual) = transaksi.partition { it.sumber == Sumber.OTOMATIS }
+
         HomeUiState(
-            hari = formatDay(time.nowMillis(), zone),
+            totalSaldo = Rupiah.format(wallets.sumOf { it.saldo }),
             keluarHariIni = Rupiah.format(totals.keluar),
-            // Hidden when zero. A "Masuk Rp0" line every day is noise on the one
-            // screen that has to be readable at a glance.
-            masukHariIni = totals.masuk.takeIf { it != 0L }?.let { Rupiah.signed(it) },
+            masukHariIni = Rupiah.format(totals.masuk),
             koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { Rupiah.signed(it) },
             wallets = wallets.map { entry ->
                 WalletRowUi(
@@ -119,21 +135,9 @@ class HomeViewModel @Inject constructor(
                     terhubung = entry.wallet.terhubung,
                 )
             },
-            totalSaldo = Rupiah.approx(wallets.sumOf { it.saldo }),
             saldoAwalKosong = wallets.isNotEmpty() && wallets.all { it.wallet.saldoAwal == 0L },
-            transaksiHariIni = transaksi.map { tx ->
-                val walletName = wallets.firstOrNull { it.wallet.id == tx.walletId }
-                    ?.wallet?.nama
-                    ?: tx.walletId
-                TxRowUi(
-                    id = tx.id,
-                    keterangan = displayKeterangan(tx.keterangan, tx.jenis),
-                    walletAndTime = "$walletName · ${formatClock(tx.waktu, zone)}",
-                    catatan = tx.catatan,
-                    amount = formatRowAmount(tx.jenis, tx.nominal),
-                    jenis = tx.jenis,
-                )
-            },
+            online = otomatis.map(::txRow),
+            tunai = manual.map(::txRow),
             duplicateQuestions = duplicates.map { row ->
                 DuplicateRowUi(
                     id = row.id,

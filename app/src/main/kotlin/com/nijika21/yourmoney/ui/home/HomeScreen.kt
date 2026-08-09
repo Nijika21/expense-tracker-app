@@ -32,10 +32,10 @@ import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.EmptyState
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.ScreenHeader
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.TxRow
+import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.YmCard
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
@@ -43,21 +43,25 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Screen 01, rebuilt after the first cut was judged cluttered.
+ * Screen 01, redesigned 2026-08-09 from the account holder's own mockup
+ * (`docs/design-handoff/01-home.png`).
  *
- * What changed and why:
+ * The hero is "Perkiraan total" — the overall wallet balance, the same figure
+ * Dompet's Total shows (a deliberate reversal of session 7's §6 item 11 move,
+ * confirmed with the account holder before building this). No date/greeting
+ * header sits above it; the gear icon (still Diagnostik until Pengaturan
+ * exists, §6 item 9) is the only other thing sharing that row.
  *
- * - **"Catat tunai" lives in the bottom nav now**, as the raised FAB between
- *   Riwayat and Dompet (§6 item 10) — not a button on this screen at all.
- * - **"Diagnostik" lost its equal billing.** It is a build tool, not a feature;
- *   it now sits behind a quiet gear icon beside the date, not a button the
- *   same size as the primary action.
- * - **Wallets moved to the Dompet tab entirely** (§6 item 11) — Dompet is a
- *   real nav destination now, so a duplicate summary here just repeated it.
- * - **One hero number.** "Total" was competing with "Keluar hari ini" at nearly
- *   the same weight; it is now a quiet line at the head of the wallet card.
- * - **The `≈` explanation shrank from three lines to one clause.** It was a
- *   paragraph of grey text on the screen opened most often.
+ * Below the hero: Masuk and Keluar as two peer cards, always shown even at
+ * Rp0 — the mockup pairs them, so neither hides. Then two sections split by
+ * [com.nijika21.yourmoney.domain.model.Sumber] rather than by wallet: Online
+ * (`OTOMATIS`, parsed from a real notification) and Tunai (`MANUAL`,
+ * hand-logged from either Catat tab) — confirmed with the account holder,
+ * since the mockup's badges read as a sumber split, not a wallet-type one.
+ *
+ * "Catat tunai" is the raised FAB in the bottom nav (§6 item 10), not a
+ * button on this screen — the mockup's full-width button is nav-adjacent and
+ * out of scope for this pass.
  */
 @Composable
 fun HomeScreen(
@@ -80,35 +84,43 @@ fun HomeScreen(
     ) {
         item {
             Spacer(Modifier.height(dimens.gapM))
-            ScreenHeader(
-                title = "Hari ini",
-                subtitle = state.hari,
-                action = { SettingsIconButton(onClick = onOpenDiagnostics) },
-            )
+            // No date/greeting header in the redesign — "Perkiraan total" is
+            // the only label above the hero number, matching the mockup.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Perkiraan total",
+                    style = type.label,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                SettingsIconButton(onClick = onOpenDiagnostics)
+            }
+            Text(state.totalSaldo, style = type.displayMoney, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapM))
         }
 
         item {
-            YmCard {
-                Text("Keluar", style = type.label, color = colors.textSecondary)
-                Text(
-                    state.keluarHariIni,
-                    style = type.displayMoney,
-                    color = colors.textPrimary,
-                )
-                if (state.masukHariIni != null || state.koreksiHariIni != null) {
-                    Spacer(Modifier.height(dimens.gapXs))
-                    Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                        state.masukHariIni?.let {
-                            Text("Masuk $it", style = type.rowMeta, color = colors.masuk)
-                        }
-                        // Corrections stay beside the headline, never inside
-                        // it — that is what keeps the number honest (§6.3).
-                        state.koreksiHariIni?.let {
-                            Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+            ) {
+                YmCard(modifier = Modifier.weight(1f)) {
+                    Text("Masuk", style = type.label, color = colors.textSecondary)
+                    Text(state.masukHariIni, style = type.bodyMoney, color = colors.masuk)
                 }
+                YmCard(modifier = Modifier.weight(1f)) {
+                    Text("Keluar", style = type.label, color = colors.textSecondary)
+                    Text(state.keluarHariIni, style = type.bodyMoney, color = colors.keluar)
+                }
+            }
+            // Corrections stay beside the headline pair, never inside either
+            // card — that is what keeps both numbers honest (§6.3).
+            state.koreksiHariIni?.let {
+                Spacer(Modifier.height(dimens.gapXs))
+                Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
             }
         }
 
@@ -126,27 +138,20 @@ fun HomeScreen(
 
         if (state.unmatched.isNotEmpty()) {
             item { SectionHeader("Transfer belum berpasangan") }
-            item {
-                CardGroup {
-                    val shapes = YourMoneyTheme.shapes
-                    val lastIndex = state.unmatched.lastIndex
-                    state.unmatched.forEachIndexed { index, row ->
-                        if (index > 0) RowDivider()
-                        val rowShape = when {
-                            lastIndex == 0 -> shapes.card
-                            index == 0 -> shapes.cardTop
-                            index == lastIndex -> shapes.cardBottom
-                            else -> RectangleShape
-                        }
-                        TxRow(row = row, onClick = onOpenUnmatched, shape = rowShape)
-                    }
-                }
-            }
+            item { TxCardGroup(state.unmatched, onOpenUnmatched) }
         }
 
-        item { SectionHeader("Transaksi") }
+        if (state.online.isNotEmpty()) {
+            item { SectionHeaderWithBadge("Online", "otomatis", colors.success) }
+            item { TxCardGroup(state.online, onOpenTransaction) }
+        }
 
-        if (state.transaksiHariIni.isEmpty()) {
+        if (state.tunai.isNotEmpty()) {
+            item { SectionHeaderWithBadge("Tunai", "manual", colors.warning) }
+            item { TxCardGroup(state.tunai, onOpenTransaction) }
+        }
+
+        if (state.hariKosong) {
             item {
                 EmptyState(
                     if (state.loading) {
@@ -156,28 +161,44 @@ fun HomeScreen(
                     },
                 )
             }
-        } else {
-            item {
-                CardGroup {
-                    val shapes = YourMoneyTheme.shapes
-                    val lastIndex = state.transaksiHariIni.lastIndex
-                    state.transaksiHariIni.forEachIndexed { index, row ->
-                        if (index > 0) RowDivider()
-                        // Only the first/last row touches CardGroup's rounded
-                        // clip; a middle row stays the default rectangle.
-                        val rowShape = when {
-                            lastIndex == 0 -> shapes.card
-                            index == 0 -> shapes.cardTop
-                            index == lastIndex -> shapes.cardBottom
-                            else -> RectangleShape
-                        }
-                        TxRow(row = row, onClick = onOpenTransaction, shape = rowShape)
-                    }
-                }
-            }
         }
 
         item { Spacer(Modifier.height(dimens.gapL)) }
+    }
+}
+
+/** The repeated CardGroup-of-TxRow shape — same corner-rounding rule every list here uses. */
+@Composable
+private fun TxCardGroup(rows: List<TxRowUi>, onClick: (String) -> Unit) {
+    CardGroup {
+        val shapes = YourMoneyTheme.shapes
+        val lastIndex = rows.lastIndex
+        rows.forEachIndexed { index, row ->
+            if (index > 0) RowDivider()
+            val rowShape = when {
+                lastIndex == 0 -> shapes.card
+                index == 0 -> shapes.cardTop
+                index == lastIndex -> shapes.cardBottom
+                else -> RectangleShape
+            }
+            TxRow(row = row, onClick = onClick, shape = rowShape)
+        }
+    }
+}
+
+/** [SectionHeader] with a small colored pill trailing it — Online/Tunai's "otomatis"/"manual" tag. */
+@Composable
+private fun SectionHeaderWithBadge(title: String, badge: String, tint: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionHeader(title, modifier = Modifier.weight(1f))
+        Text(
+            badge,
+            style = YourMoneyTheme.typography.caption,
+            color = tint,
+            modifier = Modifier
+                .background(tint.copy(alpha = 0.16f), YourMoneyTheme.shapes.chip)
+                .padding(horizontal = YourMoneyTheme.dimens.gapS, vertical = 4.dp),
+        )
     }
 }
 
