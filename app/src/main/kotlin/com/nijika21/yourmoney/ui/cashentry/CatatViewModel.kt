@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatDate
@@ -33,24 +34,38 @@ data class CatatUiState(
     val keterangan: String = "",
     /** `null` epoch day never reaches the UI — always resolved to today by default. */
     val tanggalEpochDay: Long = 0L,
-    val tanggalTransaksi: String = "",
     /** Minutes since local midnight, or `null` for "whatever time it's actually saved". */
     val waktuMenit: Int? = null,
-    val waktuDisplay: String = "",
+    /**
+     * The collapsed "Jam" row's whole display — `"Hari ini, 10:05"` or
+     * `"5 Agu 2026, 10:05"`. Replaces the old separate Tanggal/Waktu rows'
+     * `tanggalTransaksi`/`waktuDisplay` strings, which nothing else read once
+     * the row collapsed to one.
+     */
+    val jamRingkas: String = "",
     val wallets: List<WalletChoice> = emptyList(),
     val walletId: String? = null,
     /** Only meaningful when [jenis] is `PINDAH_DOMPET` — the other wallet a hand-typed transfer moves money into. */
     val walletTujuanId: String? = null,
+    /**
+     * "Saldo `<wallet>` jadi ≈…" below Simpan — one line for an ordinary entry,
+     * two for a Pindah (source and destination both move). Empty until a
+     * wallet and a positive amount are both chosen.
+     */
+    val saldoPreview: List<String> = emptyList(),
     val menyimpan: Boolean = false,
 ) {
     /**
      * Zero is not a transaction. A transfer additionally needs a destination
      * distinct from the source — otherwise it would move money nowhere, which
      * [Transaction.movesMoneyCoherently] would reject anyway, just later and
-     * with no explanation on screen.
+     * with no explanation on screen. Keterangan is required (account holder's
+     * standing note) — unlike the note field on the detail sheet, this is the
+     * only label a hand-logged row ever gets.
      */
     val bisaSimpan: Boolean
         get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
+            keterangan.isNotBlank() &&
             (jenis != Jenis.PINDAH_DOMPET || (walletTujuanId != null && walletTujuanId != walletId))
 }
 
@@ -180,25 +195,55 @@ class CatatViewModel @Inject constructor(
         menyimpan,
     ) { wallets, form, saving ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
+        val jenis = Jenis.valueOf(form.jenis)
+        val nominal = form.nominal.toLongOrNull() ?: 0L
+        // "Hari ini" reads better than the date spelled out, and is what the
+        // collapsed row shows before it's touched — the underlying epoch day
+        // is unchanged either way.
+        val jamHari = if (form.tanggalEpochDay == time.today().toEpochDay()) "Hari ini" else formatDate(tanggal)
+        // Live wall-clock reading when untouched, not the save-time text the
+        // old separate row used — this recomputes on every state emission, so
+        // it drifts forward while the form sits open, same as it will read
+        // once actually saved.
+        val jamMenit = form.waktuMenit ?: (LocalTime.now(time.clock).toSecondOfDay() / 60)
+        // Cash is the default because this screen exists for cash. The other
+        // wallets are still offered: a missed notification has to be
+        // recordable by hand, or the ledger stops reconciling.
+        val resolvedWalletId = form.walletId
+            ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
+            ?: wallets.firstOrNull()?.wallet?.id
+
+        val saldoPreview = if (nominal <= 0L) {
+            emptyList()
+        } else if (jenis == Jenis.PINDAH_DOMPET) {
+            listOfNotNull(
+                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
+                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
+                },
+                wallets.firstOrNull { it.wallet.id == form.walletTujuanId }?.let {
+                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnDestination(nominal))}"
+                },
+            )
+        } else {
+            listOfNotNull(
+                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
+                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
+                },
+            )
+        }
+
         CatatUiState(
             nominalText = form.nominal,
             cursor = form.cursor,
-            jenis = Jenis.valueOf(form.jenis),
+            jenis = jenis,
             keterangan = form.keterangan,
             tanggalEpochDay = form.tanggalEpochDay,
-            tanggalTransaksi = formatDate(tanggal),
             waktuMenit = form.waktuMenit,
-            waktuDisplay = form.waktuMenit?.let {
-                formatClock(minutesToMillisOnDate(tanggal, it), time.zone())
-            } ?: "Otomatis, saat disimpan",
+            jamRingkas = "$jamHari, ${formatClock(minutesToMillisOnDate(tanggal, jamMenit), time.zone())}",
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
-            // Cash is the default because this screen exists for cash. The other
-            // wallets are still offered: a missed notification has to be
-            // recordable by hand, or the ledger stops reconciling.
-            walletId = form.walletId
-                ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
-                ?: wallets.firstOrNull()?.wallet?.id,
+            walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,
+            saldoPreview = saldoPreview,
             menyimpan = saving,
         )
     }.stateIn(

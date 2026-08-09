@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.ui.components.AmountField
 import com.nijika21.yourmoney.ui.components.BottomActionBar
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -51,26 +53,30 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
 
 /**
- * Screen 02, rebuilt. The first cut had the amount at the top, the keypad at the
- * bottom and the whole form in between — so every keypress made the eye travel
- * the length of the screen, and Simpan sat below the fold behind a scroll. On a
- * screen whose only job is *amount, save, done*, that is the wrong shape.
+ * Screen 02, redesigned 2026-08-09 against `Your Money App.dc.html`'s 02/02b.
+ * Top to bottom, all of it fixed except the middle:
  *
- * What it is now, top to bottom, all of it fixed except the middle:
- *
- * 1. Title and Batal — an exit that is reachable without scrolling.
- * 2. The amount, immediately above everything that changes it.
- * 3. Keluar / Masuk as one segmented track, not two free-floating pills.
- * 4. The details card, collapsed to four quiet rows.
+ * 1. Title and Tutup — an exit reachable without scrolling.
+ * 2. Tunai / Non-Tunai — which wallet this entry is for, cash vs. everything
+ *    else. Non-Tunai is *not* a transfer form (flagged design decision,
+ *    session plan): it's the same plain hand-logged entry as Tunai, just
+ *    against a picked wallet instead of the fixed cash one — a missed
+ *    notification recorded by hand, still against one wallet.
+ * 3. The amount.
+ * 4. The details card: Keluar/Masuk as its own coral/green track (visually
+ *    distinct from the lime Tunai/Non-Tunai track above it — two unrelated
+ *    choices, two different tracks), then Dompet (Non-Tunai only), the
+ *    collapsed Jam row, and Keterangan (now required).
  * 5. The keypad, pinned.
- * 6. Simpan, pinned, always visible.
+ * 6. Simpan, pinned, with a live "Saldo … jadi ≈…" preview under it.
  *
- * Only the middle scrolls, and only on a short screen, so the two things that
- * matter — the number and the save — can never be pushed out of view.
- *
- * The wallet chips are gone. They were four permanent choices for a decision that
- * is "Tunai" almost every time; the wallet is now one row that opens a picker
- * when it is actually wrong.
+ * `PINDAH_DOMPET` has no button anywhere in this list on purpose — it's only
+ * ever set by Home's unmatched-transfer nudge seeding this screen directly
+ * ([CatatViewModel]'s `unmatchedId` path). When that's how the screen was
+ * opened, the Tunai/Non-Tunai and Keluar/Masuk tracks are replaced by a plain
+ * "Pindah dompet" label and the Dari/Ke rows take over the details card —
+ * letting either track stay interactive here would let a stray tap quietly
+ * turn a transfer correction into an ordinary entry mid-fill.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,6 +101,10 @@ fun CatatScreen(
     val dimens = YourMoneyTheme.dimens
 
     val pindah = state.jenis == Jenis.PINDAH_DOMPET
+    // Local, not saved-state: which tab is showing. Losing this on rotation
+    // just reopens on Tunai, which is the default anyway — not worth ferrying
+    // through SavedStateHandle for a value that never affects what gets saved.
+    var nonTunai by remember { mutableStateOf(state.walletId != null && state.walletId != WalletIds.TUNAI) }
 
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihDompetTujuan by remember { mutableStateOf(false) }
@@ -119,9 +129,41 @@ fun CatatScreen(
         ) {
             Spacer(Modifier.height(dimens.gapM))
             ScreenHeader(
-                title = "Catat tunai",
-                action = { TextAction("Batal", onBatal) },
+                title = "Catat",
+                action = { TextAction("Tutup", onBatal) },
             )
+
+            Spacer(Modifier.height(dimens.gapM))
+
+            if (pindah) {
+                Text("Pindah dompet", style = type.rowTitle, color = colors.textSecondary)
+                Spacer(Modifier.height(dimens.gapM))
+            } else {
+                SegmentedControl(
+                    options = listOf("Tunai", "Non-Tunai"),
+                    selectedIndex = if (nonTunai) 1 else 0,
+                    onSelect = { index ->
+                        if (index == 0) {
+                            nonTunai = false
+                            onWallet(WalletIds.TUNAI)
+                        } else {
+                            nonTunai = true
+                            // Non-Tunai always needs *a* wallet picked; if the form
+                            // still points at Tunai (the default), jump to the
+                            // first real wallet so the row isn't left on "—" —
+                            // the Dompet row is still one tap away to change it.
+                            if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
+                                state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
+                                    ?.let { onWallet(it.id) }
+                            }
+                        }
+                    },
+                )
+                if (nonTunai) {
+                    Spacer(Modifier.height(dimens.gapM))
+                    NonTunaiHint()
+                }
+            }
 
             AmountField(
                 digits = state.nominalText,
@@ -130,37 +172,38 @@ fun CatatScreen(
                 modifier = Modifier.padding(top = dimens.gapM, bottom = dimens.gapM),
             )
 
-            SegmentedControl(
-                options = listOf("Keluar", "Masuk", "Pindah"),
-                selectedIndex = when (state.jenis) {
-                    Jenis.MASUK -> 1
-                    Jenis.PINDAH_DOMPET -> 2
-                    else -> 0
-                },
-                onSelect = {
-                    onJenis(
-                        when (it) {
-                            1 -> Jenis.MASUK
-                            2 -> Jenis.PINDAH_DOMPET
-                            else -> Jenis.KELUAR
-                        },
-                    )
-                },
-            )
-
-            Spacer(Modifier.height(dimens.gapM))
-
             CardGroup {
-                TapRow(
-                    // "Dari" once a destination exists to be "Ke" — otherwise the
-                    // two rows read as an unlabelled pair with no way to tell
-                    // which wallet is which.
-                    label = if (pindah) "Dari" else "Dompet",
-                    value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
-                    onClick = { pilihDompet = true },
-                    shape = YourMoneyTheme.shapes.cardTop,
-                )
+                if (!pindah) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapS),
+                    ) {
+                        SegmentedControl(
+                            options = listOf("Keluar", "Masuk"),
+                            selectedIndex = if (state.jenis == Jenis.MASUK) 1 else 0,
+                            onSelect = { onJenis(if (it == 1) Jenis.MASUK else Jenis.KELUAR) },
+                            // Each side previews its own money-semantic color when
+                            // picked, unlike the lime Tunai/Non-Tunai track above —
+                            // two different questions get two different tracks.
+                            selectedColors = listOf(
+                                colors.keluar to KeluarInk,
+                                colors.masuk to MasukInk,
+                            ),
+                        )
+                    }
+                    RowDivider()
+                }
                 if (pindah) {
+                    TapRow(
+                        // "Dari" once a destination exists to be "Ke" — otherwise the
+                        // two rows read as an unlabelled pair with no way to tell
+                        // which wallet is which.
+                        label = "Dari",
+                        value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
+                        onClick = { pilihDompet = true },
+                        shape = YourMoneyTheme.shapes.cardTop,
+                    )
                     RowDivider()
                     TapRow(
                         label = "Ke",
@@ -168,32 +211,31 @@ fun CatatScreen(
                             ?.nama ?: "Pilih dompet",
                         onClick = { pilihDompetTujuan = true },
                     )
+                    RowDivider()
+                } else if (nonTunai) {
+                    TapRow(
+                        label = "Dompet",
+                        value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
+                        onClick = { pilihDompet = true },
+                    )
+                    RowDivider()
                 }
+                // Free-text notes stay out of entry entirely — they're added later
+                // from the transaction detail sheet, once there's an actual row to
+                // attach one to. Tanggal and Waktu collapse into this one "Jam" row;
+                // tapping it opens the date picker, whose confirm chains straight
+                // into the time picker rather than requiring two separate taps.
+                TapRow(
+                    label = "Jam",
+                    value = state.jamRingkas,
+                    onClick = { pilihTanggal = true },
+                )
                 RowDivider()
                 FieldRow(
                     label = "Keterangan",
                     value = state.keterangan,
-                    // A hint, not a default. "Tunai" here just echoed the wallet
-                    // name and taught nothing about what the field is for.
                     placeholder = "kopi, parkir, …",
                     onValueChange = onKeterangan,
-                )
-                RowDivider()
-                // Free-text notes moved out of entry entirely — they're added
-                // later from the transaction detail sheet instead, once there's
-                // an actual row to attach one to. The confirmed field list here
-                // is nominal, keterangan, tanggal transaksi, waktu — nothing else.
-                TapRow(
-                    label = "Tanggal",
-                    value = state.tanggalTransaksi,
-                    onClick = { pilihTanggal = true },
-                )
-                RowDivider()
-                TapRow(
-                    label = "Waktu",
-                    value = state.waktuDisplay,
-                    onClick = { pilihWaktu = true },
-                    shape = YourMoneyTheme.shapes.cardBottom,
                 )
             }
 
@@ -217,11 +259,32 @@ fun CatatScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (state.saldoPreview.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .padding(horizontal = dimens.screenPadding, vertical = dimens.gapS),
+            ) {
+                state.saldoPreview.forEach { line ->
+                    Text(
+                        line,
+                        style = type.caption,
+                        color = colors.textMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 
     if (pilihDompet) {
         WalletPicker(
-            wallets = state.wallets,
+            // The Non-Tunai picker never offers Tunai back — that's what the
+            // top segment is for, and offering it here would just be a second,
+            // redundant way to flip tabs without actually flipping the tab.
+            wallets = if (pindah) state.wallets else state.wallets.filterNot { it.id == WalletIds.TUNAI },
             selectedId = state.walletId,
             onPick = {
                 onWallet(it)
@@ -248,7 +311,10 @@ fun CatatScreen(
     if (pilihTanggal) {
         TanggalPickerDialog(
             initialEpochDay = state.tanggalEpochDay,
-            onConfirm = onTanggal,
+            onConfirm = {
+                onTanggal(it)
+                pilihWaktu = true
+            },
             onDismiss = { pilihTanggal = false },
         )
     }
@@ -258,6 +324,33 @@ fun CatatScreen(
             initialMenit = state.waktuMenit,
             onConfirm = onWaktu,
             onDismiss = { pilihWaktu = false },
+        )
+    }
+}
+
+/** Dark ink pair for the Keluar/Masuk track's selected side — same shape as
+ * [YourMoneyColors.accentLimeInk] (very dark, same hue as the bright fill) but
+ * scoped here rather than in the shared palette, since nothing else uses them. */
+private val KeluarInk = Color(0xFF310D0C) // oklch(22% 0.06 25) — exact, from the mockup
+private val MasukInk = Color(0xFF002712) // oklch(24% 0.06 155) — derived, same L/C ratio as KeluarInk
+
+/** Non-Tunai's one-line reminder of what this tab is for — absent from Tunai. */
+@Composable
+private fun NonTunaiHint() {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.warning.copy(alpha = 0.14f), YourMoneyTheme.shapes.cardSmall)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Untuk transaksi yang tidak terdeteksi otomatis",
+            style = YourMoneyTheme.typography.caption,
+            color = colors.warning,
         )
     }
 }

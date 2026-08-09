@@ -237,6 +237,14 @@ fun SegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Per-option (fill, ink) when selected, indexed to [options]. `null` falls
+     * back to lime/limeInk for every option — the common case (Tunai/Non-Tunai,
+     * Hari/Minggu/Bulan). Catat's Keluar/Masuk control is the one place this
+     * differs: each side is its own money-semantic color when selected, not a
+     * shared accent, so the track itself previews what picking it means.
+     */
+    selectedColors: List<Pair<Color, Color>>? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val dimens = YourMoneyTheme.dimens
@@ -252,15 +260,17 @@ fun SegmentedControl(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val (fillSelected, inkSelected) = selectedColors?.getOrNull(index)
+                ?: (colors.accentLime to colors.accentLimeInk)
             // Crossfaded rather than snapped, so the eye can follow which side
             // took the selection instead of just noticing the colour is elsewhere.
             val fill by animateColorAsState(
-                targetValue = if (selected) colors.accentLime else colors.surface,
+                targetValue = if (selected) fillSelected else colors.surface,
                 animationSpec = tween(durationMillis = 180),
                 label = "segmentFill",
             )
             val ink by animateColorAsState(
-                targetValue = if (selected) colors.accentLimeInk else colors.textSecondary,
+                targetValue = if (selected) inkSelected else colors.textSecondary,
                 animationSpec = tween(durationMillis = 180),
                 label = "segmentInk",
             )
@@ -272,9 +282,9 @@ fun SegmentedControl(
                     .pressable(
                         shape = YourMoneyTheme.shapes.cardSmall,
                         fill = fill,
-                        // The selected side is lime, the other is the dark track,
-                        // so the two halves need opposite press colours.
-                        press = if (selected) colors.accentLimeInk else colors.accentLime,
+                        // The selected side is its ink/fill pair, the other is the
+                        // dark track, so the two halves need opposite press colours.
+                        press = if (selected) inkSelected else fillSelected,
                     ) { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
