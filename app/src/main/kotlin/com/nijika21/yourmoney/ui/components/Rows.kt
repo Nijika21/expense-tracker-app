@@ -115,7 +115,12 @@ data class WalletRowUi(
 )
 
 @Composable
-fun WalletRow(row: WalletRowUi, modifier: Modifier = Modifier) {
+fun WalletRow(
+    row: WalletRowUi,
+    modifier: Modifier = Modifier,
+    shape: Shape = RectangleShape,
+    onClick: ((String) -> Unit)? = null,
+) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
@@ -124,6 +129,9 @@ fun WalletRow(row: WalletRowUi, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .let {
+                if (onClick != null) it.pressable(shape = shape, scaleDown = 1f) { onClick(row.id) } else it
+            }
             .padding(horizontal = dimens.cardPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

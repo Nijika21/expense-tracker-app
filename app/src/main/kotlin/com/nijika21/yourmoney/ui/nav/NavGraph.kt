@@ -27,6 +27,7 @@ import com.nijika21.yourmoney.ui.detail.TransactionSheetViewModel
 import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsViewModel
 import com.nijika21.yourmoney.ui.dompet.DompetScreen
 import com.nijika21.yourmoney.ui.dompet.DompetViewModel
+import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
 import com.nijika21.yourmoney.ui.home.HomeViewModel
 import com.nijika21.yourmoney.ui.lainnya.LainnyaScreen
@@ -127,7 +128,18 @@ fun YourMoneyNavGraph(
             composable(Destination.DOMPET) {
                 val viewModel: DompetViewModel = hiltViewModel()
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
-                DompetScreen(state = state)
+                val sheetState by viewModel.sheet.collectAsStateWithLifecycle()
+
+                DompetScreen(state = state, onOpenWallet = viewModel::openWallet)
+
+                WalletDetailSheetHost(
+                    state = sheetState,
+                    onSaldoAwalInput = viewModel::setSaldoAwalInput,
+                    onSaldoAsliInput = viewModel::setSaldoAsliInput,
+                    onSimpanSaldoAwal = viewModel::simpanSaldoAwal,
+                    onCocokkanSaldo = viewModel::cocokkanSaldo,
+                    onDismiss = viewModel::dismissWallet,
+                )
             }
 
             composable(Destination.LAINNYA) {
