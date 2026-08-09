@@ -6,15 +6,18 @@ import androidx.compose.ui.graphics.Color
 /**
  * Design tokens, named to match the design handoff one-to-one (TDD §7).
  *
- * ⚠ PROVISIONAL VALUES. §7 requires these to be a deterministic oklch → sRGB
- * conversion of the design bundle's tokens, with the source oklch kept in a
- * comment beside each. That bundle (`docs/design-handoff/`) is not in the repo,
- * so the values below are a hand-built dark palette standing in for it.
+ * Values below are a deterministic oklch → sRGB conversion (Ottosson's OKLab
+ * math: oklch → Oklab → linear sRGB via the OKLab/LMS matrices → sRGB gamma
+ * companding) of the literal `oklch(L% C H)` triples in
+ * `docs/design-handoff/Your Money App.dc.html` — the design bundle §7 asks
+ * for, not a pixel-sampled or hand-eyeballed guess. Each token's source oklch
+ * is in the comment beside it. Neutral-ramp roles were picked by grepping
+ * frequency across all 14 screens in that file and taking the dominant value.
  *
- * When the bundle lands: replace the numbers here and nothing else. Every
- * screen reads these through [LocalYourMoneyColors], so no other file changes.
- * Do NOT paste the "≈ hex" approximations from the handoff — §7 is explicit
- * that a wrong conversion on the lime accent shows on every primary button.
+ * `pindah` and `koreksi` have no source in the bundle — none of the 14
+ * screens render a dedicated color for either (Pindah amounts render in
+ * plain `textMuted`; the reconcile delta uses signed masuk/keluar). They stay
+ * hand-built and provisional until a real design decision exists for them.
  */
 @Immutable
 data class YourMoneyColors(
@@ -49,29 +52,37 @@ data class YourMoneyColors(
     val success: Color,
 )
 
-/** The one palette. The app is dark-only by design — there is no light variant. */
+/**
+ * The one palette. The app is dark-only by design — there is no light variant.
+ *
+ * Recalibrated 2026-08-09 from `Your Money App.dc.html`'s exact oklch tokens
+ * (see the class doc above) — replaces both the original hand-built palette
+ * and the same day's earlier pixel-sampling pass. `background` and `card`
+ * happen to be byte-identical to that pixel-sampled pass, a good sign the
+ * sampling instinct was right even before the exact source turned up.
+ */
 val YourMoneyDarkColors = YourMoneyColors(
-    background = Color(0xFF0B0D0C),
-    surface = Color(0xFF121614),
-    card = Color(0xFF171C19),
-    cardElevated = Color(0xFF1E2421),
-    border = Color(0xFF262E29),
-    borderStrong = Color(0xFF35403A),
+    background = Color(0xFF0C0F17),    // oklch(17% 0.018 265)
+    surface = Color(0xFF10141C),       // oklch(19% 0.018 265)
+    card = Color(0xFF161B23),          // oklch(22% 0.018 265)
+    cardElevated = Color(0xFF292E38),  // oklch(30% 0.02 265)
+    border = Color(0xFF22262F),        // oklch(27% 0.018 265)
+    borderStrong = Color(0xFF333842),  // oklch(34% 0.018 265)
 
-    textPrimary = Color(0xFFEDF2EF),
-    textSecondary = Color(0xFF9BA8A1),
-    textMuted = Color(0xFF6B7873),
+    textPrimary = Color(0xFFF0F2F5),   // oklch(96% 0.005 265)
+    textSecondary = Color(0xFF888C94), // oklch(64% 0.012 265)
+    textMuted = Color(0xFF777A82),     // oklch(58% 0.012 265)
 
-    accentLime = Color(0xFFC8F751),
-    accentLimeInk = Color(0xFF0B0D0C),
-    accentLimeDim = Color(0xFF5C7229),
+    accentLime = Color(0xFFADE74E),    // oklch(86% 0.19 128)
+    accentLimeInk = Color(0xFF162800), // oklch(25% 0.07 130)
+    accentLimeDim = Color(0xFFA5CE6F), // oklch(80% 0.13 128)
 
-    masuk = Color(0xFF5BD98A),
-    keluar = Color(0xFFFF6B6B),
-    pindah = Color(0xFF6FA8FF),
-    koreksi = Color(0xFFC08BFF),
+    masuk = Color(0xFF5EE295),         // oklch(82% 0.16 155)
+    keluar = Color(0xFFFF847C),        // oklch(76% 0.16 25)
+    pindah = Color(0xFF6FA8FF),        // no source in the bundle — provisional
+    koreksi = Color(0xFFC08BFF),       // no source in the bundle — provisional
 
-    warning = Color(0xFFFFC24B),
-    danger = Color(0xFFFF6B6B),
-    success = Color(0xFF5BD98A),
+    warning = Color(0xFFFFB56F),       // oklch(84% 0.13 60)
+    danger = Color(0xFFFF847C),        // oklch(76% 0.16 25), same as keluar
+    success = Color(0xFF5EE295),       // oklch(82% 0.16 155), same as masuk
 )
