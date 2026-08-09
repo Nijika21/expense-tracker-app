@@ -1,0 +1,199 @@
+package com.nijika21.yourmoney.data.repository
+
+import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.db.dao.TransactionDao
+import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
+import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
+import com.nijika21.yourmoney.data.db.entity.TransactionEntity
+import com.nijika21.yourmoney.data.db.entity.WalletEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * In-memory stand-ins for the three DAOs, so the pipeline can be tested without a
+ * device.
+ *
+ * **These fakes are only worth as much as their fidelity to the SQL.** Each
+ * method below mirrors one `@Query` — the same `WHERE`, the same `ORDER BY`, the
+ * same treatment of `deletedAt`. Where the real query is guarded (`AND deletedAt
+ * IS NULL`) the fake is guarded too, because those guards are precisely what the
+ * tests exist to prove. A convenient-but-wrong fake would turn this suite into
+ * decoration.
+ *
+ * [FakeTransactionDao.beforeExistsForRaw] is the one thing here with no SQL
+ * counterpart: a seam for forcing a coroutine to suspend mid-check, which is how
+ * the concurrency tests reproduce a race deterministically instead of hoping for
+ * one.
+ */
+class FakeTransactionDao : TransactionDao {
+
+    val rows = linkedMapOf<String, TransactionEntity>()
+
+    /**
+     * Runs at the top of [insert] — i.e. *after* a caller has checked whether a
+     * row already exists and *before* it writes one.
+     *
+     * That is the only window where the check-then-act race actually lives, and
+     * placing the seam anywhere else produces a test that passes with or without
+     * the lock: suspend before the check instead, and the loser simply re-reads
+     * after waking and sees the winner's row.
+     */
+    var beforeInsert: (suspend () -> Unit)? = null
+
+    override suspend fun insert(tx: TransactionEntity) {
+        beforeInsert?.invoke()
+        // OnConflictStrategy.ABORT on the primary key.
+        require(!rows.containsKey(tx.id)) { "duplicate primary key ${tx.id}" }
+        rows[tx.id] = tx
+    }
+
+    override suspend fun update(tx: TransactionEntity) {
+        if (rows.containsKey(tx.id)) rows[tx.id] = tx
+    }
+
+    override suspend fun byId(id: String): TransactionEntity? = rows[id]
+
+    // Deliberately ignores deletedAt, exactly like the real EXISTS: a re-parse
+    // must not resurrect a row the user deleted.
+    override suspend fun existsForRaw(rawId: String): Boolean =
+        rows.values.any { it.rawNotificationId == rawId }
+
+    override suspend fun liveBetween(from: Long, until: Long): List<TransactionEntity> =
+        rows.values
+            .filter { it.deletedAt == null && it.waktu >= from && it.waktu <= until }
+            .sortedWith(compareBy({ it.waktu }, { it.id }))
+
+    override suspend fun unresolved(): List<TransactionEntity> =
+        rows.values
+            .filter {
+                it.deletedAt == null &&
+                    (it.matchState == null || it.matchState == "PENDING" || it.matchState == "UNMATCHED")
+            }
+            .sortedWith(compareBy({ it.waktu }, { it.id }))
+
+    override suspend fun openCandidates(): List<TransactionEntity> =
+        rows.values
+            .filter { it.deletedAt == null && it.matchState == "PENDING" }
+            .sortedWith(compareBy({ it.waktu }, { it.id }))
+
+    override suspend fun setMatchState(id: String, state: String?, now: Long) =
+        mutateLive(id) { it.copy(matchState = state, editedAt = now) }
+
+    override suspend fun setMatchStateAndGroup(
+        id: String,
+        state: String?,
+        groupId: String?,
+        now: Long,
+    ) = mutateLive(id) {
+        it.copy(matchState = state, groupId = it.groupId ?: groupId, editedAt = now)
+    }
+
+    override suspend fun markResolvedAndDeleted(
+        id: String,
+        state: String,
+        groupId: String?,
+        now: Long,
+    ) = mutateLive(id) {
+        it.copy(
+            matchState = state,
+            groupId = it.groupId ?: groupId,
+            deletedAt = now,
+            editedAt = now,
+        )
+    }
+
+    override suspend fun linkToGroupIfUnlinked(id: String, groupId: String) {
+        val row = rows[id] ?: return
+        if (row.groupId == null) rows[id] = row.copy(groupId = groupId)
+    }
+
+    override suspend fun softDelete(id: String, now: Long) {
+        rows[id]?.let { rows[id] = it.copy(deletedAt = now) }
+    }
+
+    override suspend fun updateCatatan(id: String, catatan: String?, now: Long) {
+        rows[id]?.let { rows[id] = it.copy(catatan = catatan, editedAt = now) }
+    }
+
+    override suspend fun count(): Long = rows.size.toLong()
+
+    override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
+    override fun observeCount(): Flow<Long> = emptyFlow()
+    override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
+    override fun observeById(id: String): Flow<TransactionEntity?> = emptyFlow()
+    override fun observeDuplicateQuestions(): Flow<List<TransactionEntity>> = emptyFlow()
+
+    /** `WHERE id = :id AND deletedAt IS NULL`, which is the point of these queries. */
+    private inline fun mutateLive(id: String, change: (TransactionEntity) -> TransactionEntity) {
+        val row = rows[id] ?: return
+        if (row.deletedAt != null) return
+        rows[id] = change(row)
+    }
+
+    /** Every row still moving money, for asserting on totals. */
+    fun live(): List<TransactionEntity> = rows.values.filter { it.deletedAt == null }
+}
+
+class FakeRawNotificationDao : RawNotificationDao {
+
+    val rows = linkedMapOf<String, RawNotificationEntity>()
+
+    override suspend fun insert(raw: RawNotificationEntity): Long {
+        if (rows.containsKey(raw.id)) return -1L
+        rows[raw.id] = raw
+        return rows.size.toLong()
+    }
+
+    override suspend fun existsBySbnKeyAndHash(sbnKey: String, contentHash: String): Boolean =
+        rows.values.any { it.sbnKey == sbnKey && it.contentHash == contentHash }
+
+    /** Oldest first and limited, exactly like the parse queue. */
+    override suspend fun byState(state: String, limit: Int): List<RawNotificationEntity> =
+        rows.values.filter { it.parseState == state }.sortedBy { it.postTime }.take(limit)
+
+    override suspend fun byId(id: String): RawNotificationEntity? = rows[id]
+
+    override suspend fun markState(id: String, state: String, parserId: String?) {
+        rows[id]?.let { rows[id] = it.copy(parseState = state, parserId = parserId) }
+    }
+
+    override suspend fun countForPackage(packageName: String): Long =
+        rows.values.count { it.packageName == packageName }.toLong()
+
+    override suspend fun purgeOlderThan(cutoff: Long): Int {
+        val doomed = rows.values.filter { it.receivedAt < cutoff }.map { it.id }
+        doomed.forEach { rows.remove(it) }
+        return doomed.size
+    }
+
+    override fun observeRecent(limit: Int): Flow<List<RawNotificationEntity>> = emptyFlow()
+    override fun observeByState(state: String, limit: Int): Flow<List<RawNotificationEntity>> =
+        emptyFlow()
+
+    override fun observeCount(): Flow<Long> = emptyFlow()
+
+    fun statesById(): Map<String, String> = rows.mapValues { it.value.parseState }
+}
+
+/** The ledger needs one; the parse pipeline never reads a wallet. */
+class FakeWalletDao : WalletDao {
+    val wallets = mutableListOf<WalletEntity>()
+
+    override suspend fun insertAll(wallets: List<WalletEntity>) {
+        this.wallets += wallets
+    }
+
+    override suspend fun upsert(wallet: WalletEntity) {
+        wallets.removeAll { it.id == wallet.id }
+        wallets += wallet
+    }
+
+    override suspend fun byId(id: String): WalletEntity? = wallets.firstOrNull { it.id == id }
+    override suspend fun count(): Long = wallets.size.toLong()
+    override suspend fun allIds(): List<String> = wallets.map { it.id }
+    override suspend fun deleteAll() = wallets.clear()
+    override fun observeAll(): Flow<List<WalletEntity>> = flowOf(wallets.toList())
+    override fun observeWithBalances(): Flow<List<WalletBalanceRow>> = emptyFlow()
+}
