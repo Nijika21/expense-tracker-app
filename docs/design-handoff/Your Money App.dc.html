@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:oklch(96% 0.006 265);font-family:'Plus Jakarta Sans',Helvetica,sans-serif}
+a{color:oklch(45% 0.13 250)}
+a:hover{color:oklch(35% 0.13 250)}
+</style>
+</helmet>
+
+<div style="padding:44px 48px 60px">
+
+  <div style="display:flex;align-items:center;gap:18px;margin-bottom:10px">
+    <div style="width:64px;height:64px;border-radius:18px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3.5px;flex:none">
+      <span style="font:800 30px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+      <div style="width:26px;height:3px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+      <div style="width:26px;height:3px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+    </div>
+    <div>
+      <h1 style="font:800 26px/1.1 'Plus Jakarta Sans',sans-serif;color:oklch(20% 0.02 265);margin:0 0 4px;letter-spacing:-0.02em">Your Money</h1>
+      <p style="font:500 13.5px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(52% 0.015 265);margin:0">Desain final · Android · siap dieksekusi</p>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:22px 0 34px;padding-bottom:26px;border-bottom:1px solid oklch(88% 0.008 265)">
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px">
+      <div style="width:26px;height:26px;border-radius:8px;background:oklch(17% 0.018 265)"></div>
+      <span style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Ink · latar</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px">
+      <div style="width:26px;height:26px;border-radius:8px;background:oklch(22% 0.018 265)"></div>
+      <span style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Kartu</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px">
+      <div style="width:26px;height:26px;border-radius:8px;background:oklch(86% 0.19 128)"></div>
+      <span style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Lime · aksi utama</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px">
+      <div style="width:26px;height:26px;border-radius:8px;background:oklch(82% 0.16 155)"></div>
+      <span style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Masuk</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px">
+      <div style="width:26px;height:26px;border-radius:8px;background:oklch(76% 0.16 25)"></div>
+      <span style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Keluar</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px">
+      <span style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)">Plus Jakarta Sans</span>
+      <span style="font:500 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.015 265)">40 / 22 / 15 / 12 px</span>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">01 · Home</span>
+      <div data-screen-label="01 Home" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:26px 22px 20px">
+
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:28px">
+            <div>
+              <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 10px;letter-spacing:.02em">Perkiraan total</p>
+              <p style="font:800 40px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">Rp 3.515.000</p>
+            </div>
+            <div style="width:38px;height:38px;border-radius:12px;background:oklch(22% 0.018 265);display:flex;align-items:center;justify-content:center;gap:2.5px;flex:none">
+              <div style="width:3px;height:3px;border-radius:50%;background:oklch(78% 0.012 265)"></div>
+              <div style="width:3px;height:3px;border-radius:50%;background:oklch(78% 0.012 265)"></div>
+              <div style="width:3px;height:3px;border-radius:50%;background:oklch(78% 0.012 265)"></div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;margin-bottom:26px">
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.06em;text-transform:uppercase">Masuk</p>
+              <p style="font:700 19px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.16 155);margin:0;font-variant-numeric:tabular-nums">4.200.000</p>
+            </div>
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.06em;text-transform:uppercase">Keluar</p>
+              <p style="font:700 19px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);margin:0;font-variant-numeric:tabular-nums">1.750.000</p>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+            <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0;letter-spacing:.08em;text-transform:uppercase">Online</p>
+            <span style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(78% 0.13 155);background:oklch(28% 0.06 155);border-radius:999px;padding:6px 11px">otomatis</span>
+          </div>
+          <div style="background:oklch(22% 0.018 265);border-radius:22px;padding:6px 18px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Indomaret</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">GoPay · 09:12</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);margin:0;font-variant-numeric:tabular-nums">−45.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Gaji masuk</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">BCA · 08:40</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.16 155);margin:0;font-variant-numeric:tabular-nums">+4.000.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Topup OVO</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">dari BCA · pindah dompet</p></div>
+              <p style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:0;font-variant-numeric:tabular-nums">100.000</p>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+            <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0;letter-spacing:.08em;text-transform:uppercase">Tunai</p>
+            <span style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.13 60);background:oklch(30% 0.07 60);border-radius:999px;padding:6px 11px">manual</span>
+          </div>
+          <div style="background:oklch(22% 0.018 265);border-radius:22px;padding:6px 18px;margin-bottom:18px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Warung</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">10:05</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);margin:0;font-variant-numeric:tabular-nums">−12.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Tarik tunai</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">ATM BCA · kemarin</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.16 155);margin:0;font-variant-numeric:tabular-nums">+500.000</p>
+            </div>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">+ Catat tunai</div>
+        </div>
+        <div style="display:flex;background:oklch(19% 0.018 265);border-top:1px solid oklch(25% 0.018 265);padding:14px 0 22px">
+          <div style="flex:1;text-align:center;font:700 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">●<br>Home</div>
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Riwayat</div>
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Dompet</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">02 · Catat</span>
+      <div data-screen-label="02 Catat" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:22px 22px 26px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:32px">
+            <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">Tutup</span>
+            <span style="font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">Catat</span>
+            <span style="width:36px"></span>
+          </div>
+
+          <div style="display:flex;gap:10px;background:oklch(22% 0.018 265);border-radius:16px;padding:5px;margin-bottom:38px">
+            <div style="flex:1;text-align:center;padding:13px 0;border-radius:12px;background:oklch(30% 0.02 265);font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Tunai</div>
+            <div style="flex:1;text-align:center;padding:13px 0;border-radius:12px;font:600 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Non-Tunai</div>
+          </div>
+
+          <div style="text-align:center;margin-bottom:38px">
+            <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);margin:0 0 14px;letter-spacing:.06em;text-transform:uppercase">Nominal</p>
+            <p style="font:800 46px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">12.000</p>
+            <div style="width:150px;height:2px;background:oklch(86% 0.19 128);margin:16px auto 0;border-radius:2px"></div>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px 4px;margin-bottom:28px">
+            <div style="display:flex;gap:8px;background:oklch(18% 0.018 265);border-radius:14px;padding:4px;margin-bottom:4px">
+              <div style="flex:1;text-align:center;padding:12px 0;border-radius:11px;background:oklch(76% 0.16 25);font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(22% 0.06 25)">Keluar</div>
+              <div style="flex:1;text-align:center;padding:12px 0;border-radius:11px;font:600 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Masuk</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:17px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265)">Jam</span>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265)">Hari ini, 10:05</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:17px 0">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265)">Keterangan</span>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265)">Warung</span>
+            </div>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">Simpan</div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:16px 0 0;text-align:center">Saldo Tunai jadi ≈ 108.000</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">02b · Catat — Non-Tunai</span>
+      <div data-screen-label="02b Catat Non-Tunai" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:22px 22px 26px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:32px">
+            <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">Tutup</span>
+            <span style="font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">Catat</span>
+            <span style="width:36px"></span>
+          </div>
+
+          <div style="display:flex;gap:10px;background:oklch(22% 0.018 265);border-radius:16px;padding:5px;margin-bottom:26px">
+            <div style="flex:1;text-align:center;padding:13px 0;border-radius:12px;font:600 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Tunai</div>
+            <div style="flex:1;text-align:center;padding:13px 0;border-radius:12px;background:oklch(30% 0.02 265);font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Non-Tunai</div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:11px;background:oklch(24% 0.05 60);border-radius:16px;padding:14px 16px;margin-bottom:32px">
+            <div style="width:7px;height:7px;border-radius:50%;background:oklch(84% 0.15 60);flex:none"></div>
+            <p style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(88% 0.11 60);margin:0">Untuk transaksi yang tidak terdeteksi otomatis</p>
+          </div>
+
+          <div style="text-align:center;margin-bottom:38px">
+            <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);margin:0 0 14px;letter-spacing:.06em;text-transform:uppercase">Nominal</p>
+            <p style="font:800 46px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">85.000</p>
+            <div style="width:150px;height:2px;background:oklch(86% 0.19 128);margin:16px auto 0;border-radius:2px"></div>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px 4px;margin-bottom:28px">
+            <div style="display:flex;gap:8px;background:oklch(18% 0.018 265);border-radius:14px;padding:4px;margin-bottom:4px">
+              <div style="flex:1;text-align:center;padding:12px 0;border-radius:11px;background:oklch(76% 0.16 25);font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(22% 0.06 25)">Keluar</div>
+              <div style="flex:1;text-align:center;padding:12px 0;border-radius:11px;font:600 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Masuk</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:17px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265)">Dompet</span>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265)">GoPay</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:17px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265)">Jam</span>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265)">Hari ini, 09:20</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:17px 0">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265)">Keterangan</span>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265)">Tokopedia</span>
+            </div>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">Simpan</div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:16px 0 0;text-align:center">Saldo GoPay jadi ≈ 125.000</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">03 · Pengingat malam</span>
+      <div data-screen-label="03 Pengingat tunai" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>21:00</span><span>●●●</span></div>
+        <div style="padding:200px 22px 26px;background:oklch(15% 0.018 265)">
+          <div style="background:oklch(22% 0.018 265);border-radius:30px;padding:30px 24px 24px">
+            <div style="width:44px;height:44px;border-radius:14px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5px;margin-bottom:22px">
+              <span style="font:800 20px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+              <div style="width:17px;height:2px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+              <div style="width:17px;height:2px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+            </div>
+            <p style="font:700 22px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265);margin:0 0 10px;letter-spacing:-0.01em">Ada pengeluaran tunai hari ini?</p>
+            <p style="font:500 14px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 22px">Yang online sudah tercatat sendiri. Tinggal yang tunai.</p>
+            <div style="display:flex;align-items:center;gap:9px;background:oklch(26% 0.05 60);border-radius:14px;padding:12px 15px;margin-bottom:24px">
+              <div style="width:7px;height:7px;border-radius:50%;background:oklch(84% 0.15 60);flex:none"></div>
+              <p style="font:600 12.5px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(88% 0.11 60);margin:0">Kemarin juga belum dijawab</p>
+            </div>
+            <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:19px;text-align:center;font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 10px 28px oklch(86% 0.19 128 / 0.24)">Catat sekarang</div>
+            <p style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin:18px 0 2px;text-align:center;text-decoration:underline;text-underline-offset:3px">Tidak ada pengeluaran tunai hari ini</p>
+          </div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin:18px 8px 0;text-align:center">HP bergetar tanpa suara sampai pertanyaan ini dijawab. Notifikasinya tidak bisa digeser.</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">04 · Riwayat</span>
+      <div data-screen-label="04 Riwayat" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:26px 22px 20px">
+          <p style="font:800 26px/1.2 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 24px;letter-spacing:-0.02em">Riwayat</p>
+
+          <div style="display:flex;gap:8px;background:oklch(22% 0.018 265);border-radius:16px;padding:5px;margin-bottom:26px">
+            <div style="flex:1;text-align:center;padding:12px 0;border-radius:12px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Hari</div>
+            <div style="flex:1;text-align:center;padding:12px 0;border-radius:12px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)">Minggu</div>
+            <div style="flex:1;text-align:center;padding:12px 0;border-radius:12px;background:oklch(30% 0.02 265);font:700 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Bulan</div>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:22px;margin-bottom:26px">
+            <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 18px;letter-spacing:.04em">1 – 31 Agustus 2026</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:16px;border-bottom:1px solid oklch(27% 0.018 265)">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">Masuk</span>
+              <span style="font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.16 155);font-variant-numeric:tabular-nums">4.200.000</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <span style="font:500 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">Keluar</span>
+              <span style="font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);font-variant-numeric:tabular-nums">1.750.000</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding-top:16px">
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(90% 0.008 265)">Selisih</span>
+              <span style="font:800 20px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);font-variant-numeric:tabular-nums">+2.450.000</span>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;margin-bottom:28px">
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.06em;text-transform:uppercase">Online</p>
+              <p style="font:700 17px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">1.480.000</p>
+            </div>
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:16px 18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.06em;text-transform:uppercase">Tunai</p>
+              <p style="font:700 17px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">270.000</p>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">Rabu, 5 Agustus</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:22px;padding:6px 18px;margin-bottom:20px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Kopi Kenangan</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">GoPay · 15:20</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);margin:0;font-variant-numeric:tabular-nums">−18.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 0">
+              <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Parkir</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">Tunai · 12:40</p></div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);margin:0;font-variant-numeric:tabular-nums">−5.000</p>
+            </div>
+          </div>
+          <div style="border:1.5px solid oklch(32% 0.018 265);border-radius:18px;padding:17px;text-align:center;font:600 14.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(88% 0.01 265)">Buka ringkasan bulanan</div>
+        </div>
+        <div style="display:flex;background:oklch(19% 0.018 265);border-top:1px solid oklch(25% 0.018 265);padding:14px 0 22px">
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Home</div>
+          <div style="flex:1;text-align:center;font:700 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">●<br>Riwayat</div>
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Dompet</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">05 · Ringkasan akhir bulan</span>
+      <div data-screen-label="05 Ringkasan bulanan" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>31 Agustus</span><span>●●●</span></div>
+        <div style="padding:26px 22px 20px">
+          <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 10px;letter-spacing:.06em;text-transform:uppercase">Ringkasan Agustus</p>
+          <p style="font:800 34px/1.1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 8px;letter-spacing:-0.03em">Keluar 1,75jt</p>
+          <p style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.16 155);margin:0 0 28px">12% lebih hemat dari Juli</p>
+
+          <div style="display:flex;gap:12px;margin-bottom:14px">
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 10px;letter-spacing:.05em;text-transform:uppercase">Per hari</p>
+              <p style="font:700 18px/1 'Plus Jakarta Sans',sans-serif;color:oklch(95% 0.005 265);margin:0;font-variant-numeric:tabular-nums">56.000</p>
+            </div>
+            <div style="flex:1;background:oklch(22% 0.018 265);border-radius:20px;padding:18px">
+              <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 10px;letter-spacing:.05em;text-transform:uppercase">Transaksi</p>
+              <p style="font:700 18px/1 'Plus Jakarta Sans',sans-serif;color:oklch(95% 0.005 265);margin:0;font-variant-numeric:tabular-nums">78</p>
+            </div>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:8px 20px;margin-bottom:14px">
+            <div style="padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.05em;text-transform:uppercase">Hari paling boros</p>
+              <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">Sabtu, 15 Agustus</span><span style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);font-variant-numeric:tabular-nums">−210.000</span></div>
+            </div>
+            <div style="padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.05em;text-transform:uppercase">Pengeluaran terbesar</p>
+              <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">Tokopedia · BCA</span><span style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);font-variant-numeric:tabular-nums">−480.000</span></div>
+            </div>
+            <div style="padding:18px 0">
+              <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 9px;letter-spacing:.05em;text-transform:uppercase">Biaya admin sebulan</p>
+              <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">7 kali topup</span><span style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);font-variant-numeric:tabular-nums">−17.500</span></div>
+            </div>
+          </div>
+
+          <div style="background:oklch(24% 0.05 155);border-radius:20px;padding:18px 20px;margin-bottom:24px">
+            <p style="font:700 13.5px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(88% 0.13 155);margin:0 0 7px">PDF riwayat tersimpan</p>
+            <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.05 155);margin:0">Your Money / Riwayat / 2026-08.pdf</p>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">Lanjut: samakan saldo</div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:14px 0 0;text-align:center">Sebulan sekali, supaya angkanya tetap benar</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">06 · Samakan saldo</span>
+      <div data-screen-label="06 Samakan saldo" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:22px 22px 26px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:26px">
+            <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">←</span>
+            <span style="font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">Samakan saldo</span>
+            <span style="font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265)">1/5</span>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-bottom:32px">
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+          </div>
+
+          <p style="font:700 24px/1.35 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265);margin:0 0 12px;letter-spacing:-0.01em">Berapa saldo BCA kamu sekarang?</p>
+          <p style="font:500 14px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 30px">Buka BCA Mobile, lihat angkanya, ketik di bawah.</p>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px;margin-bottom:14px">
+            <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 12px;letter-spacing:.05em;text-transform:uppercase">Perkiraan aplikasi</p>
+            <p style="font:700 22px/1 'Plus Jakarta Sans',sans-serif;color:oklch(72% 0.012 265);margin:0;font-variant-numeric:tabular-nums">≈ 3.100.000</p>
+          </div>
+
+          <div style="border:2px solid oklch(86% 0.19 128);border-radius:20px;padding:20px;margin-bottom:14px">
+            <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);margin:0 0 12px;letter-spacing:.05em;text-transform:uppercase">Saldo asli</p>
+            <p style="font:800 30px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">Rp 3.084.500</p>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:18px 20px;margin-bottom:28px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <span style="font:600 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(78% 0.01 265)">Selisih</span>
+              <span style="font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:oklch(76% 0.16 25);font-variant-numeric:tabular-nums">−15.500</span>
+            </div>
+            <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);margin:0">Dicatat sebagai koreksi. Kemungkinan ada transaksi yang notifikasinya terlewat.</p>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);margin-bottom:12px;box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">Simpan &amp; lanjut ke GoPay</div>
+          <div style="border:1.5px solid oklch(32% 0.018 265);border-radius:18px;padding:17px;text-align:center;font:600 14.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.01 265)">Saldo sudah sama</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">07 · Dompet</span>
+      <div data-screen-label="07 Dompet" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:26px 22px 20px">
+          <p style="font:800 26px/1.2 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 24px;letter-spacing:-0.02em">Dompet</p>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div style="width:8px;height:8px;border-radius:50%;background:oklch(82% 0.16 155);flex:none"></div>
+                <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">BCA Mobile</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">masuk &amp; keluar aktif</p></div>
+              </div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">≈ 3.084.500</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div style="width:8px;height:8px;border-radius:50%;background:oklch(82% 0.16 155);flex:none"></div>
+                <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">GoPay</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">notif transaksi aktif</p></div>
+              </div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">≈ 210.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div style="width:8px;height:8px;border-radius:50%;background:oklch(82% 0.16 155);flex:none"></div>
+                <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">ShopeePay</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">notif transaksi aktif</p></div>
+              </div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">≈ 35.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div style="width:8px;height:8px;border-radius:50%;background:oklch(82% 0.16 155);flex:none"></div>
+                <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">OVO</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">notif transaksi aktif</p></div>
+              </div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">≈ 50.000</p>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div style="width:8px;height:8px;border-radius:50%;background:oklch(80% 0.15 75);flex:none"></div>
+                <div><p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Tunai</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">selalu manual</p></div>
+              </div>
+              <p style="font:700 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);margin:0;font-variant-numeric:tabular-nums">≈ 108.000</p>
+            </div>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:18px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);margin-bottom:28px;box-shadow:0 8px 24px oklch(86% 0.19 128 / 0.22)">Samakan saldo sekarang</div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">Pengingat</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Catat tunai</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">tiap hari · 21:00</p></div>
+              <div style="width:46px;height:27px;border-radius:999px;background:oklch(86% 0.19 128);display:flex;align-items:center;justify-content:flex-end;padding:3px;flex:none"><div style="width:21px;height:21px;border-radius:50%;background:oklch(20% 0.02 265)"></div></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Samakan saldo mingguan</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">Minggu · 20:00</p></div>
+              <div style="width:46px;height:27px;border-radius:999px;background:oklch(86% 0.19 128);display:flex;align-items:center;justify-content:flex-end;padding:3px;flex:none"><div style="width:21px;height:21px;border-radius:50%;background:oklch(20% 0.02 265)"></div></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Samakan saldo bulanan</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">akhir bulan · wajib</p></div>
+              <span style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);flex:none">selalu</span>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">File</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Folder PDF</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">Your Money / Riwayat</p></div>
+              <span style="font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Ubah</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Backup data</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">terakhir 2 hari lalu</p></div>
+              <span style="font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Simpan</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;background:oklch(19% 0.018 265);border-top:1px solid oklch(25% 0.018 265);padding:14px 0 22px">
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Home</div>
+          <div style="flex:1;text-align:center;font:500 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(55% 0.012 265)">○<br>Riwayat</div>
+          <div style="flex:1;text-align:center;font:700 11.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">●<br>Dompet</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">08 · Setup — izin notifikasi</span>
+      <div data-screen-label="08 Setup izin" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:34px 26px 30px">
+          <div style="display:flex;gap:6px;margin-bottom:40px">
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+            <div style="flex:1;height:4px;border-radius:2px;background:oklch(28% 0.018 265)"></div>
+          </div>
+
+          <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);margin:0 0 16px;letter-spacing:.06em;text-transform:uppercase">Langkah 1 dari 7</p>
+          <p style="font:800 30px/1.25 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 16px;letter-spacing:-0.02em">Biar Your Money bisa mencatat sendiri</p>
+          <p style="font:500 15px/1.7 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265);margin:0 0 34px">Aplikasi perlu izin membaca notifikasi, karena dari situlah transaksi BCA, GoPay, OVO, dan ShopeePay dikenali.</p>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:22px;margin-bottom:14px">
+            <p style="font:700 13.5px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 8px">Yang dibaca</p>
+            <p style="font:500 13.5px/1.65 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265);margin:0">Nominal, nama tujuan, dan waktu dari notifikasi transaksi.</p>
+          </div>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:22px;margin-bottom:34px">
+            <p style="font:700 13.5px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 8px">Ke mana datanya</p>
+            <p style="font:500 13.5px/1.65 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265);margin:0">Tidak ke mana-mana. Semuanya disimpan di HP ini saja.</p>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:19px;text-align:center;font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);margin-bottom:14px;box-shadow:0 10px 28px oklch(86% 0.19 128 / 0.24)">Buka pengaturan izin</div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:0;text-align:center">Kamu akan diarahkan ke pengaturan Android, lalu kembali ke sini</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">09 · Kunci PIN — pintu masuk satu-satunya</span>
+      <div data-screen-label="09 Kunci PIN" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>21:00</span><span>●●●</span></div>
+        <div style="padding:52px 26px 30px;text-align:center">
+          <div style="width:52px;height:52px;border-radius:16px;background:oklch(22% 0.018 265);display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;margin-bottom:26px">
+            <span style="font:800 24px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+            <div style="width:20px;height:2.5px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+            <div style="width:20px;height:2.5px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+          </div>
+          <p style="font:700 21px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265);margin:0 0 10px;letter-spacing:-0.01em">Masukkan PIN</p>
+          <p style="font:500 13.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 36px">Setelah ini kamu lanjut ke pertanyaan tunai</p>
+
+          <div style="display:flex;justify-content:center;gap:16px;margin-bottom:44px">
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(86% 0.19 128)"></div>
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(86% 0.19 128)"></div>
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(86% 0.19 128)"></div>
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(30% 0.018 265)"></div>
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(30% 0.018 265)"></div>
+            <div style="width:15px;height:15px;border-radius:50%;background:oklch(30% 0.018 265)"></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:26px">
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">1</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">2</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">3</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">4</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">5</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">6</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">7</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">8</div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">9</div>
+            <div style="border-radius:20px;padding:20px 0"></div>
+            <div style="background:oklch(22% 0.018 265);border-radius:20px;padding:20px 0;font:600 24px/1 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265)">0</div>
+            <div style="border-radius:20px;padding:20px 0;font:600 20px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">⌫</div>
+          </div>
+          <p style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin:0;text-decoration:underline;text-underline-offset:3px">Lupa PIN</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">10 · Notifikasi wajib di luar aplikasi</span>
+      <div data-screen-label="10 Notifikasi wajib" style="width:390px;background:oklch(13% 0.02 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265)"><span>20:00</span><span>●●●</span></div>
+        <div style="padding:30px 18px 30px">
+          <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(52% 0.012 265);margin:0 0 18px 8px;letter-spacing:.06em;text-transform:uppercase">Notifikasi</p>
+
+          <div style="background:oklch(23% 0.018 265);border-radius:26px;padding:20px;margin-bottom:14px;border:1.5px solid oklch(45% 0.12 128)">
+            <div style="display:flex;align-items:center;gap:11px;margin-bottom:16px">
+              <div style="width:30px;height:30px;border-radius:10px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;flex:none">
+                <span style="font:800 13px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+                <div style="width:11px;height:1.5px;background:oklch(86% 0.19 128)"></div>
+                <div style="width:11px;height:1.5px;background:oklch(86% 0.19 128)"></div>
+              </div>
+              <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">Your Money</span>
+              <span style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin-left:auto">sekarang</span>
+            </div>
+            <p style="font:700 16px/1.4 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265);margin:0 0 7px">Pengeluaran tunai hari ini?</p>
+            <p style="font:500 13.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 18px">2 hari belum dijawab. Getar berhenti setelah dijawab.</p>
+            <div style="background:oklch(86% 0.19 128);border-radius:14px;padding:15px;text-align:center;font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);margin-bottom:14px">Jawab sekarang</div>
+            <p style="font:600 11px/1 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:0 0 10px;letter-spacing:.05em;text-transform:uppercase">Ingatkan lagi</p>
+            <div style="display:flex;gap:8px">
+              <div style="flex:1;border:1.5px solid oklch(34% 0.018 265);border-radius:12px;padding:12px 0;text-align:center;font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.01 265)">30 mnt</div>
+              <div style="flex:1;border:1.5px solid oklch(34% 0.018 265);border-radius:12px;padding:12px 0;text-align:center;font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.01 265)">1 jam</div>
+              <div style="flex:1;border:1.5px solid oklch(34% 0.018 265);border-radius:12px;padding:12px 0;text-align:center;font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.01 265)">2 jam</div>
+              <div style="flex:1;border:1.5px solid oklch(34% 0.018 265);border-radius:12px;padding:12px 0;text-align:center;font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.01 265)">Atur</div>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:9px;padding:0 10px;margin-bottom:26px">
+            <span style="font:600 12px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265)">🔒 Tidak bisa digeser</span>
+            <span style="font:500 12px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(52% 0.012 265)">· getar 3 menit, tanpa suara</span>
+          </div>
+
+          <div style="background:oklch(19% 0.018 265);border-radius:22px;padding:18px 20px">
+            <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);margin:0 0 12px;letter-spacing:.05em;text-transform:uppercase">Kalau sedang sibuk</p>
+            <p style="font:500 13px/1.65 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265);margin:0">Saat kamu sedang di aplikasi yang kamu tandai — game, panggilan, kamera — getarnya ditahan dan pertanyaannya muncul begitu kamu keluar dari sana. Pertanyaannya tidak hilang, cuma menunggu.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">11 · Konfirmasi "tidak ada"</span>
+      <div data-screen-label="11 Konfirmasi nol" style="width:390px;background:oklch(15% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>21:02</span><span>●●●</span></div>
+        <div style="padding:170px 22px 30px">
+          <div style="background:oklch(22% 0.018 265);border-radius:30px;padding:28px 24px 24px">
+            <p style="font:700 21px/1.35 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265);margin:0 0 12px;letter-spacing:-0.01em">Hari ini benar-benar nol pengeluaran tunai?</p>
+            <p style="font:500 14px/1.65 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 22px">Coba ingat sebentar — parkir, jajan, ongkos, kembalian yang kepakai.</p>
+
+            <div style="background:oklch(18% 0.018 265);border-radius:18px;padding:16px 18px;margin-bottom:24px">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid oklch(25% 0.018 265)">
+                <span style="font:500 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265)">Tunai keluar hari ini</span>
+                <span style="font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);font-variant-numeric:tabular-nums">0</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:12px">
+                <span style="font:500 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265)">Saldo Tunai tetap</span>
+                <span style="font:700 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);font-variant-numeric:tabular-nums">≈ 108.000</span>
+              </div>
+            </div>
+
+            <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:19px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);margin-bottom:12px;box-shadow:0 10px 28px oklch(86% 0.19 128 / 0.24)">Ada, saya mau catat</div>
+            <div style="border:1.5px solid oklch(34% 0.018 265);border-radius:18px;padding:17px;text-align:center;font:600 14.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(82% 0.01 265)">Ya, tandai nol</div>
+          </div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin:16px 8px 0;text-align:center">Hari yang ditandai nol tetap terlihat di riwayat, jadi bisa diperbaiki kalau ternyata salah.</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">12 · Antrean hari tertunggak</span>
+      <div data-screen-label="12 Antrean tertunggak" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>21:00</span><span>●●●</span></div>
+        <div style="padding:30px 22px 26px">
+          <p style="font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.15 60);margin:0 0 14px;letter-spacing:.06em;text-transform:uppercase">Belum dijawab</p>
+          <p style="font:800 28px/1.25 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 12px;letter-spacing:-0.02em">3 hari menunggu jawaban</p>
+          <p style="font:500 14px/1.65 'Plus Jakarta Sans',sans-serif;color:oklch(68% 0.012 265);margin:0 0 30px">Antrean ini ditagih tiap hari jam 20:00 sampai habis. Boleh dijawab satu-satu.</p>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:8px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div>
+                <p style="font:700 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 6px">Hari ini · Rabu</p>
+                <p style="font:500 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.15 60);margin:0">menunggu</p>
+              </div>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Jawab →</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div>
+                <p style="font:700 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 6px">Selasa, 4 Agustus</p>
+                <p style="font:500 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.15 60);margin:0">menunggu · 1 hari lewat</p>
+              </div>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Jawab →</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div>
+                <p style="font:700 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 6px">Senin, 3 Agustus</p>
+                <p style="font:500 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(84% 0.15 60);margin:0">menunggu · 2 hari lewat</p>
+              </div>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Jawab →</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div>
+                <p style="font:600 15px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(72% 0.012 265);margin:0 0 6px">Minggu, 2 Agustus</p>
+                <p style="font:500 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(78% 0.13 155);margin:0">sudah ditandai nol</p>
+              </div>
+              <span style="font:600 14px/1 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);flex:none">✓</span>
+            </div>
+          </div>
+
+          <div style="background:oklch(86% 0.19 128);border-radius:18px;padding:19px;text-align:center;font:700 15.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(25% 0.07 130);box-shadow:0 10px 28px oklch(86% 0.19 128 / 0.24)">Mulai dari hari ini</div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(56% 0.012 265);margin:16px 0 0;text-align:center">Hari yang sudah lewat 7 hari ditutup otomatis dan ditandai tidak tercatat</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">13 · Pengaturan — halaman utama</span>
+      <div data-screen-label="13 Pengaturan" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:26px 22px 26px">
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:26px">
+            <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">←</span>
+            <p style="font:800 26px/1.2 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.02em">Pengaturan</p>
+          </div>
+
+          <div style="background:oklch(24% 0.05 60);border-radius:22px;padding:18px 20px;margin-bottom:26px;display:flex;justify-content:space-between;align-items:center;gap:14px">
+            <div>
+              <p style="font:700 14px/1.35 'Plus Jakarta Sans',sans-serif;color:oklch(90% 0.11 60);margin:0 0 5px">3 hari belum dijawab</p>
+              <p style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(78% 0.08 60);margin:0">Antrean tunai menunggu</p>
+            </div>
+            <span style="font:700 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(92% 0.11 60);flex:none">Buka →</span>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">Pencatatan</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Pengingat tunai</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">tiap hari 20:00 · getar 3 menit</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Aplikasi yang tidak diganggu</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">3 aplikasi ditandai</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Pilihan tunda</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">30 mnt · 1 jam · 2 jam</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">Dompet &amp; saldo</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Sumber dana</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">5 dompet · 1 belum terhubung</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Samakan saldo</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">mingguan aktif · bulanan wajib</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Cek notifikasi bank</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">panduan per sumber</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">Keamanan</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Ubah PIN</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">6 angka</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Buka pakai sidik jari</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">PIN tetap jadi cadangan</p></div>
+              <div style="width:46px;height:27px;border-radius:999px;background:oklch(28% 0.018 265);display:flex;align-items:center;padding:3px;flex:none"><div style="width:21px;height:21px;border-radius:50%;background:oklch(45% 0.018 265)"></div></div>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:0 0 14px;letter-spacing:.08em;text-transform:uppercase">File</p>
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:26px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Folder PDF bulanan</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">Your Money / Riwayat</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Backup data</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">terakhir 2 hari lalu</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Pulihkan dari backup</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">untuk HP baru</p></div>
+              <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265);flex:none">›</span>
+            </div>
+          </div>
+
+          <p style="font:500 12px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(52% 0.012 265);margin:0;text-align:center">Your Money · versi 1.0 · data hanya di HP ini</p>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span style="font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265)">14 · Pengaturan pengingat</span>
+      <div data-screen-label="14 Pengaturan pengingat" style="width:390px;background:oklch(17% 0.018 265);border-radius:38px;overflow:hidden;box-shadow:0 18px 40px oklch(20% 0.02 265 / 0.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 26px 0;font:600 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(62% 0.012 265)"><span>9:41</span><span>●●●</span></div>
+        <div style="padding:26px 22px 26px">
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:28px">
+            <span style="font:600 15px/1 'Plus Jakarta Sans',sans-serif;color:oklch(70% 0.012 265)">←</span>
+            <p style="font:800 22px/1.2 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0;letter-spacing:-0.02em">Pengingat tunai</p>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:24px;margin-bottom:14px;text-align:center">
+            <p style="font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 14px;letter-spacing:.06em;text-transform:uppercase">Ditagih setiap hari jam</p>
+            <p style="font:800 44px/1 'Plus Jakarta Sans',sans-serif;color:oklch(98% 0.004 265);margin:0 0 8px;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">20:00</p>
+            <p style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">Tidak bisa dimatikan, hanya diubah jamnya</p>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px;margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Lama getar</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">sampai dijawab, maksimal</p></div>
+              <span style="font:700 14.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.005 265);flex:none">3 menit</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Suara</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">selalu senyap</p></div>
+              <div style="width:46px;height:27px;border-radius:999px;background:oklch(28% 0.018 265);display:flex;align-items:center;padding:3px;flex:none"><div style="width:21px;height:21px;border-radius:50%;background:oklch(45% 0.018 265)"></div></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Ulangi tiap 10 menit</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">sampai dijawab</p></div>
+              <div style="width:46px;height:27px;border-radius:999px;background:oklch(86% 0.19 128);display:flex;align-items:center;justify-content:flex-end;padding:3px;flex:none"><div style="width:21px;height:21px;border-radius:50%;background:oklch(20% 0.02 265)"></div></div>
+            </div>
+          </div>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:26px 0 8px;letter-spacing:.08em;text-transform:uppercase">Pilihan tunda</p>
+          <p style="font:500 13px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 16px">Tiga durasi yang muncul di notifikasi. Atur sesuai kebiasaanmu.</p>
+          <div style="display:flex;gap:9px;margin-bottom:10px">
+            <div style="flex:1;background:oklch(28% 0.018 265);border-radius:14px;padding:14px 0;text-align:center;font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.008 265)">30 mnt</div>
+            <div style="flex:1;background:oklch(28% 0.018 265);border-radius:14px;padding:14px 0;text-align:center;font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.008 265)">1 jam</div>
+            <div style="flex:1;background:oklch(28% 0.018 265);border-radius:14px;padding:14px 0;text-align:center;font:700 13.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(94% 0.008 265)">2 jam</div>
+          </div>
+          <p style="font:500 12.5px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(58% 0.012 265);margin:0">Menunda tidak menghapus pertanyaan — ia kembali setelah waktunya habis.</p>
+
+          <p style="font:700 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(66% 0.012 265);margin:26px 0 8px;letter-spacing:.08em;text-transform:uppercase">Tahan getar saat di aplikasi ini</p>
+          <p style="font:500 13px/1.6 'Plus Jakarta Sans',sans-serif;color:oklch(64% 0.012 265);margin:0 0 16px">Pertanyaannya tetap menunggu, cuma tidak mengganggu di tengah-tengah.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:9px;margin-bottom:26px">
+            <span style="background:oklch(28% 0.018 265);border-radius:999px;padding:11px 16px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(92% 0.008 265)">Mobile Legends ✓</span>
+            <span style="background:oklch(28% 0.018 265);border-radius:999px;padding:11px 16px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(92% 0.008 265)">Panggilan ✓</span>
+            <span style="background:oklch(28% 0.018 265);border-radius:999px;padding:11px 16px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(92% 0.008 265)">Kamera ✓</span>
+            <span style="border:1.5px solid oklch(34% 0.018 265);border-radius:999px;padding:11px 16px;font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(78% 0.01 265)">+ Tambah</span>
+          </div>
+
+          <div style="background:oklch(22% 0.018 265);border-radius:24px;padding:6px 20px">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0;border-bottom:1px solid oklch(27% 0.018 265)">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Kunci PIN</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">6 angka · wajib tiap masuk</p></div>
+              <span style="font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Ubah</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:19px 0">
+              <div><p style="font:600 14.5px/1.3 'Plus Jakarta Sans',sans-serif;color:oklch(96% 0.005 265);margin:0 0 5px">Antrean tertunggak</p><p style="font:500 12px/1 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.012 265);margin:0">3 hari menunggu</p></div>
+              <span style="font:600 13px/1 'Plus Jakarta Sans',sans-serif;color:oklch(80% 0.13 128);flex:none">Buka</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
