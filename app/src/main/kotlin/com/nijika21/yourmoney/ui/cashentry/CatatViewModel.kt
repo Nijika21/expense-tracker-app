@@ -24,6 +24,46 @@ import javax.inject.Inject
 
 data class WalletChoice(val id: String, val nama: String)
 
+/**
+ * The (waktu, tanggalTransaksi) couple a Catat save stores (§8.3). Pure — held
+ * in this file next to the one place that builds it, so the semantics can be
+ * unit-tested without spinning up the ViewModel.
+ */
+data class CatatJadwal(val waktuMillis: Long, val tanggalTransaksi: Long?)
+
+/**
+ * §8.3 save semantics: figures always follow the day the entry was logged.
+ *
+ * - Past date: `waktu` = **today** (counts in "hari ini", rolls off with
+ *   tonight's rollover) and the chosen day is transcribed to
+ *   `tanggalTransaksi`, which Home badges `kemarin` / `2 hari yang lalu`.
+ * - Future date / today: `waktu` = the chosen date (counts its own day) and
+ *   `tanggalTransaksi` stays null.
+ *
+ * [menit] is minutes since local midnight omitted only when the form was left on
+ * "otomatis", in which case [nowMenit] — the live wall-clock reading — is used.
+ */
+fun catatJadwal(
+    tanggal: LocalDate,
+    today: LocalDate,
+    menit: Int?,
+    nowMenit: Int,
+    zone: java.time.ZoneId,
+): CatatJadwal {
+    val m = menit ?: nowMenit
+    val minutes = m.coerceIn(0, 1439)
+    fun millis(date: LocalDate): Long =
+        date.atTime(LocalTime.ofSecondOfDay(minutes * 60L))
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+    return if (tanggal < today) {
+        CatatJadwal(millis(today), tanggal.toEpochDay())
+    } else {
+        CatatJadwal(millis(tanggal), null)
+    }
+}
+
 data class CatatUiState(
     /** Raw digits. The `Rp` and the dots are a visual layer over this. */
     val nominalText: String = "",
@@ -198,6 +238,11 @@ class CatatViewModel @Inject constructor(
         // it drifts forward while the form sits open, same as it will read
         // once actually saved.
         val jamMenit = form.waktuMenit ?: (LocalTime.now(time.clock).toSecondOfDay() / 60)
+        // Preview of the picker selection only — shows the picked date and clock
+        // regardless of past/future. The stored couple is decided in catatJadwal
+        // at save time.
+        val ringkasMillis = tanggal.atTime(LocalTime.ofSecondOfDay(jamMenit * 60L))
+            .atZone(time.zone()).toInstant().toEpochMilli()
         // Cash is the default because this screen exists for cash. The other
         // wallets are still offered: a missed notification has to be
         // recordable by hand, or the ledger stops reconciling.
@@ -212,7 +257,7 @@ class CatatViewModel @Inject constructor(
             keterangan = form.keterangan,
             tanggalEpochDay = form.tanggalEpochDay,
             waktuMenit = form.waktuMenit,
-            jamRingkas = "$jamHari, ${formatClock(minutesToMillisOnDate(tanggal, jamMenit), time.zone())}",
+            jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}",
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,
@@ -311,11 +356,16 @@ class CatatViewModel @Inject constructor(
         val amount = state.nominalText.toLongOrNull() ?: return
 
         val tanggal = LocalDate.ofEpochDay(state.tanggalEpochDay)
-        // Left on "otomatis": the clock reading at the instant of saving, on
-        // the chosen date — not midnight, which would misrepresent when a
-        // same-day entry actually happened.
-        val waktuMillis = state.waktuMenit?.let { minutesToMillisOnDate(tanggal, it) }
-            ?: minutesToMillisOnDate(tanggal, LocalTime.now(time.clock).toSecondOfDay() / 60)
+        val today = time.today()
+        // §8.3 save semantics — counts by log day, real day transcribed. Pure
+        // and unit-tested in `CatatJadwal`.
+        val jadwal = catatJadwal(
+            tanggal = tanggal,
+            today = today,
+            menit = state.waktuMenit,
+            nowMenit = LocalTime.now(time.clock).toSecondOfDay() / 60,
+            zone = time.zone(),
+        )
 
         savedState[KEY_MENYIMPAN] = true
         viewModelScope.launch {
@@ -334,7 +384,8 @@ class CatatViewModel @Inject constructor(
                     // stay separate (TDD), and Catat's confirmed field list is
                     // nominal/deskripsi/tanggal/waktu only.
                     catatan = null,
-                    waktu = waktuMillis,
+                    waktu = jadwal.waktuMillis,
+                    tanggalTransaksi = jadwal.tanggalTransaksi,
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
                 )
             }.onSuccess {
@@ -351,12 +402,6 @@ class CatatViewModel @Inject constructor(
             }
         }
     }
-
-    private fun minutesToMillisOnDate(date: LocalDate, menit: Int): Long =
-        date.atTime(LocalTime.ofSecondOfDay(menit.coerceIn(0, 1439) * 60L))
-            .atZone(time.zone())
-            .toInstant()
-            .toEpochMilli()
 
     private companion object {
         const val MAX_DIGITS = 12

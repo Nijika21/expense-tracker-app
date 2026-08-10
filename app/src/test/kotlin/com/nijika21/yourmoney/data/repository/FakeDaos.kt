@@ -122,6 +122,16 @@ class FakeTransactionDao : TransactionDao {
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeCount(): Flow<Long> = emptyFlow()
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
+    override fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>> =
+        flowOf(
+            rows.values
+                .filter { it.deletedAt == null }
+                .filter {
+                    (it.waktu >= from && it.waktu < until) ||
+                        (it.sumber == "MANUAL" && it.waktu >= until)
+                }
+                .sortedWith(compareByDescending<TransactionEntity> { it.waktu }.thenBy { it.id }),
+        )
     override fun observeById(id: String): Flow<TransactionEntity?> = emptyFlow()
     override fun observeDuplicateQuestions(): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeUnmatched(): Flow<List<TransactionEntity>> = emptyFlow()

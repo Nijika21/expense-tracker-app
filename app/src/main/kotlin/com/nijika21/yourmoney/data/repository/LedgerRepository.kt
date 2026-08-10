@@ -60,6 +60,10 @@ class LedgerRepository @Inject constructor(
     fun observeBetween(from: Long, until: Long): Flow<List<Transaction>> =
         transactionDao.observeBetween(from, until).map { rows -> rows.map { it.toDomain() } }
 
+    /** Home's view of the ledger — today plus future-dated MANUAL rows (§8.3). */
+    fun observeHome(from: Long, until: Long): Flow<List<Transaction>> =
+        transactionDao.observeHome(from, until).map { rows -> rows.map { it.toDomain() } }
+
     fun observeRecent(limit: Int = 50): Flow<List<Transaction>> =
         transactionDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
 
@@ -79,6 +83,11 @@ class LedgerRepository @Inject constructor(
         catatan: String? = null,
         waktu: Long = time.nowMillis(),
         walletTujuanId: String? = null,
+        /**
+         * The day the money actually moved when that is not the log day (§8.3) —
+         * set by Catat for back-dated entries; null everywhere else.
+         */
+        tanggalTransaksi: Long? = null,
     ): Transaction {
         val now = time.nowMillis()
         val transaction = Transaction(
@@ -91,6 +100,7 @@ class LedgerRepository @Inject constructor(
             keterangan = keterangan,
             catatan = catatan?.trim()?.takeIf { it.isNotEmpty() },
             sumber = Sumber.MANUAL,
+            tanggalTransaksi = tanggalTransaksi,
             createdAt = now,
         )
         require(transaction.movesMoneyCoherently) {

@@ -93,6 +93,15 @@ data class Transaction(
     val dupState: DupState? = null,
     /** Links a transfer to its admin-fee row (§3.5). */
     val groupId: String? = null,
+    /**
+     * Epoch **day** (not millis) the money actually moved, when that day is not
+     * the day the row was logged — schema 3 (§8.3). Hand-logged past entries keep
+     * `waktu` = today so they count in "hari ini", and the real day lives here:
+     * Home badges it `kemarin` / `2 hari yang lalu`, and the detail sheet shows
+     * it as the transaction date. Future entries store `waktu` on their own day
+     * and leave this null.
+     */
+    val tanggalTransaksi: Long? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
     /** Soft delete, everywhere (§6.4). Nothing here is ever hard-deleted. */

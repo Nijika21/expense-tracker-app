@@ -1,7 +1,10 @@
 package com.nijika21.yourmoney.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +38,16 @@ data class TxRowUi(
     val catatan: String?,
     val amount: String,
     val jenis: Jenis,
+    /**
+     * §8.3 chips. All derived in the ViewModel and null/false for the common
+     * row, so a normal row renders exactly as before.
+     */
+    /** Hand-logged but not the Tunai wallet — the section no longer flags it. */
+    val manual: Boolean = false,
+    /** `editedAt` was ever stamped — the row has been corrected by hand. */
+    val diedit: Boolean = false,
+    /** Relative day when the row is off-day: `kemarin`, `2 hari yang lalu`, `besok`… */
+    val dateBadge: String? = null,
 )
 
 @Composable
@@ -52,11 +65,11 @@ fun jenisColor(jenis: Jenis): Color {
 }
 
 /**
- * Two lines, never three (§6.8). The note is appended to the meta line and
- * truncates with an ellipsis, which keeps every row the same height — the scan
- * rhythm the design specifies precisely. A row without a note is identical to
- * one built before notes existed.
+ * Two/three lines (§8.3). The meta line wraps — [FlowRow] — so the §8.3 chips
+ * (`manual`, `diedit`, an off-day date) always fit; nothing clips, and a chipped
+ * row may spill to a third line, which is the point of the whole section.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TxRow(
     row: TxRowUi,
@@ -87,7 +100,10 @@ fun TxRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 // Unweighted, so it can never be squeezed by a long note.
                 Text(row.walletAndTime, style = type.rowMeta, color = colors.textMuted)
                 if (row.catatan != null) {
@@ -98,14 +114,32 @@ fun TxRow(
                         color = colors.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
+                if (row.manual) MetaChip("manual")
+                if (row.diedit) MetaChip("diedit")
+                row.dateBadge?.let { MetaChip(it) }
             }
         }
         Spacer(Modifier.size(dimens.gapM))
         Text(row.amount, style = type.bodyMoney, color = jenisColor(row.jenis))
     }
+}
+
+/** §8.3's yellow chip — the amber pill tokens, so `manual` on a row reads in
+ * the same language as the Tunai section's own pill. */
+@Composable
+private fun MetaChip(text: String) {
+    val colors = YourMoneyTheme.colors
+    Text(
+        text,
+        style = YourMoneyTheme.typography.pillLabel,
+        color = colors.pillManualTeks,
+        maxLines = 1,
+        modifier = Modifier
+            .background(colors.pillManualBg, YourMoneyTheme.shapes.chip)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
 }
 
 /** A wallet plus its predicted balance. The `≈` is the honesty (§6.3). */

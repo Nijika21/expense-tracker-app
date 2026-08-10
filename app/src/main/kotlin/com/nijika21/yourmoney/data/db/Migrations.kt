@@ -114,3 +114,19 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/**
+ * 2 → 3 (§8.3): one nullable `tanggalTransaksi` (epoch day) on `transaction`.
+ *
+ * `waktu` stays the figure day — hand-logged past entries are saved with
+ * `waktu` = **today** so they count in "hari ini" — and the day the money
+ * actually moved, when that is not the log day, lives in this column. Orphaned
+ * and automatic rows never set it (NULL), so no backfill is needed: existing
+ * rows keep counting exactly as they did on schema 2, and only new hand-logged
+ * back-dates use the column.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN tanggalTransaksi INTEGER")
+    }
+}

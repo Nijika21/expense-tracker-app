@@ -52,14 +52,13 @@ import kotlin.math.sin
  * exists, §6 item 9) is the only other thing sharing that row. Below the hero
  * sit Masuk and Keluar as two peer stat cards, always shown even at Rp0.
  *
- * Then two sections split by
- * [com.nijika21.yourmoney.domain.model.Sumber] rather than by wallet: Non Tunai
- * (`OTOMATIS`, parsed from a real notification) and Tunai (`MANUAL`,
- * hand-logged from either Catat tab) — confirmed with the account holder,
- * since the mockup's badges read as a sumber split, not a wallet-type one.
- * Both sections always render once any transaction exists today; an empty
- * section keeps its header/badge and shows its "belum ada transaksi" line, so
- * the layout does not jump as rows arrive (§6 item 29).
+ * Then two sections split by **wallet type** (§8.3, replacing the earlier
+ * sumber split): Non Tunai (BCA/GoPay/OVO/ShopeePay — parsed *or* hand-logged,
+ * which badge themselves `manual`) and Tunai (the Tunai wallet only). Section
+ * pills stay as the design drew them. Both sections always render once any
+ * transaction exists today; an empty section keeps its header/badge and shows
+ * its "belum ada transaksi" line, so the layout does not jump as rows arrive
+ * (§6 item 29).
  *
  * The list cards are the design's borderless 22r blocks (`shapes.cardList`,
  * `bordered = false`) — the hairline belongs between rows, never around the
@@ -172,7 +171,7 @@ fun HomeScreen(
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                TxSection(state.online, "Belum ada transaksi non tunai hari ini.", onOpenTransaction, shapes.cardList)
+                TxSection(state.nonTunai, "Belum ada transaksi non tunai.", onOpenTransaction, shapes.cardList)
                 Spacer(Modifier.height(26.dp))
             }
 
@@ -186,7 +185,7 @@ fun HomeScreen(
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                TxSection(state.tunai, "Belum ada transaksi tunai hari ini.", onOpenTransaction, shapes.cardList)
+                TxSection(state.tunai, "Belum ada transaksi tunai.", onOpenTransaction, shapes.cardList)
                 Spacer(Modifier.height(18.dp))
             }
         }
@@ -212,10 +211,10 @@ private fun StatCard(label: String, value: String, valueColor: Color, modifier: 
 }
 
 /**
- * One of the two sumber sections — Non Tunai or Tunai. A non-empty section is
- * its borderless list of rows; an empty one keeps the same 22r block silhouette
- * with the section's own "belum ada transaksi" line inside it, so the section
- * shape stays stable and only its content changes when rows arrive.
+ * One of the two wallet-type sections — Non Tunai or Tunai. A non-empty section
+ * is its borderless list of rows; an empty one keeps the same 22r block
+ * silhouette with the section's own "belum ada transaksi" line inside it, so
+ * the section shape stays stable and only its content changes when rows arrive.
  */
 @Composable
 private fun TxSection(

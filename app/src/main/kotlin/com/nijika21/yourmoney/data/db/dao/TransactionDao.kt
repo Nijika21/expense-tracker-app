@@ -56,6 +56,24 @@ interface TransactionDao {
     )
     fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>>
 
+    /**
+     * Home's own window (§8.3). Today's rows — the `[from, until)` window,
+     * which is where a hand-logged past entry lands because its `waktu` was
+     * saved as *today* — plus every MANUAL row dated ahead, so a scheduled
+     * future row badges itself down (`besok` → `3 hari lagi`) until its day
+     * arrives and it slides into the window on its own. OTOMATIS rows never
+     * carry a future `waktu`, so the OR can't drag the whole pipeline in.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL
+          AND ((waktu >= :from AND waktu < :until) OR (sumber = 'MANUAL' AND waktu >= :until))
+        ORDER BY waktu DESC, id ASC
+        """,
+    )
+    fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>>
+
     /** Drives the detail sheet, so an edit made inside it is reflected live. */
     @Query("SELECT * FROM `transaction` WHERE id = :id")
     fun observeById(id: String): Flow<TransactionEntity?>
