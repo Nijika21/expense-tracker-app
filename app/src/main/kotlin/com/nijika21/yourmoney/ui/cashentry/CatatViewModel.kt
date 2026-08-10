@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.model.Jenis
-import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatDate
@@ -47,12 +46,6 @@ data class CatatUiState(
     val walletId: String? = null,
     /** Only meaningful when [jenis] is `PINDAH_DOMPET` — the other wallet a hand-typed transfer moves money into. */
     val walletTujuanId: String? = null,
-    /**
-     * "Saldo `<wallet>` jadi ≈…" below Simpan — one line for an ordinary entry,
-     * two for a Pindah (source and destination both move). Empty until a
-     * wallet and a positive amount are both chosen.
-     */
-    val saldoPreview: List<String> = emptyList(),
     val menyimpan: Boolean = false,
 ) {
     /**
@@ -196,7 +189,6 @@ class CatatViewModel @Inject constructor(
     ) { wallets, form, saving ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
         val jenis = Jenis.valueOf(form.jenis)
-        val nominal = form.nominal.toLongOrNull() ?: 0L
         // "Hari ini" reads better than the date spelled out, and is what the
         // collapsed row shows before it's touched — the underlying epoch day
         // is unchanged either way.
@@ -213,25 +205,6 @@ class CatatViewModel @Inject constructor(
             ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
             ?: wallets.firstOrNull()?.wallet?.id
 
-        val saldoPreview = if (nominal <= 0L) {
-            emptyList()
-        } else if (jenis == Jenis.PINDAH_DOMPET) {
-            listOfNotNull(
-                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
-                },
-                wallets.firstOrNull { it.wallet.id == form.walletTujuanId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnDestination(nominal))}"
-                },
-            )
-        } else {
-            listOfNotNull(
-                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
-                },
-            )
-        }
-
         CatatUiState(
             nominalText = form.nominal,
             cursor = form.cursor,
@@ -243,7 +216,6 @@ class CatatViewModel @Inject constructor(
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,
-            saldoPreview = saldoPreview,
             menyimpan = saving,
         )
     }.stateIn(
