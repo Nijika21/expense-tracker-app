@@ -123,7 +123,11 @@ fun YourMoneyNavGraph(
                     state = sheetState,
                     catatanDraft = catatanDraft,
                     onCatatan = sheetViewModel::setCatatan,
+                    onSetWallet = sheetViewModel::setWalletId,
+                    onSetWaktu = sheetViewModel::setWaktu,
+                    onSimpanPerubahan = sheetViewModel::simpanPerubahan,
                     onDismiss = sheetViewModel::dismiss,
+                    onBuangPerubahan = sheetViewModel::buangPerubahan,
                     onHapus = sheetViewModel::hapus,
                 )
             }

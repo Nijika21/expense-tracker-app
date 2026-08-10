@@ -89,6 +89,34 @@ interface TransactionDao {
     @Query("UPDATE `transaction` SET catatan = :catatan, editedAt = :now WHERE id = :id")
     suspend fun updateCatatan(id: String, catatan: String?, now: Long)
 
+    /**
+     * The edit sheet's write (§8.4): the three user-editable columns travel
+     * together, and the [waktu]/[tanggalTransaksi] couple is always complete
+     * (§8.3 save semantics), so the DAO never needs a "null = leave alone"
+     * reading for either. [catatan] is the full desired text, null meaning
+     * "cleared". Nothing the parser owns (`keterangan`, `matchState`,
+     * provenance) is touched, and a soft-deleted row is protected.
+     */
+    @Query(
+        """
+        UPDATE `transaction`
+        SET walletId = :walletId,
+            waktu = :waktu,
+            tanggalTransaksi = :tanggalTransaksi,
+            catatan = :catatan,
+            editedAt = :now
+        WHERE id = :id AND deletedAt IS NULL
+        """,
+    )
+    suspend fun updateUserEdits(
+        id: String,
+        walletId: String,
+        waktu: Long,
+        tanggalTransaksi: Long?,
+        catatan: String?,
+        now: Long,
+    )
+
     @Query("SELECT EXISTS(SELECT 1 FROM `transaction` WHERE rawNotificationId = :rawId)")
     suspend fun existsForRaw(rawId: String): Boolean
 

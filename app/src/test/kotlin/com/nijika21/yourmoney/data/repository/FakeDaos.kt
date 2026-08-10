@@ -117,6 +117,26 @@ class FakeTransactionDao : TransactionDao {
         rows[id]?.let { rows[id] = it.copy(catatan = catatan, editedAt = now) }
     }
 
+    // §8.4 — mirrors the query exactly: only live rows, only the user's columns.
+    override suspend fun updateUserEdits(
+        id: String,
+        walletId: String,
+        waktu: Long,
+        tanggalTransaksi: Long?,
+        catatan: String?,
+        now: Long,
+    ) {
+        val row = rows[id] ?: return
+        if (row.deletedAt != null) return
+        rows[id] = row.copy(
+            walletId = walletId,
+            waktu = waktu,
+            tanggalTransaksi = tanggalTransaksi,
+            catatan = catatan,
+            editedAt = now,
+        )
+    }
+
     override suspend fun count(): Long = rows.size.toLong()
 
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()

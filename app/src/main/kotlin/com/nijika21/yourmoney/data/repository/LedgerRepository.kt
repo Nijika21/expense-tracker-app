@@ -230,8 +230,7 @@ class LedgerRepository @Inject constructor(
             absorbed = merge.absorbed.toEntity(),
         )
 
-    /**
-     * Note-only write (§6.8). Deliberately its own query rather than a full row
+    /** Note-only write (§6.8). Deliberately its own query rather than a full row
      * update: a re-parse rewrites `keterangan`, and the note must survive that
      * untouched. Sharing an update path between the two is how notes get wiped.
      *
@@ -243,6 +242,33 @@ class LedgerRepository @Inject constructor(
         val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
         if (cleaned == current.catatan) return
         transactionDao.updateCatatan(id, cleaned, time.nowMillis())
+    }
+
+    /**
+     * The edit sheet's "Simpan Perubahan" write (§8.4): wallet, the
+     * [waktu]/[tanggalTransaksi] couple, and the note commit as one column-scoped
+     * update. The couple is always derived fresh by `catatJadwal` before the call,
+     * so a past log re-records today's `waktu` with the chosen day transcribed —
+     * same semantics as Catat. Skips the write entirely when nothing the user
+     * can edit actually changed, so "Simpan Perubahan" on an unchanged row does
+     * not stamp `editedAt`.
+     */
+    suspend fun updateUserEdits(
+        id: String,
+        walletId: String,
+        waktu: Long,
+        tanggalTransaksi: Long?,
+        catatan: String?,
+    ) {
+        val current = transactionDao.byId(id) ?: return
+        if (current.deletedAt != null) return
+        val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
+        val unchanged = cleaned == current.catatan &&
+            walletId == current.walletId &&
+            waktu == current.waktu &&
+            tanggalTransaksi == current.tanggalTransaksi
+        if (unchanged) return
+        transactionDao.updateUserEdits(id, walletId, waktu, tanggalTransaksi, cleaned, time.nowMillis())
     }
 
     /** Soft delete (§6.4). The row stays for the audit trail and stops moving money. */

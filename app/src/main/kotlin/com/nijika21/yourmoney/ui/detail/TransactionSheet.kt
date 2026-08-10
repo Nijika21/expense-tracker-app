@@ -29,17 +29,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
+import com.nijika21.yourmoney.ui.cashentry.WalletChoice
 import com.nijika21.yourmoney.ui.components.DangerButton
+import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.jenisColor
+import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import java.time.LocalDate
 
 /**
- * Hosts [TransactionDetail] in a `ModalBottomSheet`.
+ * Hosts [TransactionDetail] in a `ModalBottomSheet` and runs §8.4's dirty-dismiss
+ * prompt and the pickers.
  *
  * The contents are a stateless composable taking the state plus callbacks, and the
- * sheet does nothing but host it (§6.8). If corrections outgrow a sheet later,
+ * sheet does nothing but host them (§6.8). If corrections outgrow a sheet later,
  * promoting this to a route is a hosting change rather than a rewrite.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,7 +55,11 @@ fun TransactionSheetHost(
     state: TransactionSheetState,
     catatanDraft: String,
     onCatatan: (String) -> Unit,
+    onSetWallet: (String) -> Unit,
+    onSetWaktu: (LocalDate, Int?) -> Unit,
+    onSimpanPerubahan: () -> Unit,
     onDismiss: () -> Unit,
+    onBuangPerubahan: () -> Unit,
     onHapus: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -60,18 +71,120 @@ fun TransactionSheetHost(
     // scrollable body means the field can always be brought above the keyboard.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    // §8.4 dirty-dismiss: null = editing, one of the two confirm prompts below.
+    var penutupan by remember { mutableStateOf<TutupPrompt?>(null) }
+    var pilihDompet by remember { mutableStateOf(false) }
+    var pilihWaktu by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            when {
+                // Tapping the scrim while a prompt is up means "Edit kembali" —
+                // a stray tap must never be able to throw edits away.
+                penutupan != null || pilihDompet || pilihWaktu -> {
+                    penutupan = null
+                    pilihDompet = false
+                    pilihWaktu = false
+                }
+                // Closing while dirty asks first, cheap when clean.
+                state.dirty -> penutupan = TutupPrompt.SIMPAN
+                else -> onDismiss()
+            }
+        },
         sheetState = sheetState,
         containerColor = YourMoneyTheme.colors.surface,
         shape = YourMoneyTheme.shapes.sheet,
     ) {
-        TransactionDetail(
-            state = state,
-            catatanDraft = catatanDraft,
-            onCatatan = onCatatan,
-            onHapus = onHapus,
+        when (penutupan) {
+            null -> TransactionDetail(
+                state = state,
+                catatanDraft = catatanDraft,
+                onCatatan = onCatatan,
+                onPilihDompet = { pilihDompet = true },
+                onPilihWaktu = { pilihWaktu = true },
+                onSimpanPerubahan = onSimpanPerubahan,
+                onHapus = onHapus,
+            )
+            TutupPrompt.SIMPAN -> TutupPromptSheet(
+                label = "Simpan perubahan ini?",
+                hint = "Ya, simpan untuk menuliskan semua yang baru kau ubah.",
+                primary = "Ya, simpan",
+                onPrimary = onSimpanPerubahan,
+                danger = "Buang perubahan",
+                onDanger = { penutupan = TutupPrompt.BUANG },
+            )
+            TutupPrompt.BUANG -> TutupPromptSheet(
+                label = "Yakin ingin membuang perubahan ini?",
+                hint = "Perubahan yang belum disimpan akan hilang.",
+                primary = "Ya, buang",
+                onPrimary = onBuangPerubahan,
+                danger = "Batal",
+                onDanger = { penutupan = null },
+            )
+        }
+    }
+
+    if (pilihDompet) {
+        DompetSheet(
+            wallets = state.options,
+            selectedId = state.draftWalletId,
+            onPick = {
+                onSetWallet(it)
+                pilihDompet = false
+            },
+            onDismiss = { pilihDompet = false },
         )
+    }
+
+    if (pilihWaktu) {
+        WaktuTanggalSheet(
+            initialEpochDay = state.draftEpochDay,
+            initialMenit = state.draftMenit,
+            onConfirm = { date, menit ->
+                onSetWaktu(date, menit)
+                pilihWaktu = false
+            },
+            onDismiss = { pilihWaktu = false },
+        )
+    }
+}
+
+/** One of the two dirty-dismiss prompts from §8.4. Tap-outside already routes
+ * back to editing via the sheet's [onDismissRequest]. */
+@Composable
+private fun TutupPromptSheet(
+    label: String,
+    hint: String,
+    primary: String,
+    onPrimary: () -> Unit,
+    danger: String,
+    onDanger: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.screenPadding)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapM),
+    ) {
+        Text(label, style = type.screenTitle, color = colors.textPrimary)
+        Text(
+            hint,
+            style = type.body,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(bottom = dimens.gapS),
+        )
+        PrimaryButton(
+            text = primary,
+            onClick = onPrimary,
+            shape = YourMoneyTheme.shapes.ctaLime,
+        )
+        DangerButton(text = danger, onClick = onDanger)
+        Spacer(Modifier.height(dimens.gapL))
     }
 }
 
@@ -80,6 +193,9 @@ fun TransactionDetail(
     state: TransactionSheetState,
     catatanDraft: String,
     onCatatan: (String) -> Unit,
+    onPilihDompet: () -> Unit,
+    onPilihWaktu: () -> Unit,
+    onSimpanPerubahan: () -> Unit,
     onHapus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -108,17 +224,29 @@ fun TransactionDetail(
         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             Badge(if (state.otomatis) "otomatis" else "dicatat sendiri")
             if (state.sudahDiubah) Badge("pernah diubah")
+            if (state.dirty) Badge("belum disimpan", accent = true)
         }
 
         Spacer(Modifier.height(dimens.gapS))
-        DetailRow("Dompet", state.walletNama)
+
+        // §8.4: manual rows edit the wallet and time in place; automatic rows
+        // show the same information read-only (provenance is not user-owned).
+        if (state.dapatDiubah) {
+            EditableRow("Dompet", state.walletNama, onClick = onPilihDompet)
+        } else {
+            DetailRow("Dompet", state.walletNama)
+        }
         state.walletTujuanNama?.let { DetailRow("Ke dompet", it) }
-        DetailRow("Waktu", state.waktu)
+        if (state.dapatDiubah) {
+            EditableRow("Waktu", state.waktu, onClick = onPilihWaktu)
+        } else {
+            DetailRow("Waktu", state.waktu)
+        }
 
         Spacer(Modifier.height(dimens.gapM))
         Text("Catatan", style = type.label, color = colors.textSecondary)
-        // No Simpan button by design: the note commits when the sheet closes.
-        // An explicit save here creates "typed a note, swiped down, lost it".
+        // No separate Simpan for the note by design: it is part of the §8.4 dirty
+        // triple, and it commits with "Simpan Perubahan" (or is discarded with it).
         BasicTextField(
             value = catatanDraft,
             onValueChange = onCatatan,
@@ -134,7 +262,7 @@ fun TransactionDetail(
                 ) {
                     if (catatanDraft.isEmpty() && !catatanFocused) {
                         Text(
-                            "Buat apa? Opsional — tersimpan sendiri waktu ditutup.",
+                            "Buat apa? Opsional — ikut tersimpan atau terbuang.",
                             style = type.body,
                             color = colors.textMuted,
                         )
@@ -150,7 +278,15 @@ fun TransactionDetail(
 
         Spacer(Modifier.height(dimens.gapM))
 
-        if (mintaKonfirmasi) {
+        // §8.4 morph: while dirty the slot is the save button — deleting returns
+        // once the change is saved or discarded. Clean, it is the delete flow.
+        if (state.dirty && state.dapatDiubah) {
+            PrimaryButton(
+                text = "Simpan Perubahan",
+                onClick = onSimpanPerubahan,
+                shape = YourMoneyTheme.shapes.ctaLime,
+            )
+        } else if (mintaKonfirmasi) {
             // Delete moves a balance, so it keeps an explicit confirm (§6.8).
             Text(
                 "Hapus transaksi ini? Angkanya keluar dari saldo dan ringkasan, " +
@@ -176,7 +312,7 @@ fun TransactionDetail(
             }
         } else {
             SecondaryButton(
-                text = "Hapus transaksi",
+                text = "Hapus Transaksi",
                 onClick = { mintaKonfirmasi = true },
                 borderColor = colors.danger,
                 textColor = colors.danger,
@@ -184,6 +320,100 @@ fun TransactionDetail(
         }
 
         Spacer(Modifier.height(dimens.gapL))
+    }
+}
+
+enum class TutupPrompt { SIMPAN, BUANG }
+
+@Composable
+private fun EditableRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .pressable(shape = YourMoneyTheme.shapes.chip, scaleDown = 1f, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = type.label, color = colors.textSecondary)
+        Spacer(Modifier.weight(1f))
+        Text(
+            value,
+            style = type.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.W600),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "ubah",
+            style = type.caption,
+            color = colors.accentLime,
+            textAlign = TextAlign.End,
+            modifier = Modifier.padding(start = YourMoneyTheme.dimens.gapS),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DompetSheet(
+    wallets: List<WalletChoice>,
+    selectedId: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = dimens.screenPadding)
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                "Dompet",
+                style = YourMoneyTheme.typography.screenTitle,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(dimens.gapM))
+            wallets.forEach { wallet ->
+                val selected = wallet.id == selectedId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .pressable { onPick(wallet.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        wallet.nama,
+                        style = YourMoneyTheme.typography.rowTitle,
+                        color = if (selected) colors.accentLime else colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Text(
+                            "dipakai",
+                            style = YourMoneyTheme.typography.caption,
+                            color = colors.accentLime,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(dimens.gapXl))
+        }
     }
 }
 
@@ -203,12 +433,12 @@ private fun DetailRow(label: String, value: String) {
 }
 
 @Composable
-private fun Badge(text: String) {
+private fun Badge(text: String, accent: Boolean = false) {
     val colors = YourMoneyTheme.colors
     Text(
         text,
         style = YourMoneyTheme.typography.caption,
-        color = colors.textMuted,
+        color = if (accent) colors.accentLime else colors.textMuted,
         modifier = Modifier
             .background(colors.cardElevated, YourMoneyTheme.shapes.chip)
             .padding(horizontal = YourMoneyTheme.dimens.gapS, vertical = 4.dp),
