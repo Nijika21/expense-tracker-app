@@ -1,9 +1,11 @@
 package com.nijika21.yourmoney.ui.theme
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -14,8 +16,27 @@ import com.nijika21.yourmoney.R
  * names one family and weights 500/600/700/800 only — no italic, no fallback
  * to the system sans (an offline cold start is a requirement, so the runtime
  * google-fonts downloader is deliberately not used).
+ *
+ * Each weight is registered as its own `Font` carrying the matching `wght`
+ * variation. A bare single `Font(...)` gives Compose nothing to map a requested
+ * weight onto — it falls back to synthetic bolding, which reads thin and off
+ * next to real weight masters. Selecting the variable font's true instances is
+ * what makes the 800 hero and 700 figures actually render bold on device.
  */
-private val AppFontFamily = FontFamily(Font(R.font.plus_jakarta_sans_variable))
+@OptIn(ExperimentalTextApi::class)
+private fun pjs(weight: FontWeight): Font = Font(
+    resId = R.font.plus_jakarta_sans_variable,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+)
+
+private val AppFontFamily = FontFamily(
+    pjs(FontWeight.W400),
+    pjs(FontWeight.W500),
+    pjs(FontWeight.W600),
+    pjs(FontWeight.W700),
+    pjs(FontWeight.W800),
+)
 
 /**
  * `tnum` on every money glyph (§7). Without it, digits change width as the
@@ -49,6 +70,8 @@ data class YourMoneyTypography(
     val heroLabel: TextStyle,
     /** Stat card label (MASUK / KELUAR), 11/600 uppercase, +0.06em. */
     val statLabel: TextStyle,
+    /** Pill tag ("otomatis" / "manual"), 11/600, sentence case. */
+    val pillLabel: TextStyle,
     /** Section header (ONLINE / TUNAI), 11.5/700 uppercase, +0.08em. */
     val sectionTitle: TextStyle,
     /** Segmented track / minitrack text, 13.5/600. */
@@ -141,6 +164,12 @@ val YourMoneyDefaultTypography = YourMoneyTypography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.06f.em,
+    ),
+    pillLabel = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.W600,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
     ),
     sectionTitle = TextStyle(
         fontFamily = AppFontFamily,
