@@ -1,10 +1,10 @@
 package com.nijika21.yourmoney.ui.format
 
 /**
- * Maps between a raw digit string (`205000`) and its formatted form (`Rp205.000`).
+ * Maps between a raw digit string (`205000`) and its formatted form (`205.000`).
  *
- * The amount on screen 02 carries a caret, so a tap somewhere in `Rp205.000` has
- * to become an index into `205000`, and that index has to become an x position
+ * The amount on screen 02 carries a caret, so a tap somewhere in `12.000` has
+ * to become an index into `12000`, and that index has to become an x position
  * again to draw the caret. Both directions have to agree exactly or the caret
  * lands one place off every time it crosses a separator.
  *
@@ -13,7 +13,7 @@ package com.nijika21.yourmoney.ui.format
  */
 object RupiahOffsets {
 
-    const val PREFIX_LENGTH = 2 // "Rp"
+    const val PREFIX_LENGTH = 2 // "Rp", when [rawToFormatted] is used with the prefix
 
     /**
      * Separators sitting before digit [rawIndex], given [digitCount] digits in
@@ -29,17 +29,22 @@ object RupiahOffsets {
         return count
     }
 
-    /** Index in the formatted string where the caret for [rawIndex] belongs. */
-    fun rawToFormatted(rawIndex: Int, digitCount: Int): Int {
+    /**
+     * Index in the formatted string where the caret for [rawIndex] belongs.
+     * [prefixLength] is the leading non-digit run that does not map to a digit —
+     * `"Rp"` for `Rupiah.format`, but 0 when the amount paints bare (`12.000`,
+     * the current screen 02 design).
+     */
+    fun rawToFormatted(rawIndex: Int, digitCount: Int, prefixLength: Int = PREFIX_LENGTH): Int {
         val clamped = rawIndex.coerceIn(0, digitCount)
-        return PREFIX_LENGTH + clamped + separatorsBefore(clamped, digitCount)
+        return prefixLength + clamped + separatorsBefore(clamped, digitCount)
     }
 
     /** Digit index nearest a tap that landed at [formattedIndex]. */
-    fun formattedToRaw(formattedIndex: Int, digitCount: Int): Int {
-        if (formattedIndex <= PREFIX_LENGTH) return 0
+    fun formattedToRaw(formattedIndex: Int, digitCount: Int, prefixLength: Int = PREFIX_LENGTH): Int {
+        if (formattedIndex <= prefixLength) return 0
         for (i in 0..digitCount) {
-            if (rawToFormatted(i, digitCount) >= formattedIndex) return i
+            if (rawToFormatted(i, digitCount, prefixLength) >= formattedIndex) return i
         }
         return digitCount
     }

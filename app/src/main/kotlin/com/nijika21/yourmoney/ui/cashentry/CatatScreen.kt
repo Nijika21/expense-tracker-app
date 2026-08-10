@@ -1,6 +1,10 @@
 package com.nijika21.yourmoney.ui.cashentry
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,30 +51,31 @@ import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.Keypad
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.ScreenHeader
 import com.nijika21.yourmoney.ui.components.SegmentedControl
-import com.nijika21.yourmoney.ui.components.TextAction
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
 
 /**
- * Screen 02, redesigned 2026-08-09 against `Your Money App.dc.html`'s 02/02b.
- * Top to bottom, all of it fixed except the middle:
+ * Screen 02, redesigned against `02-catat.html` / `02b-catat-nontunai.html`.
+ * Top to bottom:
  *
- * 1. Title and Tutup — an exit reachable without scrolling.
+ * 1. `Tutup` · `Catat` centered · 36dp spacer — the design's own header, not
+ *    the shared `ScreenHeader`.
  * 2. Tunai / Non-Tunai — which wallet this entry is for, cash vs. everything
- *    else. Non-Tunai is *not* a transfer form (flagged design decision,
- *    session plan): it's the same plain hand-logged entry as Tunai, just
- *    against a picked wallet instead of the fixed cash one — a missed
- *    notification recorded by hand, still against one wallet.
- * 3. The amount.
- * 4. The details card: Keluar/Masuk as its own coral/green track (visually
- *    distinct from the lime Tunai/Non-Tunai track above it — two unrelated
- *    choices, two different tracks), then Dompet (Non-Tunai only), the
- *    collapsed Jam row, and Keterangan (now required).
+ *    else. A neutral `SegmentedControl`: the track is plain `card`, the chosen
+ *    side a `cardElevated` pill. Non-Tunai is *not* a transfer form (flagged
+ *    design decision, session plan): it's the same plain hand-logged entry as
+ *    Tunai, just against a picked wallet instead of the fixed cash one — a
+ *    missed notification recorded by hand, still against one wallet.
+ * 3. The amount (`AmountField`): NOMINAL label, bare grouped digits, lime
+ *    underline.
+ * 4. The details card: Keluar/Masuk as its own private `Minitrack` (dimmer
+ *    track, coral/green fill — visually distinct from the neutral Tunai/
+ *    Non-Tunai track above it), then Dompet (Non-Tunai only), the collapsed
+ *    Jam row, and Keterangan (now required).
  * 5. The keypad, pinned.
- * 6. Simpan, pinned, with a live "Saldo … jadi ≈…" preview under it.
+ * 6. Simpan, pinned.
  *
  * `PINDAH_DOMPET` has no button anywhere in this list on purpose — it's only
  * ever set by Home's unmatched-transfer nudge seeding this screen directly
@@ -128,12 +135,30 @@ fun CatatScreen(
                 .padding(horizontal = dimens.screenPadding),
         ) {
             Spacer(Modifier.height(dimens.gapM))
-            ScreenHeader(
-                title = "Catat",
-                action = { TextAction("Tutup", onBatal) },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Tutup",
+                    style = type.label.copy(fontWeight = FontWeight.W600),
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .heightIn(min = dimens.touchTarget)
+                        .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = onBatal)
+                        .padding(horizontal = dimens.gapS),
+                )
+                Text(
+                    "Catat",
+                    style = type.label.copy(fontWeight = FontWeight.W700),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(36.dp))
+            }
 
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(dimens.gapXl))
 
             if (pindah) {
                 Text("Pindah dompet", style = type.rowTitle, color = colors.textSecondary)
@@ -165,31 +190,27 @@ fun CatatScreen(
                 }
             }
 
+            Spacer(Modifier.height(dimens.gapL))
+
             AmountField(
                 digits = state.nominalText,
                 cursor = state.cursor,
                 onCursor = onCursor,
-                modifier = Modifier.padding(top = dimens.gapM, bottom = dimens.gapM),
             )
 
-            CardGroup {
+            Spacer(Modifier.height(dimens.gapL))
+
+            CardGroup(bordered = false) {
                 if (!pindah) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapS),
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
                     ) {
-                        SegmentedControl(
+                        Minitrack(
                             options = listOf("Keluar", "Masuk"),
                             selectedIndex = if (state.jenis == Jenis.MASUK) 1 else 0,
                             onSelect = { onJenis(if (it == 1) Jenis.MASUK else Jenis.KELUAR) },
-                            // Each side previews its own money-semantic color when
-                            // picked, unlike the lime Tunai/Non-Tunai track above —
-                            // two different questions get two different tracks.
-                            selectedColors = listOf(
-                                colors.keluar to KeluarInk,
-                                colors.masuk to MasukInk,
-                            ),
                         )
                     }
                     RowDivider()
@@ -257,25 +278,8 @@ fun CatatScreen(
                 onClick = onSimpan,
                 enabled = state.bisaSimpan,
                 modifier = Modifier.weight(1f),
+                shape = YourMoneyTheme.shapes.ctaLime,
             )
-        }
-        if (state.saldoPreview.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.background)
-                    .padding(horizontal = dimens.screenPadding, vertical = dimens.gapS),
-            ) {
-                state.saldoPreview.forEach { line ->
-                    Text(
-                        line,
-                        style = type.caption,
-                        color = colors.textMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
         }
     }
 
@@ -334,7 +338,9 @@ fun CatatScreen(
 private val KeluarInk = Color(0xFF310D0C) // oklch(22% 0.06 25) — exact, from the mockup
 private val MasukInk = Color(0xFF002712) // oklch(24% 0.06 155) — derived, same L/C ratio as KeluarInk
 
-/** Non-Tunai's one-line reminder of what this tab is for — absent from Tunai. */
+/** Non-Tunai's one-line reminder of what this tab is for — absent from Tunai.
+ * Design 02b draws it amber-on-dark-amber with a leading dot, so a missed
+ * notification reads as a helpful explainer, not as a warning. */
 @Composable
 private fun NonTunaiHint() {
     val colors = YourMoneyTheme.colors
@@ -343,15 +349,88 @@ private fun NonTunaiHint() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.warning.copy(alpha = 0.14f), YourMoneyTheme.shapes.cardSmall)
+            .background(colors.hintNonTunaiBg, YourMoneyTheme.shapes.segmentTrack)
             .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier
+                .width(7.dp)
+                .height(7.dp)
+                .background(colors.hintNonTunaiTeks, RoundedCornerShape(50)),
+        )
+        Spacer(Modifier.width(dimens.gapS))
         Text(
             "Untuk transaksi yang tidak terdeteksi otomatis",
             style = YourMoneyTheme.typography.caption,
-            color = colors.warning,
+            color = colors.hintNonTunaiTeks,
         )
+    }
+}
+
+/**
+ * Keluar/Masuk — Catat's money-semantic track, per design 02/02b. The Tunai/
+ * Non-Tunai control above stays a neutral selection ([SegmentedControl]); this
+ * one sits flush on the details card's own `minitrack`-coloured surface, and
+ * each side paints its money color when picked, so the track itself previews
+ * what choosing it means. Private here because nothing else needs per-side
+ * colored tracks.
+ */
+@Composable
+private fun Minitrack(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val selectedFill = listOf(colors.keluar, colors.masuk)
+    val selectedInk = listOf(KeluarInk, MasukInk)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.minitrack, YourMoneyTheme.shapes.minitrack)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val fill by animateColorAsState(
+                targetValue = if (selected) selectedFill[index] else colors.minitrack,
+                animationSpec = tween(durationMillis = 180),
+                label = "minitrackFill",
+            )
+            val ink by animateColorAsState(
+                targetValue = if (selected) selectedInk[index] else colors.textSecondary,
+                animationSpec = tween(durationMillis = 180),
+                label = "minitrackInk",
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .pressable(
+                        shape = RoundedCornerShape(11.dp),
+                        fill = fill,
+                        // A tap on the unselected side previews its own fill;
+                        // on the selected side it flashes its ink in place.
+                        press = if (selected) selectedInk[index] else selectedFill[index],
+                    ) { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = YourMoneyTheme.typography.segment.copy(
+                        fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+                    ),
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -433,9 +512,13 @@ private fun TapRow(
     ) {
         Text(label, style = type.label, color = colors.textSecondary)
         Spacer(Modifier.weight(1f))
-        Text(value, style = type.body, color = colors.textPrimary)
-        Spacer(Modifier.width(YourMoneyTheme.dimens.gapS))
-        Text("›", style = type.body, color = colors.textSecondary)
+        Text(
+            value,
+            style = type.label.copy(fontWeight = FontWeight.W600),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -468,7 +551,11 @@ private fun FieldRow(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            textStyle = type.body.copy(color = colors.textPrimary, textAlign = TextAlign.End),
+            textStyle = type.label.copy(
+                fontWeight = FontWeight.W600,
+                color = colors.textPrimary,
+                textAlign = TextAlign.End,
+            ),
             cursorBrush = SolidColor(colors.accentLime),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -476,9 +563,11 @@ private fun FieldRow(
                 if (value.isEmpty() && !focused) {
                     Text(
                         placeholder,
-                        style = type.body,
-                        color = colors.textMuted,
-                        textAlign = TextAlign.End,
+                        style = type.label.copy(
+                            fontWeight = FontWeight.W600,
+                            color = colors.textMuted,
+                            textAlign = TextAlign.End,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),

@@ -130,4 +130,23 @@ class RupiahOffsetsTest {
         assertEquals(RupiahOffsets.PREFIX_LENGTH, RupiahOffsets.rawToFormatted(0, 0))
         assertEquals(0, RupiahOffsets.formattedToRaw(RupiahOffsets.PREFIX_LENGTH, 0))
     }
+
+    /**
+     * Screen 02 paints the nominal bare — `12.000`, no `Rp` — so the caret
+     * arithmetic runs with a zero prefix. Same assertions as the Rp case, just
+     * offset by the two characters that no longer exist.
+     */
+    @Test
+    fun `the bare format carries no prefix offset`() {
+        val n = 6 // "100200" → "100.200"
+        val bare = Rupiah.grouped(100_200)
+        assertEquals("100.200", bare)
+        assertEquals(0, RupiahOffsets.rawToFormatted(0, n, prefixLength = 0))
+        assertEquals(2, RupiahOffsets.rawToFormatted(2, n, prefixLength = 0)) // before the last 0 of "100"
+        assertEquals(4, RupiahOffsets.rawToFormatted(3, n, prefixLength = 0)) // after the dot, before the 2
+        assertEquals(7, RupiahOffsets.rawToFormatted(6, n, prefixLength = 0)) // past the end
+        assertEquals(3, RupiahOffsets.formattedToRaw(4, n, prefixLength = 0))
+        assertEquals(3, RupiahOffsets.formattedToRaw(3, n, prefixLength = 0))
+        assertEquals(6, RupiahOffsets.formattedToRaw(999, n, prefixLength = 0))
+    }
 }

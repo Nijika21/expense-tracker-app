@@ -6,27 +6,38 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
- * The amount on screen 02: formatted rupiah with a caret you can place by tapping.
+ * The amount on screen 02, as design 02/02b draws it: bare grouped digits
+ * (`12.000`, no `Rp`), a `NOMINAL` label, and a short lime underline — with a
+ * caret you can place by tapping.
  *
  * **Why this is hand-built rather than a `BasicTextField`.** The obvious version —
  * a read-only text field with a `VisualTransformation` doing the grouping — was
@@ -37,7 +48,8 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
  * keypad below is the only way to type here.
  *
  * So: draw the text, map the tap to a digit index, draw the caret. Every piece is
- * owned, nothing can rewrite the value, and no keyboard can appear.
+ * owned, nothing can rewrite the value, and no keyboard can appear. The caret
+ * arithmetic runs with a zero prefix — there is no `Rp` to offset the tap by.
  */
 @Composable
 fun AmountField(
@@ -48,7 +60,11 @@ fun AmountField(
 ) {
     val colors = YourMoneyTheme.colors
     val empty = digits.isEmpty()
-    val formatted = if (empty) Rupiah.format(0) else Rupiah.format(digits.toLong())
+    // Bare digits, exactly `Rupiah.grouped` — no currency symbol (the mockup's
+    // `12.000`), so the published mapping `RupiahOffsets` is exercised at
+    // `prefixLength = 0`. An empty field shows a muted `0` so the amount keeps
+    // its presence even before it holds anything.
+    val formatted = if (empty) "0" else Rupiah.grouped(digits.toLong())
 
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -71,44 +87,64 @@ fun AmountField(
         label = "caretAlpha",
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(digits) {
-                detectTapGestures { tap ->
-                    val result = layout ?: return@detectTapGestures
-                    val formattedIndex = result.getOffsetForPosition(tap)
-                    onCursor(RupiahOffsets.formattedToRaw(formattedIndex, digits.length))
-                }
-            },
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = formatted,
-            style = YourMoneyTheme.typography.displayMoney,
-            color = if (empty) colors.textMuted else colors.textPrimary,
-            maxLines = 1,
-            onTextLayout = { layout = it },
+            "NOMINAL",
+            style = YourMoneyTheme.typography.heroLabel.copy(letterSpacing = 0.06f.sp),
+            color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawWithContent {
-                    drawContent()
-                    val result = layout ?: return@drawWithContent
-                    // No digits, nothing to place a caret between.
-                    if (empty) return@drawWithContent
-
-                    val at = RupiahOffsets.rawToFormatted(
-                        cursor.coerceIn(0, digits.length),
-                        digits.length,
-                    )
-                    val rect = result.getCursorRect(at.coerceIn(0, formatted.length))
-                    drawLine(
-                        color = colors.accentLime,
-                        start = Offset(rect.left, rect.top),
-                        end = Offset(rect.left, rect.bottom),
-                        strokeWidth = 2.dp.toPx(),
-                        alpha = caretAlpha,
-                    )
+                .pointerInput(digits) {
+                    detectTapGestures { tap ->
+                        val result = layout ?: return@detectTapGestures
+                        val formattedIndex = result.getOffsetForPosition(tap)
+                        onCursor(RupiahOffsets.formattedToRaw(formattedIndex, digits.length, prefixLength = 0))
+                    }
                 },
+        ) {
+            Text(
+                text = formatted,
+                style = YourMoneyTheme.typography.catatMoney,
+                color = if (empty) colors.textMuted else colors.textPrimary,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                onTextLayout = { layout = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawWithContent {
+                        drawContent()
+                        val result = layout ?: return@drawWithContent
+                        // No digits, nothing to place a caret between.
+                        if (empty) return@drawWithContent
+
+                        val at = RupiahOffsets.rawToFormatted(
+                            cursor.coerceIn(0, digits.length),
+                            digits.length,
+                            prefixLength = 0,
+                        )
+                        val rect = result.getCursorRect(at.coerceIn(0, formatted.length))
+                        drawLine(
+                            color = colors.accentLime,
+                            start = Offset(rect.left, rect.top),
+                            end = Offset(rect.left, rect.bottom),
+                            strokeWidth = 2.dp.toPx(),
+                            alpha = caretAlpha,
+                        )
+                    },
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier
+                .width(150.dp)
+                .height(2.dp)
+                .background(colors.accentLime, RoundedCornerShape(2.dp)),
         )
     }
 }

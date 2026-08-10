@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,6 +120,11 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /**
+     * Design 02's Simpan is an 18r pill (`ctaLime`); every other primary button
+     * keeps the app-wide 16r `button` shape until its own screen redesign lands.
+     */
+    shape: Shape = YourMoneyTheme.shapes.button,
 ) {
     val colors = YourMoneyTheme.colors
 
@@ -130,7 +136,7 @@ fun PrimaryButton(
             // a darkening or it reads as nothing at all.
             .pressable(
                 enabled = enabled,
-                shape = YourMoneyTheme.shapes.button,
+                shape = shape,
                 fill = if (enabled) colors.accentLime else colors.cardElevated,
                 press = colors.accentLimeInk,
                 onClick = onClick,
@@ -237,6 +243,12 @@ fun TextAction(
  * A shared track is what makes them read as *one choice with two answers*. Free
  * standing pills with a 999dp radius collapse into circles as soon as the label
  * is short, which is exactly what "Keluar" and "Masuk" did.
+ *
+ * Screen 02's Tunai/Non-Tunai track, styled after design 02/02b: the track is
+ * plain `card` behind a neutral `cardElevated` pill on the chosen side — a
+ * selection, not an accent. Where a control needs per-option money colors
+ * (Keluar/Masuk), Catat owns a private `Minitrack` of its own instead; this
+ * stays accent-neutral.
  */
 @Composable
 fun SegmentedControl(
@@ -244,40 +256,28 @@ fun SegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * Per-option (fill, ink) when selected, indexed to [options]. `null` falls
-     * back to lime/limeInk for every option — the common case (Tunai/Non-Tunai,
-     * Hari/Minggu/Bulan). Catat's Keluar/Masuk control is the one place this
-     * differs: each side is its own money-semantic color when selected, not a
-     * shared accent, so the track itself previews what picking it means.
-     */
-    selectedColors: List<Pair<Color, Color>>? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val dimens = YourMoneyTheme.dimens
-    val track = YourMoneyTheme.shapes.button
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surface, track)
-            .border(dimens.hairline, colors.border, track)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .background(colors.card, YourMoneyTheme.shapes.segmentTrack)
+            .padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val (fillSelected, inkSelected) = selectedColors?.getOrNull(index)
-                ?: (colors.accentLime to colors.accentLimeInk)
             // Crossfaded rather than snapped, so the eye can follow which side
             // took the selection instead of just noticing the colour is elsewhere.
             val fill by animateColorAsState(
-                targetValue = if (selected) fillSelected else colors.surface,
+                targetValue = if (selected) colors.cardElevated else colors.card,
                 animationSpec = tween(durationMillis = 180),
                 label = "segmentFill",
             )
             val ink by animateColorAsState(
-                targetValue = if (selected) inkSelected else colors.textSecondary,
+                targetValue = if (selected) colors.textPrimary else colors.textSecondary,
                 animationSpec = tween(durationMillis = 180),
                 label = "segmentInk",
             )
@@ -285,19 +285,21 @@ fun SegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 40.dp)
                     .pressable(
-                        shape = YourMoneyTheme.shapes.cardSmall,
+                        shape = YourMoneyTheme.shapes.segmentPill,
                         fill = fill,
-                        // The selected side is its ink/fill pair, the other is the
-                        // dark track, so the two halves need opposite press colours.
-                        press = if (selected) inkSelected else fillSelected,
+                        // A tap on the unselected side previews its own selection;
+                        // on the selected side it reads as a light flash in place.
+                        press = if (selected) colors.textPrimary else colors.cardElevated,
                     ) { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    style = YourMoneyTheme.typography.button,
+                    style = YourMoneyTheme.typography.segment.copy(
+                        fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+                    ),
                     color = ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

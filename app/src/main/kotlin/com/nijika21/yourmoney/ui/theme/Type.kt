@@ -96,6 +96,7 @@ val YourMoneyDefaultTypography = YourMoneyTypography(
         fontWeight = FontWeight.W800,
         fontSize = 46.sp,
         lineHeight = 52.sp,
+        letterSpacing = (-0.03f).em,
         fontFeatureSettings = TABULAR,
     ),
     titleMoney = TextStyle(
