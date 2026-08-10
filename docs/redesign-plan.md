@@ -1,3 +1,4 @@
+
 # Redesign plan — Home, Catat, Dompet
 
 Scope confirmed by the account holder (2026-08-10): **Home + Catat + Dompet** rebuilt 100%
@@ -99,3 +100,90 @@ pinned (`Formatters.kt`, id-ID locals — design strings matched as formats, not
 ## Post-redesign order
 
 M4 (reminders) → M6 (Riwayat + PDF) → M7 (PIN) → M8 (setup) → M9 (backup).
+
+---
+
+## 8. UX/UI Refinements & Future Logs
+
+Feedback session 2026-08-10 (account holder). Runs after §1–§6 as a dedicated
+follow-up; Button/nav shell unchanged. Branch continues `redesign/ui-100`.
+**Account-holder decisions already locked** (§8.3 storage/figures, section split,
+picker shape, dirty-dismiss handling) — do not re-ask.
+
+### 8.1 Catat — exit transition, keypad gap, IME
+
+- **Exit desync.** `NavHost` transitions are already `None`, so the "form first,
+  keypad a beat later" is the IME, not the nav: the Keterangan field disposes on
+  pop, the keyboard closes *after*, and `imePadding` reflows Keypad+Simpan upward
+  as it goes. Fix: `LocalSoftwareKeyboardController.hide()` before `onBatal()`,
+  before the post-save pop, and in a `DisposableEffect` `onDispose` (covers the
+  system back). Keypad stays hidden through the pop (`mengetik` stays true).
+- **Keypad gap.** Bottom keypad row (`000`/`0`/`⌫`) sits flush against the Simpan
+  bar. Add a spacer (≈ `gapM`) between `Keypad` and `BottomActionBar`.
+- **IME covers Keterangan.** Root `imePadding` lifts Simpan correctly, but
+  `verticalScroll` never brings the focused field above the keyboard. Replace the
+  scrollable `Column` with a `LazyColumn` (built-in bring-into-view), identical
+  items/callbacks.
+
+### 8.2 Wheel date/time picker (replaces the Material3 dialogs)
+
+- One modal sheet instead of the `DatePickerDialog`→`TimePickerDialog` chain:
+  **Jam → Menit** snap wheels (`LazyColumn` + `snapFlingBehavior`) shown first,
+  **Tanggal/Bulan/Tahun** wheels beneath — time-first, single integrated form,
+  one `Pilih` confirms both. "Otomatis" time reset preserved (`null`).
+- `DateTimePickers.kt`'s theme-scoping trick carries over to the sheet.
+
+### 8.3 Relative-date badges & visibility (schema 3)
+
+- **Schema 3 (MIGRATION_2_3):** one nullable `tanggalTransaksi` (epoch day) on
+  `transaction`. Back up + verify before migrating (same procedure as schema 2).
+- **Catat save semantics:**
+  - Past date: `waktu` = **today** (counts today, shows today, drops off Home on
+    the next rollover automatically); `tanggalTransaksi` = chosen day.
+  - Future date: `waktu` = **true date** (counts its own day, persists on Home);
+    `tanggalTransaksi` = null.
+  - Today: as now; no badge.
+- **Home visibility:** today-window rows + MANUAL (`Sumber.MANUAL`) rows dated in
+  the future, whose badge counts down live (`besok` → `3 hari lagi` → …); badge
+  removed once the date is today; row leaves Home the day after its date passes.
+  Past-dated rows appear on the day they're logged, then roll off. Badge derives:
+  `tanggalTransaksi` vs today for past labels (`kemarin`, `2 hari yang lalu`), day
+  difference vs today for future labels.
+- **Sections split by wallet type** (Non-Tunai = BCA/GoPay/OVO/ShopeePay even when
+  hand-logged; Tunai = Tunai wallet only). Section pills stay.
+- **Row badges (yellow):** hand-logged non-tunai rows get `manual`;
+  `diedit` when `editedAt != null`; relative date when off-day. Meta line wraps to
+  fit them (relax the "two lines, never three" rule for the chip row); nothing
+  clipped. Yellow = reuse the amber pill tokens (or a dedicated chip token).
+- **Figures (decision):** past-dated entries count in **today's** Masuk/Keluar;
+  future entries count in their **own** day's. Wallet balances unaffected.
+
+### 8.4 Edit sheet — dirty-state button morphing
+
+- Manual rows: **Catatan, Dompet, Waktu** all editable. Auto rows: note-only
+  (wallet/waktu stay read-only), button stays "Hapus Transaksi".
+- Dirty = draft ≠ DB snapshot across catatan/walletId/waktu. Default button
+  **"Hapus Transaksi"** morphs to **"Simpan Perubahan"** on edit; reverting to the
+  exact original morphs back.
+- New repo write `updateUserEdits(id, walletId?, waktu?, catatan?)` — column-scoped,
+  stamps `editedAt`, guarded on `deletedAt IS NULL`. Sheet gains a wallet picker
+  and the §8.2 wheel for Waktu.
+- **Dirty dismiss:** closing while dirty asks **"Simpan perubahan ini?"** →
+  **Ya, simpan** (commit) / **Buang perubahan** (danger) / tapping outside =
+  **Edit kembali**. The discard path confirms first — **"Yakin ingin membuang
+  perubahan ini?"** → **Ya, buang** (danger) / **Batal** (back to editing) — so
+  a stray tap can never throw edits away. Clean close when not dirty.
+- Catatan/Keterangan input already exists in the Catat form — nothing to add.
+
+### 8.5 Global polish
+
+- Roam all screens (Home/Catat/Dompet/sheets) — no clipped cards, tables, fields.
+- Title-case sweep of every user-facing string: `Hapus transaksi` → `Hapus
+  Transaksi`, `Simpan perubahan` → `Simpan Perubahan`, and any others.
+
+### 8.6 Verification
+
+Per step: `:app:compileDebugKotlin` zero-warning, `:app:testDebugUnitTest
+--offline` green (new cases: badge derivation, save semantics, dirty morph,
+`updateUserEdits`), emulator (`yourmoney_test`) + real device walk, schema-3
+migration on real data, no push without asking (rule 8).
