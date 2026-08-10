@@ -1,5 +1,7 @@
 package com.nijika21.yourmoney.ui.nav
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -91,6 +93,10 @@ fun YourMoneyNavGraph(
         NavHost(
             navController = navController,
             startDestination = Destination.HOME,
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
             modifier = Modifier.weight(1f).fillMaxSize(),
         ) {
             composable(Destination.HOME) {
