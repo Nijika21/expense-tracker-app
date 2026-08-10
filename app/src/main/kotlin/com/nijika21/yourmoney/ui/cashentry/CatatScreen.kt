@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,15 +19,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -116,10 +118,22 @@ fun CatatScreen(
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihTanggal by remember { mutableStateOf(false) }
-    var pilihWaktu by remember { mutableStateOf(false) }
+
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The form and the IME must leave together. Pop the route while the note
+    // field was focused and the keyboard slides shut a beat *later*, reflowing
+    // Keypad+Simpan upward as it goes — a "$8.1 stutter" that reads as two
+    // screens leaving. Hide first, on every exit: Tutup, Simpan, and the
+    // system back (which can only be caught as the composable disposing).
+    DisposableEffect(Unit) {
+        onDispose { keyboard?.hide() }
+    }
+
     // Two keyboards must never be on screen at once. When a note is being typed
     // the system IME owns the bottom of the screen, so the keypad steps aside.
-    val mengetik = WindowInsets.isImeVisible
+    // It stays aside through the save-pop too — menyimpan holds it hidden for
+    // the instant between "Menyimpan…" and the route leaving.
+    val mengetik = WindowInsets.isImeVisible || state.menyimpan
 
     Column(
         modifier = modifier
@@ -127,140 +141,166 @@ fun CatatScreen(
             .background(colors.background)
             .imePadding(),
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = dimens.screenPadding),
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = dimens.screenPadding),
         ) {
-            Spacer(Modifier.height(dimens.gapM))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Tutup",
-                    style = type.label.copy(fontWeight = FontWeight.W600),
-                    color = colors.textSecondary,
-                    modifier = Modifier
-                        .heightIn(min = dimens.touchTarget)
-                        .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = onBatal)
-                        .padding(horizontal = dimens.gapS),
-                )
-                Text(
-                    "Catat",
-                    style = type.label.copy(fontWeight = FontWeight.W700),
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(36.dp))
+            item {
+                Spacer(Modifier.height(dimens.gapM))
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Tutup",
+                        style = type.label.copy(fontWeight = FontWeight.W600),
+                        color = colors.textSecondary,
+                        modifier = Modifier
+                            .heightIn(min = dimens.touchTarget)
+                            .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = {
+                                keyboard?.hide()
+                                onBatal()
+                            })
+                            .padding(horizontal = dimens.gapS),
+                    )
+                    Text(
+                        "Catat",
+                        style = type.label.copy(fontWeight = FontWeight.W700),
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(36.dp))
+                }
             }
 
-            Spacer(Modifier.height(dimens.gapXl))
+            item {
+                Spacer(Modifier.height(dimens.gapXl))
+            }
 
             if (pindah) {
-                Text("Pindah dompet", style = type.rowTitle, color = colors.textSecondary)
-                Spacer(Modifier.height(dimens.gapM))
-            } else {
-                SegmentedControl(
-                    options = listOf("Tunai", "Non-Tunai"),
-                    selectedIndex = if (nonTunai) 1 else 0,
-                    onSelect = { index ->
-                        if (index == 0) {
-                            nonTunai = false
-                            onWallet(WalletIds.TUNAI)
-                        } else {
-                            nonTunai = true
-                            // Non-Tunai always needs *a* wallet picked; if the form
-                            // still points at Tunai (the default), jump to the
-                            // first real wallet so the row isn't left on "—" —
-                            // the Dompet row is still one tap away to change it.
-                            if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
-                                state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
-                                    ?.let { onWallet(it.id) }
-                            }
-                        }
-                    },
-                )
-                if (nonTunai) {
+                item {
+                    Text("Pindah dompet", style = type.rowTitle, color = colors.textSecondary)
+                }
+                item {
                     Spacer(Modifier.height(dimens.gapM))
-                    NonTunaiHint()
                 }
-            }
-
-            Spacer(Modifier.height(dimens.gapL))
-
-            AmountField(
-                digits = state.nominalText,
-                cursor = state.cursor,
-                onCursor = onCursor,
-            )
-
-            Spacer(Modifier.height(dimens.gapL))
-
-            CardGroup(bordered = false) {
-                if (!pindah) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                    ) {
-                        Minitrack(
-                            options = listOf("Keluar", "Masuk"),
-                            selectedIndex = if (state.jenis == Jenis.MASUK) 1 else 0,
-                            onSelect = { onJenis(if (it == 1) Jenis.MASUK else Jenis.KELUAR) },
-                        )
+            } else {
+                item {
+                    SegmentedControl(
+                        options = listOf("Tunai", "Non-Tunai"),
+                        selectedIndex = if (nonTunai) 1 else 0,
+                        onSelect = { index ->
+                            if (index == 0) {
+                                nonTunai = false
+                                onWallet(WalletIds.TUNAI)
+                            } else {
+                                nonTunai = true
+                                // Non-Tunai always needs *a* wallet picked; if the form
+                                // still points at Tunai (the default), jump to the
+                                // first real wallet so the row isn't left on "—" —
+                                // the Dompet row is still one tap away to change it.
+                                if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
+                                    state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
+                                        ?.let { onWallet(it.id) }
+                                }
+                            }
+                        },
+                    )
+                }
+                if (nonTunai) {
+                    item {
+                        Spacer(Modifier.height(dimens.gapM))
+                        NonTunaiHint()
                     }
-                    RowDivider()
                 }
-                if (pindah) {
-                    TapRow(
-                        // "Dari" once a destination exists to be "Ke" — otherwise the
-                        // two rows read as an unlabelled pair with no way to tell
-                        // which wallet is which.
-                        label = "Dari",
-                        value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
-                        onClick = { pilihDompet = true },
-                        shape = YourMoneyTheme.shapes.cardTop,
-                    )
-                    RowDivider()
-                    TapRow(
-                        label = "Ke",
-                        value = state.wallets.firstOrNull { it.id == state.walletTujuanId }
-                            ?.nama ?: "Pilih dompet",
-                        onClick = { pilihDompetTujuan = true },
-                    )
-                    RowDivider()
-                } else if (nonTunai) {
-                    TapRow(
-                        label = "Dompet",
-                        value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
-                        onClick = { pilihDompet = true },
-                    )
-                    RowDivider()
-                }
-                // Free-text notes stay out of entry entirely — they're added later
-                // from the transaction detail sheet, once there's an actual row to
-                // attach one to. Tanggal and Waktu collapse into this one "Jam" row;
-                // tapping it opens the date picker, whose confirm chains straight
-                // into the time picker rather than requiring two separate taps.
-                TapRow(
-                    label = "Jam",
-                    value = state.jamRingkas,
-                    onClick = { pilihTanggal = true },
-                )
-                RowDivider()
-                FieldRow(
-                    label = "Keterangan",
-                    value = state.keterangan,
-                    placeholder = "kopi, parkir, …",
-                    onValueChange = onKeterangan,
+            }
+
+            item {
+                Spacer(Modifier.height(dimens.gapL))
+            }
+
+            item {
+                AmountField(
+                    digits = state.nominalText,
+                    cursor = state.cursor,
+                    onCursor = onCursor,
                 )
             }
 
-            Spacer(Modifier.height(dimens.gapM))
+            item {
+                Spacer(Modifier.height(dimens.gapL))
+            }
+
+            item {
+                CardGroup(bordered = false) {
+                    if (!pindah) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        ) {
+                            Minitrack(
+                                options = listOf("Keluar", "Masuk"),
+                                selectedIndex = if (state.jenis == Jenis.MASUK) 1 else 0,
+                                onSelect = { onJenis(if (it == 1) Jenis.MASUK else Jenis.KELUAR) },
+                            )
+                        }
+                        RowDivider()
+                    }
+                    if (pindah) {
+                        TapRow(
+                            // "Dari" once a destination exists to be "Ke" — otherwise the
+                            // two rows read as an unlabelled pair with no way to tell
+                            // which wallet is which.
+                            label = "Dari",
+                            value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
+                            onClick = { pilihDompet = true },
+                            shape = YourMoneyTheme.shapes.cardTop,
+                        )
+                        RowDivider()
+                        TapRow(
+                            label = "Ke",
+                            value = state.wallets.firstOrNull { it.id == state.walletTujuanId }
+                                ?.nama ?: "Pilih dompet",
+                            onClick = { pilihDompetTujuan = true },
+                        )
+                        RowDivider()
+                    } else if (nonTunai) {
+                        TapRow(
+                            label = "Dompet",
+                            value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
+                            onClick = { pilihDompet = true },
+                        )
+                        RowDivider()
+                    }
+                    // Free-text notes stay out of entry entirely — they're added later
+                    // from the transaction detail sheet, once there's an actual row to
+                    // attach one to. Tanggal and Waktu collapse into this one "Jam" row;
+                    // tapping it opens the single wheel sheet (§8.2) with both, instead
+                    // of the old two-dialog date-then-time chain.
+                    TapRow(
+                        label = "Jam",
+                        value = state.jamRingkas,
+                        onClick = { pilihTanggal = true },
+                    )
+                    RowDivider()
+                    FieldRow(
+                        label = "Keterangan",
+                        value = state.keterangan,
+                        placeholder = "kopi, parkir, …",
+                        onValueChange = onKeterangan,
+                    )
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(dimens.gapM))
+            }
         }
 
         if (!mengetik) {
@@ -270,12 +310,18 @@ fun CatatScreen(
                 onBackspace = onBackspace,
                 modifier = Modifier.padding(horizontal = dimens.screenPadding),
             )
+            // The bottom keypad row buried in the Simpan bar reads as one crowded
+            // object; a clear gap keeps the two actions separate.
+            Spacer(Modifier.height(dimens.gapM))
         }
 
         BottomActionBar {
             PrimaryButton(
                 text = if (state.menyimpan) "Menyimpan…" else "Simpan",
-                onClick = onSimpan,
+                onClick = {
+                    keyboard?.hide()
+                    onSimpan()
+                },
                 enabled = state.bisaSimpan,
                 modifier = Modifier.weight(1f),
                 shape = YourMoneyTheme.shapes.ctaLime,
@@ -313,21 +359,14 @@ fun CatatScreen(
     }
 
     if (pilihTanggal) {
-        TanggalPickerDialog(
+        WaktuTanggalSheet(
             initialEpochDay = state.tanggalEpochDay,
-            onConfirm = {
-                onTanggal(it)
-                pilihWaktu = true
+            initialMenit = state.waktuMenit,
+            onConfirm = { date, menit ->
+                onTanggal(date)
+                onWaktu(menit)
             },
             onDismiss = { pilihTanggal = false },
-        )
-    }
-
-    if (pilihWaktu) {
-        WaktuPickerDialog(
-            initialMenit = state.waktuMenit,
-            onConfirm = onWaktu,
-            onDismiss = { pilihWaktu = false },
         )
     }
 }
