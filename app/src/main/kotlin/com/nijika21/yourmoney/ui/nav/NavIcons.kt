@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
  * Hand-drawn line icons for the bottom nav, one file, so its visual weight
@@ -25,34 +24,38 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 private const val STROKE_FRACTION = 0.09f
 
 /**
- * Filled, not stroked — the one glyph in this set that gets solid treatment,
- * because a thin house outline collapsed into an ambiguous pentagon at
- * nav-tab size. The roof overhangs the walls (eave tips sit outside the wall
- * x-positions) and a door is cut out of the base by painting it in the bar's
- * own background colour — this icon is only ever drawn on that background,
- * inside [YourMoneyBottomNav].
+ * Outlined to match the rest of the nav family — but a plain roof-plus-box
+ * outline collapses into an ambiguous pentagon at nav-tab size, so the
+ * disambiguation that kept the old filled version honest is kept: the eave
+ * tips overhang the walls (outside the wall x-positions) and a small stroked
+ * door sits in the base, so the silhouette reads as a house, not a tent.
  */
 @Composable
 fun HomeIcon(tint: Color, modifier: Modifier = Modifier, dim: Dp = 22.dp) {
-    val bg = YourMoneyTheme.colors.background
     Canvas(modifier.size(dim)) {
         val s = this.size.minDimension
+        val stroke = Stroke(
+            width = s * STROKE_FRACTION,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
         val house = Path().apply {
-            moveTo(s * 0.50f, s * 0.10f)
-            lineTo(s * 0.90f, s * 0.52f)
-            lineTo(s * 0.76f, s * 0.52f)
-            lineTo(s * 0.76f, s * 0.88f)
-            lineTo(s * 0.24f, s * 0.88f)
-            lineTo(s * 0.24f, s * 0.52f)
-            lineTo(s * 0.10f, s * 0.52f)
+            moveTo(s * 0.50f, s * 0.08f)
+            lineTo(s * 0.88f, s * 0.48f)
+            lineTo(s * 0.78f, s * 0.48f)
+            lineTo(s * 0.78f, s * 0.88f)
+            lineTo(s * 0.22f, s * 0.88f)
+            lineTo(s * 0.22f, s * 0.48f)
+            lineTo(s * 0.12f, s * 0.48f)
             close()
         }
-        drawPath(house, tint)
+        drawPath(house, tint, style = stroke)
         drawRoundRect(
-            bg,
-            topLeft = Offset(s * 0.42f, s * 0.62f),
-            size = Size(s * 0.16f, s * 0.26f),
+            tint,
+            topLeft = Offset(s * 0.43f, s * 0.64f),
+            size = Size(s * 0.14f, s * 0.24f),
             cornerRadius = CornerRadius(s * 0.03f, s * 0.03f),
+            style = stroke,
         )
     }
 }
@@ -112,17 +115,23 @@ fun DompetIcon(tint: Color, modifier: Modifier = Modifier, dim: Dp = 22.dp) {
 }
 
 /**
- * A filled sparkle rather than a stroked shape — the one tab in the nav whose
- * job isn't decided yet gets the one icon that stands apart visually too.
+ * Outlined to match the rest of the nav family. The concave inner corners
+ * are what keep it a sparkle rather than a plain diamond — an outer-radius
+ * star with straight sides reads as a lozenge, so the curve inward matters.
  */
 @Composable
 fun LainnyaIcon(tint: Color, modifier: Modifier = Modifier, dim: Dp = 22.dp) {
     Canvas(modifier.size(dim)) {
         val s = this.size.minDimension
+        val stroke = Stroke(
+            width = s * STROKE_FRACTION,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
         val cx = s * 0.5f
         val cy = s * 0.5f
         val outer = s * 0.40f
-        val inner = s * 0.13f
+        val inner = s * 0.15f
         val path = Path().apply {
             moveTo(cx, cy - outer)
             lineTo(cx + inner, cy - inner)
@@ -134,7 +143,7 @@ fun LainnyaIcon(tint: Color, modifier: Modifier = Modifier, dim: Dp = 22.dp) {
             lineTo(cx - inner, cy - inner)
             close()
         }
-        drawPath(path, tint)
+        drawPath(path, tint, style = stroke)
     }
 }
 
