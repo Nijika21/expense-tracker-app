@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:oklch(96% 0.006 265);font-family:'Plus Jakarta Sans',Helvetica,sans-serif;padding:40px 48px 60px}
+  h1{font:800 26px/1.1 'Plus Jakarta Sans',sans-serif;color:oklch(20% 0.02 265);letter-spacing:-0.02em}
+  h2{font:700 16px/1.2 'Plus Jakarta Sans',sans-serif;color:oklch(20% 0.02 265);margin:34px 0 14px}
+  h3{font:600 12.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(48% 0.015 265);margin:0 0 12px;letter-spacing:.06em;text-transform:uppercase}
+  .flex{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .chip{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:9px 13px 9px 9px}
+  .chip b{font:600 11.5px/1 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265)}
+  .sw{width:26px;height:26px;border-radius:8px;flex:none}
+  .note{font:500 11.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(60% 0.015 265)}
+  table{border-collapse:collapse;font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:oklch(40% 0.015 265);width:100%}
+  td,th{border:1px solid rgba(0,0,0,.08);padding:7px 12px;text-align:left;vertical-align:top}
+  th{background:#fff;font-weight:700}
+</style>
+</head>
+<body>
+
+<h1>Your Money · Identitas aplikasi</h1>
+<p class="note">Diekstrak dari <code>Your Money App.dc.html</code>. Satu-satunya sumber warna, tipografi, dan mark.</p>
+
+<h2>Icon — mark</h2>
+<h3>Ukuran kanonik · 64px</h3>
+<div class="flex" style="gap:18px;margin-bottom:12px">
+  <div style="width:64px;height:64px;border-radius:18px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3.5px">
+    <span style="font:800 30px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+    <div style="width:26px;height:3px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+    <div style="width:26px;height:3px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+  </div>
+  <div style="width:52px;height:52px;border-radius:16px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px">
+    <span style="font:800 24px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+    <div style="width:20px;height:2.5px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+    <div style="width:20px;height:2.5px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+  </div>
+  <div style="width:44px;height:44px;border-radius:14px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5px">
+    <span style="font:800 20px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+    <div style="width:17px;height:2px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+    <div style="width:17px;height:2px;border-radius:2px;background:oklch(86% 0.19 128)"></div>
+  </div>
+  <div style="width:30px;height:30px;border-radius:10px;background:oklch(17% 0.018 265);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px">
+    <span style="font:800 13px/0.75 'Plus Jakarta Sans',sans-serif;color:oklch(97% 0.005 265)">Y</span>
+    <div style="width:11px;height:1.5px;background:oklch(86% 0.19 128)"></div>
+    <div style="width:11px;height:1.5px;background:oklch(86% 0.19 128)"></div>
+  </div>
+</div>
+<p class="note"><b>Mark</b> = huruf <b>Y</b> di atas dua garis lime, berdiri sendiri tanpa teks. Font mark = Plus Jakarta Sans ekstra-bold. Garis tetap proporsional (26px di 64px; 17px di 44px).</p>
+
+<h2>Palet — lima kunci</h2>
+<div class="flex">
+  <div class="chip"><div class="sw" style="background:oklch(17% 0.018 265)"></div><b>Ink · latar</b></div>
+  <div class="chip"><div class="sw" style="background:oklch(22% 0.018 265)"></div><b>Kartu</b></div>
+  <div class="chip"><div class="sw" style="background:oklch(86% 0.19 128)"></div><b>Lime · aksi utama</b></div>
+  <div class="chip"><div class="sw" style="background:oklch(82% 0.16 155)"></div><b>Masuk</b></div>
+  <div class="chip"><div class="sw" style="background:oklch(76% 0.16 25)"></div><b>Keluar</b></div>
+</div>
+
+<h2>Palet — token lengkap (oklch, dipakai lintas layar)</h2>
+<table>
+<tr><th>Token</th><th>Nilai oklch</th><th>Konteks</th></tr>
+<tr><td>latar / Ink</td><td><code>17% 0.018 265</code></td><td>background layar, soket positif, latar belakang kartu tombol</td></tr>
+<tr><td>kartu</td><td><code>22% 0.018 265</code></td><td>kartu, kolom isian, chip keypad, bar notifikasi</td></tr>
+<tr><td>kartuMeredup</td><td><code>18% 0.018 265</code></td><td>track minitrack Catat, kartu "Tunai keluar"</td></tr>
+<tr><td>bar</td><td><code>19% 0.018 265</code></td><td>bottom-nav (terbawa BottomNav.kt final)</td></tr>
+<tr><td>garis</td><td><code>25% 0.018 265</code></td><td>border-top nav, kartu nol</td></tr>
+<tr><td>garisKartu</td><td><code>27% 0.018 265</code></td><td>divider antar-baris dalam kartu</td></tr>
+<tr><td>segmenAktif</td><td><code>30% 0.02 265</code></td><td>pill terpilih Tunai/Non-Tunai, Hari/Minggu/Bulan</td></tr>
+<tr><td>outline</td><td><code>32% 0.018 265</code></td><td>border tombol sekunder</td></tr>
+<tr><td>outlineLain</td><td><code>34% 0.018 265</code></td><td>border tombol tersier, chip tunda</td></tr>
+<tr><td>aksiUtama / Lime</td><td><code>86% 0.19 128</code></td><td>tombol utama, mark garis, underline nominal, toggle-on</td></tr>
+<tr><td>aksiTeks</td><td><code>25% 0.07 130</code></td><td>teks di atas Lime</td></tr>
+<tr><td>Masuk</td><td><code>82% 0.16 155</code></td><td>angka masuk, dot dompet</td></tr>
+<tr><td>Keluar</td><td><code>76% 0.16 25</code></td><td>angka keluar, pill Keluar aktif, dot dompet</td></tr>
+<tr><td>pillOtomatis</td><td><code>28% 0.06 155</code> bg / <code>78% 0.13 155</code> teks</td><td>pill "otomatis" di Home</td></tr>
+<tr><td>pillManual</td><td><code>30% 0.07 60</code> bg / <code>84% 0.13 60</code> teks</td><td>pill "manual" di Home</td></tr>
+<tr><td>hintNonTunai</td><td><code>24% 0.05 60</code> bg / <code>88% 0.11 60</code> teks, dot <code>84% 0.15 60</code></td><td>hint "tidak terdeteksi otomatis", kartu ambar</td></tr>
+<tr><td>dotTunai</td><td><code>80% 0.15 75</code></td><td>dot kuning wallet Tunai di Dompet</td></tr>
+<tr><td>teksUtama</td><td><code>97% 0.005 265</code> / <code>98% 0.004 265</code></td><td>angka hero, judul</td></tr>
+<tr><td>teksKedua</td><td><code>60% 0.012 265</code> … <code>70% 0.012 265</code></td><td>subjudul, label, meta</td></tr>
+<tr><td>teksLabel</td><td><code>62% 0.012 265</code> / <code>64% 0.012 265</code> / <code>66% 0.012 265</code></td><td>huruf kapital label, header section</td></tr>
+<tr><td>teksRedup</td><td><code>52% 0.015 265</code> … <code>58% 0.012 265</code></td><td>catatan kaki, kredit</td></tr>
+<tr><td>pillPutih</td><td><code>80% 0.13 128</code> teks</td><td>aksi "Ubah"/"Simpan"/"Jawab" warna lime muda</td></tr>
+<tr><td>track-off</td><td><code>28% 0.018 265</code> / knob <code>45% 0.018 265</code></td><td>toggle mati (Sidik jari, Suara)</td></tr>
+<tr><td>track-on</td><td><code>86% 0.19 128</code> / knob <code>20% 0.02 265</code></td><td>toggle nyala (Ulangi tiap 10 mnt)</td></tr>
+</table>
+
+<h2>Tipografi — Plus Jakarta Sans</h2>
+<p class="note" style="margin-bottom:14px">Satu-satunya keluarga. Berat dipakai: 500 / 600 / 700 / 800. Tidak ada italic. Semua angka memakai <code>font-variant-numeric:tabular-nums</code>. <code>letter-spacing</code> dipakai pada hero (−0.03em/−0.02em) dan label kapital (0.06–0.08em).</p>
+<table>
+<tr><th>Peran</th><th>Ukuran / berat / baris</th><th>Contoh</th></tr>
+<tr><td>hero</td><td>800 · 40px /1 · −0.03em</td><td>Rp 3.515.000 (Home)</td></tr>
+<tr><td>nominal Catat</td><td>800 · 46px /1</td><td>12.000 / 85.000</td></tr>
+<tr><td>judul layar</td><td>800 · 26px /1.2 · −0.02em</td><td>Riwayat, Dompet, Pengaturan</td></tr>
+<tr><td>headline</td><td>700 · 22px /1.3</td><td>judul di kartu notif/setup</td></tr>
+<tr><td>stat</td><td>700 · 19px /1</td><td>Masuk 4.200.000</td></tr>
+<tr><td>tombol utama</td><td>700 · 15.5px /1</td><td>+ Catat tunai, Simpan, Samakan saldo</td></tr>
+<tr><td>baris transaksi</td><td>600 · 15px /1.3 + 700 · 15px /1</td><td>nama + nominal baris</td></tr>
+<tr><td>label form</td><td>500/600 · 14px /1</td><td>Jam, Dompet, Keterangan</td></tr>
+<tr><td>segmen</td><td>600/700 · 13.5px /1</td><td>Tunai / Non-Tunai, Keluar / Masuk</td></tr>
+<tr><td>caption</td><td>500 · 12.5px /1.6</td><td>Saldo Tunai jadi ≈, catatan kaki</td></tr>
+<tr><td>label kapital</td><td>600/700 · 11–11.5px /1 · .06–.08em · uppercase</td><td>Perkiraan total, Online, Tunai, NOMINAL, MASUK</td></tr>
+<tr><td>nama aplikasi</td><td>800 · 30px mark / 800 · 26px judul dan Santosa</td><td>Y.money</td></tr>
+</table>
+
+<h2>Kelengkungan</h2>
+<p class="note">Berlaku untuk kartu: 22px (list baris), 24px (grup/wallet), 20px (isian/stat), 26px (notif), 14px (minitrack), 12px (pill), 16px (track segmen), 18px (tombol utama), 999px (pill status &amp; toggle). Radius soket layar: 38px.</p>
+
+</body>
+</html>
