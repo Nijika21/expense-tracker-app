@@ -27,8 +27,15 @@ keystore.properties
 .DS_Store
 Thumbs.db
 
-# .md
+# .md — internal project docs, not for public read. Kept locally, untracked
+# going forward (rule: never rewrite history to scrub old commits — see
+# handoff-archive.md's "things not to re-propose"). README.md and the test
+# fixtures' own README.md are the only .md meant to be publicly visible.
 handoff.md
+handoff-*.md
+docs/technical-design.md
+docs/milestones.md
+docs/redesign-plan.md
 
 # Raw notification dumps pulled off the device. These hold real amounts, real
 # merchant names and the account holder's own name — the committed fixtures in
