@@ -106,7 +106,7 @@ fun DompetScreen(
         }
 
         Spacer(Modifier.height(dimens.gapM))
-        PrimaryButton(text = "Samakan saldo sekarang", onClick = onSamakanSaldo)
+        PrimaryButton(text = "Samakan Saldo Sekarang", onClick = onSamakanSaldo)
 
         Spacer(Modifier.height(dimens.gapL))
         Text(
@@ -219,7 +219,7 @@ private fun WalletDetail(
         AmountInput(value = state.saldoAwalInput, onValueChange = onSaldoAwalInput)
         Spacer(Modifier.height(dimens.gapXs))
         PrimaryButton(
-            text = "Simpan saldo awal",
+            text = "Simpan Saldo Awal",
             onClick = onSimpanSaldoAwal,
             enabled = !state.menyimpan && state.saldoAwalInput.isNotEmpty(),
         )
