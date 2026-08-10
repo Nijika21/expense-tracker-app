@@ -23,9 +23,6 @@ import javax.inject.Inject
  */
 data class DompetUiState(
     val wallets: List<WalletRowUi> = emptyList(),
-    val totalSaldo: String = Rupiah.approx(0),
-    /** Same caveat as it carried on Home: every wallet still opens at zero. */
-    val saldoAwalKosong: Boolean = false,
 )
 
 /**
@@ -85,10 +82,9 @@ class DompetViewModel @Inject constructor(
                         nama = entry.wallet.nama,
                         saldo = Rupiah.approx(entry.saldo),
                         terhubung = entry.wallet.terhubung,
+                        jenis = entry.wallet.jenis,
                     )
                 },
-                totalSaldo = Rupiah.approx(entries.sumOf { it.saldo }),
-                saldoAwalKosong = entries.isNotEmpty() && entries.all { it.wallet.saldoAwal == 0L },
             )
         }
         .stateIn(

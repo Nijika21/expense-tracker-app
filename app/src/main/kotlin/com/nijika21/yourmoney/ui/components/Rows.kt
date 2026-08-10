@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -22,6 +25,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
@@ -149,6 +153,13 @@ data class WalletRowUi(
     val nama: String,
     val saldo: String,
     val terhubung: Boolean,
+    /**
+     * How the wallet captures money, for the design 07 status sublabel: a CASH
+     * wallet reads "selalu manual" regardless, a connected BANK/EWALLET reads
+     * whatever kind of capture it has. Null keeps the plain "dicatat sendiri"
+     * fallback for callers that only carry the terhubung flag.
+     */
+    val jenis: WalletJenis? = null,
 )
 
 @Composable
@@ -161,6 +172,16 @@ fun WalletRow(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val dot = when {
+        row.jenis == WalletJenis.CASH || !row.terhubung -> colors.tunaiDot
+        else -> colors.success
+    }
+    val sub = when {
+        row.jenis == WalletJenis.CASH -> "selalu manual"
+        !row.terhubung -> "dicatat sendiri"
+        row.jenis == WalletJenis.BANK -> "masuk & keluar aktif"
+        else -> "notif transaksi aktif"
+    }
 
     Row(
         modifier = modifier
@@ -172,11 +193,11 @@ fun WalletRow(
             .padding(horizontal = dimens.cardPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(Modifier.size(8.dp).background(dot, CircleShape))
+        Spacer(Modifier.width(dimens.gapM))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(row.nama, style = type.rowTitle, color = colors.textPrimary)
-            if (!row.terhubung) {
-                Text("dicatat sendiri", style = type.caption, color = colors.textSecondary)
-            }
+            Text(sub, style = type.rowMeta, color = colors.textSecondary)
         }
         Text(row.saldo, style = type.bodyMoney, color = colors.textPrimary)
     }

@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.ui.dompet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -39,11 +42,14 @@ import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
- * Per-wallet detail. The Total + per-wallet list Home used to show inline
- * (§6 item 11, moved here verbatim). Tapping a wallet opens its saldo-awal
- * sheet ([WalletDetail]); "Samakan saldo sekarang" opens the separate global
- * Reconcile sheet ([ReconcileSheetHost]) — one flow, reached from one place,
- * rather than a per-wallet "Cocokkan" section repeated on every row's sheet.
+ * Per-wallet detail (design 07). Design 07 dropped Home's old Total card along
+ * with the inline list — the 24r wallet card now carries just the dot-tagged
+ * wallet rows with their status sublabels. Tapping a wallet opens its
+ * saldo-awal sheet ([WalletDetail]); "Samakan saldo sekarang" opens the separate
+ * global Reconcile sheet ([ReconcileSheetHost]) — one flow, reached from one
+ * place, rather than a per-wallet "Cocokkan" section repeated on every row's
+ * sheet. PENGINGAT and FILE render their rows but stay inert — M4/M6/M9 own the
+ * logic, and this pass must not pretend those milestones exist.
  */
 @Composable
 fun DompetScreen(
@@ -68,45 +74,54 @@ fun DompetScreen(
         ScreenHeader(title = "Dompet")
         Spacer(Modifier.height(dimens.gapM))
 
-        CardGroup {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Total", style = type.label, color = colors.textSecondary)
-                    Text(
-                        if (state.saldoAwalKosong) {
-                            "saldo awal belum diisi"
-                        } else {
-                            "perkiraan, belum dicocokkan"
-                        },
-                        style = type.caption,
-                        color = colors.textSecondary,
-                    )
-                }
-                Text(
-                    state.totalSaldo,
-                    style = type.titleMoney,
-                    color = colors.textPrimary,
-                )
-            }
-            val shapes = YourMoneyTheme.shapes
+        CardGroup(shape = YourMoneyTheme.shapes.cardWallet, bordered = false) {
             val lastIndex = state.wallets.lastIndex
             state.wallets.forEachIndexed { index, wallet ->
-                RowDivider()
+                if (index > 0) RowDivider()
                 WalletRow(
                     row = wallet,
-                    shape = if (index == lastIndex) shapes.cardBottom else RectangleShape,
+                    shape = when {
+                        lastIndex == 0 -> YourMoneyTheme.shapes.card
+                        index == 0 -> YourMoneyTheme.shapes.cardTop
+                        index == lastIndex -> YourMoneyTheme.shapes.cardBottom
+                        else -> RectangleShape
+                    },
                     onClick = onOpenWallet,
                 )
             }
         }
 
         Spacer(Modifier.height(dimens.gapM))
-        PrimaryButton(text = "Samakan Saldo Sekarang", onClick = onSamakanSaldo)
+        PrimaryButton(text = "Samakan Saldo Sekarang", onClick = onSamakanSaldo, shape = YourMoneyTheme.shapes.ctaLime)
+
+        Spacer(Modifier.height(dimens.gapL))
+        Text(
+            "PENDINGAT",
+            style = type.sectionTitle,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(bottom = dimens.gapS),
+        )
+        CardGroup {
+            PengingatRow(
+                label = "Catat tunai",
+                meta = "tiap hari · 21:00",
+                right = { PengingatToggle() },
+            )
+            RowDivider()
+            PengingatRow(
+                label = "Samakan saldo mingguan",
+                meta = "Minggu · 20:00",
+                right = { PengingatToggle() },
+            )
+            RowDivider()
+            PengingatRow(
+                label = "Samakan saldo bulanan",
+                meta = "akhir bulan · wajib",
+                right = {
+                    Text("selalu", style = type.label, color = colors.textMuted)
+                },
+            )
+        }
 
         Spacer(Modifier.height(dimens.gapL))
         Text(
@@ -133,6 +148,60 @@ fun DompetScreen(
             )
         }
         Spacer(Modifier.height(dimens.gapL))
+    }
+}
+
+/**
+ * A PENGINGAT-section row (design 07): label, schedule meta, and the trailing
+ * control. The toggle rows render visually off and inert — the actual reminder
+ * schedule and its persistence are M4, and this pass must not pretend M4 exists.
+ */
+@Composable
+private fun PengingatRow(
+    label: String,
+    meta: String,
+    right: @Composable () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = YourMoneyTheme.dimens.cardPadding, vertical = YourMoneyTheme.dimens.gapS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = type.rowTitle, color = colors.textPrimary)
+            Text(meta, style = type.caption, color = colors.textMuted)
+        }
+        right()
+    }
+}
+
+/**
+ * The design's 46×27 pill toggle, drawn in its honest off state. Not a control
+ * yet — M4 owns the real switch, so there is nothing to tap here.
+ */
+@Composable
+private fun PengingatToggle() {
+    val colors = YourMoneyTheme.colors
+
+    Box(
+        modifier = Modifier
+            .width(46.dp)
+            .height(27.dp)
+            .background(colors.cardElevated, CircleShape)
+            .border(YourMoneyTheme.dimens.hairline, colors.border, CircleShape)
+            .padding(start = 3.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .size(21.dp)
+                .background(colors.textSecondary, CircleShape),
+        )
     }
 }
 
