@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.RowDivider
@@ -128,7 +129,9 @@ private fun NavTabItem(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .pressable(onClick = onClick),
+            // Transparent press: the tab's selection is communicated by the icon
+            // pop/tint, so the lime wash-and-ripple here just reads as extra noise.
+            .pressable(press = Color.Transparent, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
