@@ -43,7 +43,10 @@ fun jenisColor(jenis: Jenis): Color {
     return when (jenis) {
         Jenis.MASUK -> colors.masuk
         Jenis.KELUAR -> colors.keluar
-        Jenis.PINDAH_DOMPET -> colors.pindah
+        // Design 01 renders a pindah amount in muted gray (`oklch(58% 0.012 265)`,
+        // "Topup OVO → 100.000"), never a dedicated blue — the retired `pindah`
+        // token can go once no call site references it.
+        Jenis.PINDAH_DOMPET -> colors.textMuted
         Jenis.KOREKSI_NAIK, Jenis.KOREKSI_TURUN -> colors.koreksi
     }
 }

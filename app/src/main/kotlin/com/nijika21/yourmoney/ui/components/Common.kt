@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,10 +39,16 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 @Composable
 fun CardGroup(
     modifier: Modifier = Modifier,
+    shape: Shape = YourMoneyTheme.shapes.card,
+    /**
+     * Design 01's list cards are borderless 22r blocks — the hairline belongs
+     * between rows, never around the card. Other screens still use the bordered
+     * default until their own redesign lands (§5 of `docs/redesign-plan.md`).
+     */
+    bordered: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
-    val shape = YourMoneyTheme.shapes.card
 
     Column(
         modifier = modifier
