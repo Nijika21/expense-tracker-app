@@ -15,7 +15,9 @@ import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.displayKeterangan
 import com.nijika21.yourmoney.ui.format.formatClock
+import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
+import com.nijika21.yourmoney.ui.format.formatSignedBare
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,10 +52,10 @@ data class HomeUiState(
      * mark is Dompet's alone, where it sits beside the per-wallet breakdown
      * the caveat is actually about. Home just shows the number.
      */
-    val totalSaldo: String = Rupiah.format(0),
-    val keluarHariIni: String = Rupiah.format(0),
+    val totalSaldo: String = formatHero(0),
+    val keluarHariIni: String = Rupiah.grouped(0),
     /** Always shown now, as a peer of [keluarHariIni] — the redesign no longer hides a Rp0 day. */
-    val masukHariIni: String = Rupiah.format(0),
+    val masukHariIni: String = Rupiah.grouped(0),
     val koreksiHariIni: String? = null,
     val wallets: List<WalletRowUi> = emptyList(),
     /**
@@ -108,6 +110,12 @@ class HomeViewModel @Inject constructor(
     ) { wallets, transaksi, duplicates, unmatched ->
         val totals = PeriodTotals.of(transaksi)
         val zone = time.zone()
+        // Unmatched and duplicate questions are unscoped DAO reads (§6 item 29),
+        // so old corpus rows leak onto a fresh day's Home unless trimmed here.
+        // Filtering by today's row ids is correct by construction: an unresolved
+        // row is a live transaction, and if it is not in today's window it has
+        // no business on today's Home. Diagnostics keeps the all-time reads.
+        val todayIds = transaksi.map { it.id }.toSet()
 
         fun walletName(walletId: String) =
             wallets.firstOrNull { it.wallet.id == walletId }?.wallet?.nama ?: walletId
@@ -123,10 +131,10 @@ class HomeViewModel @Inject constructor(
         val (otomatis, manual) = transaksi.partition { it.sumber == Sumber.OTOMATIS }
 
         HomeUiState(
-            totalSaldo = Rupiah.format(wallets.sumOf { it.saldo }),
-            keluarHariIni = Rupiah.format(totals.keluar),
-            masukHariIni = Rupiah.format(totals.masuk),
-            koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { Rupiah.signed(it) },
+            totalSaldo = formatHero(wallets.sumOf { it.saldo }),
+            keluarHariIni = Rupiah.grouped(totals.keluar),
+            masukHariIni = Rupiah.grouped(totals.masuk),
+            koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { formatSignedBare(it) },
             wallets = wallets.map { entry ->
                 WalletRowUi(
                     id = entry.wallet.id,
@@ -138,15 +146,18 @@ class HomeViewModel @Inject constructor(
             saldoAwalKosong = wallets.isNotEmpty() && wallets.all { it.wallet.saldoAwal == 0L },
             online = otomatis.map(::txRow),
             tunai = manual.map(::txRow),
-            duplicateQuestions = duplicates.map { row ->
-                DuplicateRowUi(
-                    id = row.id,
-                    keterangan = displayKeterangan(row.keterangan, row.jenis),
-                    amount = formatRowAmount(row.jenis, row.nominal),
-                    meta = "${walletName(row.walletId)} · ${formatClock(row.waktu, zone)}",
-                )
-            },
-            unmatched = unmatched.map { row ->
+            duplicateQuestions = duplicates.asSequence()
+                .filter { it.id in todayIds }
+                .map { row ->
+                    DuplicateRowUi(
+                        id = row.id,
+                        keterangan = displayKeterangan(row.keterangan, row.jenis),
+                        amount = formatRowAmount(row.jenis, row.nominal),
+                        meta = "${walletName(row.walletId)} · ${formatClock(row.waktu, zone)}",
+                    )
+                }
+                .toList(),
+            unmatched = unmatched.filter { it.id in todayIds }.map { row ->
                 val label = when (row.jenis) {
                     Jenis.KELUAR -> "Keluar dari ${walletName(row.walletId)}, belum ketahuan ke mana"
                     Jenis.MASUK -> "Masuk ke ${walletName(row.walletId)}, belum ketahuan dari mana"
