@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
 
 @Immutable
 data class YourMoneyDimens(
-    val screenPadding: Dp = 20.dp,
+    val screenPadding: Dp = 22.dp,
     val cardPadding: Dp = 16.dp,
     val rowVertical: Dp = 14.dp,
     val gapXs: Dp = 4.dp,

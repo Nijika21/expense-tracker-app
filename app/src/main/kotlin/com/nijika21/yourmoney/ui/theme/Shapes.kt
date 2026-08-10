@@ -18,6 +18,16 @@ data class YourMoneyShapes(
     val chip: Shape = RoundedCornerShape(999.dp),
     val sheet: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     val field: Shape = RoundedCornerShape(14.dp),
+    // Design radii added in the §7 §1 setup: the 22r list cards that hold
+    // transaction rows, the 24r Dompet wallet card, the 18r lime "Catat"
+    // CTA on Home, and Catat's 16r Tunai/Non-Tunai segment track with its
+    // 12r active pill and 14r Keluar/Masuk minitrack.
+    val cardList: Shape = RoundedCornerShape(22.dp),
+    val cardWallet: Shape = RoundedCornerShape(24.dp),
+    val ctaLime: Shape = RoundedCornerShape(18.dp),
+    val segmentTrack: Shape = RoundedCornerShape(16.dp),
+    val segmentPill: Shape = RoundedCornerShape(12.dp),
+    val minitrack: Shape = RoundedCornerShape(14.dp),
 )
 
 /**
