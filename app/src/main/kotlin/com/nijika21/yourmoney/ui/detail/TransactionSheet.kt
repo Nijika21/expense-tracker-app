@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -79,10 +80,11 @@ fun TransactionSheetHost(
     ModalBottomSheet(
         onDismissRequest = {
             when {
-                // Tapping the scrim while a prompt is up means "Edit kembali" —
-                // a stray tap must never be able to throw edits away.
-                penutupan != null || pilihDompet || pilihWaktu -> {
-                    penutupan = null
+                // Tapping the scrim while a picker is up means "Edit kembali" —
+                // a stray tap must never be able to throw edits away. The dirty-
+                // dismiss prompt is its own AlertDialog now, with its own scrim,
+                // so it isn't part of this sheet's dismiss routing anymore.
+                pilihDompet || pilihWaktu -> {
                     pilihDompet = false
                     pilihWaktu = false
                 }
@@ -95,33 +97,37 @@ fun TransactionSheetHost(
         containerColor = YourMoneyTheme.colors.surface,
         shape = YourMoneyTheme.shapes.sheet,
     ) {
-        when (penutupan) {
-            null -> TransactionDetail(
-                state = state,
-                catatanDraft = catatanDraft,
-                onCatatan = onCatatan,
-                onPilihDompet = { pilihDompet = true },
-                onPilihWaktu = { pilihWaktu = true },
-                onSimpanPerubahan = onSimpanPerubahan,
-                onHapus = onHapus,
-            )
-            TutupPrompt.SIMPAN -> TutupPromptSheet(
-                label = "Simpan perubahan ini?",
-                hint = "Ya, simpan untuk menuliskan semua yang baru kau ubah.",
-                primary = "Ya, simpan",
-                onPrimary = onSimpanPerubahan,
-                danger = "Buang perubahan",
-                onDanger = { penutupan = TutupPrompt.BUANG },
-            )
-            TutupPrompt.BUANG -> TutupPromptSheet(
-                label = "Yakin ingin membuang perubahan ini?",
-                hint = "Perubahan yang belum disimpan akan hilang.",
-                primary = "Ya, buang",
-                onPrimary = onBuangPerubahan,
-                danger = "Batal",
-                onDanger = { penutupan = null },
-            )
-        }
+        TransactionDetail(
+            state = state,
+            catatanDraft = catatanDraft,
+            onCatatan = onCatatan,
+            onPilihDompet = { pilihDompet = true },
+            onPilihWaktu = { pilihWaktu = true },
+            onSimpanPerubahan = onSimpanPerubahan,
+            onHapus = onHapus,
+        )
+    }
+
+    when (penutupan) {
+        null -> Unit
+        TutupPrompt.SIMPAN -> TutupPromptDialog(
+            label = "Simpan perubahan ini?",
+            hint = "Ya, simpan untuk menuliskan semua yang baru kau ubah.",
+            primary = "Ya, simpan",
+            onPrimary = onSimpanPerubahan,
+            danger = "Buang perubahan",
+            onDanger = { penutupan = TutupPrompt.BUANG },
+            onDismissRequest = { penutupan = null },
+        )
+        TutupPrompt.BUANG -> TutupPromptDialog(
+            label = "Yakin ingin membuang perubahan ini?",
+            hint = "Perubahan yang belum disimpan akan hilang.",
+            primary = "Ya, buang",
+            onPrimary = onBuangPerubahan,
+            danger = "Batal",
+            onDanger = { penutupan = null },
+            onDismissRequest = { penutupan = null },
+        )
     }
 
     if (pilihDompet) {
@@ -149,43 +155,42 @@ fun TransactionSheetHost(
     }
 }
 
-/** One of the two dirty-dismiss prompts from §8.4. Tap-outside already routes
- * back to editing via the sheet's [onDismissRequest]. */
+/** One of the two dirty-dismiss prompts from §8.4, as its own popup — a real
+ * `AlertDialog` (own window, own scrim) stacked over the sheet rather than a
+ * state swap of the sheet's own content. Tap-outside routes back to editing
+ * via [onDismissRequest], same semantics the sheet-hosted version had. */
 @Composable
-private fun TutupPromptSheet(
+private fun TutupPromptDialog(
     label: String,
     hint: String,
     primary: String,
     onPrimary: () -> Unit,
     danger: String,
     onDanger: () -> Unit,
+    onDismissRequest: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = dimens.screenPadding)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapM),
-    ) {
-        Text(label, style = type.screenTitle, color = colors.textPrimary)
-        Text(
-            hint,
-            style = type.body,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(bottom = dimens.gapS),
-        )
-        PrimaryButton(
-            text = primary,
-            onClick = onPrimary,
-            shape = YourMoneyTheme.shapes.ctaLime,
-        )
-        DangerButton(text = danger, onClick = onDanger)
-        Spacer(Modifier.height(dimens.gapL))
-    }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+        title = { Text(label, style = type.screenTitle, color = colors.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                Text(hint, style = type.body, color = colors.textSecondary)
+                PrimaryButton(
+                    text = primary,
+                    onClick = onPrimary,
+                    shape = YourMoneyTheme.shapes.ctaLime,
+                )
+                DangerButton(text = danger, onClick = onDanger)
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable
@@ -262,8 +267,8 @@ fun TransactionDetail(
                 ) {
                     if (catatanDraft.isEmpty() && !catatanFocused) {
                         Text(
-                            "Buat apa? Opsional — ikut tersimpan atau terbuang.",
-                            style = type.body,
+                            "Tambahkan catatan (opsional)",
+                            style = type.caption,
                             color = colors.textMuted,
                         )
                     }
@@ -293,30 +298,6 @@ fun TransactionDetail(
                 onClick = onSimpanPerubahan,
                 shape = YourMoneyTheme.shapes.ctaLime,
             )
-        } else if (mintaKonfirmasi) {
-            // Delete moves a balance, so it keeps an explicit confirm (§6.8).
-            Text(
-                "Hapus transaksi ini? Angkanya keluar dari saldo dan ringkasan, " +
-                    "tapi jejaknya tetap tersimpan.",
-                style = type.body,
-                color = colors.textSecondary,
-            )
-            Spacer(Modifier.height(dimens.gapS))
-            Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                // Not the lime button. Lime is the affirmative accent used for
-                // saving; wearing it here would make deleting look like the
-                // agreeable choice.
-                DangerButton(
-                    text = "Ya, hapus",
-                    onClick = onHapus,
-                    modifier = Modifier.weight(1f),
-                )
-                SecondaryButton(
-                    text = "Batal",
-                    onClick = { mintaKonfirmasi = false },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         } else {
             SecondaryButton(
                 text = "Hapus Transaksi",
@@ -328,6 +309,58 @@ fun TransactionDetail(
 
         Spacer(Modifier.height(dimens.gapL))
     }
+
+    if (mintaKonfirmasi) {
+        HapusKonfirmasiDialog(
+            onHapus = onHapus,
+            onDismissRequest = { mintaKonfirmasi = false },
+        )
+    }
+}
+
+/** Delete confirmation for §8.4, as its own popup rather than an inline swap
+ * of the button row — delete moves a balance, so it keeps an explicit
+ * confirm (§6.8), now with its own scrim instead of borrowing the sheet's. */
+@Composable
+private fun HapusKonfirmasiDialog(
+    onHapus: () -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                Text(
+                    "Hapus transaksi ini? Angkanya keluar dari saldo dan ringkasan, " +
+                        "tapi jejaknya tetap tersimpan.",
+                    style = type.body,
+                    color = colors.textSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                    // Not the lime button. Lime is the affirmative accent used
+                    // for saving; wearing it here would make deleting look
+                    // like the agreeable choice.
+                    DangerButton(
+                        text = "Ya, hapus",
+                        onClick = onHapus,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryButton(
+                        text = "Batal",
+                        onClick = onDismissRequest,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 enum class TutupPrompt { SIMPAN, BUANG }
