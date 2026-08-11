@@ -71,6 +71,13 @@ data class CatatUiState(
     val cursor: Int = 0,
     val jenis: Jenis = Jenis.KELUAR,
     val keterangan: String = "",
+    /**
+     * The user's own free note — optional, unlike [keterangan]. Present in the
+     * Catat form itself (not only the later edit sheet) per the account
+     * holder's explicit ask: a hand-logged entry should be able to carry a
+     * note from the moment it's written, not only after the fact.
+     */
+    val catatan: String = "",
     /** `null` epoch day never reaches the UI — always resolved to today by default. */
     val tanggalEpochDay: Long = 0L,
     /** Minutes since local midnight, or `null` for "whatever time it's actually saved". */
@@ -121,6 +128,7 @@ class CatatViewModel @Inject constructor(
     private val cursor = savedState.getStateFlow(KEY_CURSOR, 0)
     private val jenis = savedState.getStateFlow(KEY_JENIS, Jenis.KELUAR.name)
     private val keterangan = savedState.getStateFlow(KEY_KETERANGAN, "")
+    private val catatan = savedState.getStateFlow(KEY_CATATAN, "")
     // Absent until touched, so an untouched form still back-dates to *today*,
     // not to whatever day the screen happened to first compose on.
     private val tanggalEpochDay = savedState.getStateFlow(KEY_TANGGAL, time.today().toEpochDay())
@@ -188,6 +196,7 @@ class CatatViewModel @Inject constructor(
         val cursor: Int,
         val jenis: String,
         val keterangan: String,
+        val catatan: String,
         val tanggalEpochDay: Long,
         val waktuMenit: Int?,
         val walletId: String?,
@@ -198,23 +207,29 @@ class CatatViewModel @Inject constructor(
     private val amount: Flow<Pair<String, Int>> =
         combine(nominal, cursor) { text, at -> text to at.coerceIn(0, text.length) }
 
-    /** `combine` only ships typed overloads up to 5 flows, and this form has 6. */
-    private val amountJenisKeterangan: Flow<Triple<Pair<String, Int>, String, String>> =
-        combine(amount, jenis, keterangan) { a, j, k -> Triple(a, j, k) }
+    /** The two free-text fields plus jenis, collapsed the same way — `combine`
+     * only ships typed overloads up to 5 flows, and this form has 9 leaf flows. */
+    private data class TextFields(val jenis: String, val keterangan: String, val catatan: String)
+    private val textFields: Flow<TextFields> =
+        combine(jenis, keterangan, catatan) { j, k, c -> TextFields(j, k, c) }
+
+    private val amountAndText: Flow<Pair<Pair<String, Int>, TextFields>> =
+        combine(amount, textFields) { a, t -> a to t }
 
     private val draft: Flow<Draft> =
         combine(
-            amountJenisKeterangan,
+            amountAndText,
             tanggalEpochDay,
             waktuMenit,
             walletId,
             walletTujuanId,
-        ) { (a, j, k), tanggal, waktu, wallet, walletTujuan ->
+        ) { (a, t), tanggal, waktu, wallet, walletTujuan ->
             Draft(
                 nominal = a.first,
                 cursor = a.second,
-                jenis = j,
-                keterangan = k,
+                jenis = t.jenis,
+                keterangan = t.keterangan,
+                catatan = t.catatan,
                 tanggalEpochDay = tanggal,
                 waktuMenit = waktu,
                 walletId = wallet,
@@ -255,6 +270,7 @@ class CatatViewModel @Inject constructor(
             cursor = form.cursor,
             jenis = jenis,
             keterangan = form.keterangan,
+            catatan = form.catatan,
             tanggalEpochDay = form.tanggalEpochDay,
             waktuMenit = form.waktuMenit,
             jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}",
@@ -322,6 +338,10 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_KETERANGAN] = value
     }
 
+    fun setCatatan(value: String) {
+        savedState[KEY_CATATAN] = value
+    }
+
     /** Picking a date never touches [waktuMenit] — back-dating the day and
      * leaving the clock on "otomatis" is the common case, not the exception. */
     fun setTanggal(date: LocalDate) {
@@ -379,11 +399,11 @@ class CatatViewModel @Inject constructor(
                     // with "Tunai", which only repeated the wallet name back in
                     // the row. The list supplies a title at display time.
                     keterangan = state.keterangan.trim(),
-                    // Free-text notes are added later from the transaction
-                    // detail sheet, not at entry time — keterangan and catatan
-                    // stay separate (TDD), and Catat's confirmed field list is
-                    // nominal/deskripsi/tanggal/waktu only.
-                    catatan = null,
+                    // Optional, unlike keterangan — a note is worth writing at
+                    // entry time when there's something to say, but most cash
+                    // spending has nothing worth adding. Still editable later
+                    // from the detail sheet either way.
+                    catatan = state.catatan.trim().ifBlank { null },
                     waktu = jadwal.waktuMillis,
                     tanggalTransaksi = jadwal.tanggalTransaksi,
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
@@ -409,6 +429,7 @@ class CatatViewModel @Inject constructor(
         const val KEY_CURSOR = "cursor"
         const val KEY_JENIS = "jenis"
         const val KEY_KETERANGAN = "keterangan"
+        const val KEY_CATATAN = "catatan"
         const val KEY_TANGGAL = "tanggalEpochDay"
         const val KEY_WAKTU_MENIT = "waktuMenit"
         const val KEY_WALLET = "walletId"
