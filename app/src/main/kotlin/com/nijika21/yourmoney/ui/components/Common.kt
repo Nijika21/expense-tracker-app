@@ -1,6 +1,7 @@
 package com.nijika21.yourmoney.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,16 +15,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -258,52 +267,67 @@ fun SegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
-    val dimens = YourMoneyTheme.dimens
+    val density = LocalDensity.current
+    // Each pill's own measured bounds, in the track's coordinate space — real
+    // positions rather than assumed equal widths, so the thumb slides to
+    // wherever a pill actually landed even if labels aren't the same length.
+    val pillBounds = remember(options.size) { mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) } }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.card, YourMoneyTheme.shapes.segmentTrack)
             .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            // Crossfaded rather than snapped, so the eye can follow which side
-            // took the selection instead of just noticing the colour is elsewhere.
-            val fill by animateColorAsState(
-                targetValue = if (selected) colors.cardElevated else colors.card,
-                animationSpec = tween(durationMillis = 180),
-                label = "segmentFill",
-            )
-            val ink by animateColorAsState(
-                targetValue = if (selected) colors.textPrimary else colors.textSecondary,
-                animationSpec = tween(durationMillis = 180),
-                label = "segmentInk",
-            )
-
+        // The one surface that moves — before, each pill crossfaded its own
+        // background in place, which read as recolouring rather than sliding.
+        pillBounds.getOrNull(selectedIndex)?.let { target ->
+            val x by animateDpAsState(with(density) { target.left.toDp() }, tween(220), label = "segmentThumbX")
+            val width by animateDpAsState(with(density) { target.width.toDp() }, tween(220), label = "segmentThumbWidth")
+            val height by animateDpAsState(with(density) { target.height.toDp() }, tween(220), label = "segmentThumbHeight")
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .pressable(
-                        shape = YourMoneyTheme.shapes.segmentPill,
-                        fill = fill,
-                        // A tap on the unselected side previews its own selection;
-                        // on the selected side it reads as a light flash in place.
-                        press = if (selected) colors.textPrimary else colors.cardElevated,
-                    ) { onSelect(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = YourMoneyTheme.typography.segment.copy(
-                        fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
-                    ),
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Modifier
+                    .offset(x = x)
+                    .size(width = width, height = height)
+                    .background(colors.cardElevated, YourMoneyTheme.shapes.segmentPill),
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                // Crossfaded rather than snapped, so the eye can follow which side
+                // took the selection instead of just noticing the colour is elsewhere.
+                val ink by animateColorAsState(
+                    targetValue = if (selected) colors.textPrimary else colors.textSecondary,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "segmentInk",
                 )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .onGloballyPositioned { pillBounds[index] = it.boundsInParent() }
+                        .pressable(
+                            shape = YourMoneyTheme.shapes.segmentPill,
+                            // The thumb already shows the selected side; a tap only
+                            // needs its own light flash on top, never a fill of its
+                            // own — that would double up with the thumb underneath.
+                            press = if (selected) colors.textPrimary else colors.cardElevated,
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = YourMoneyTheme.typography.segment.copy(
+                            fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+                        ),
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

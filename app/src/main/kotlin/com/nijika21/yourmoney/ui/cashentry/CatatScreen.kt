@@ -1,6 +1,7 @@
 package com.nijika21.yourmoney.ui.cashentry
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,7 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -458,49 +466,68 @@ private fun Minitrack(
     val colors = YourMoneyTheme.colors
     val selectedFill = listOf(colors.keluar, colors.masuk)
     val selectedInk = listOf(KeluarInk, MasukInk)
+    val density = LocalDensity.current
+    // Real measured bounds per side, not assumed equal widths — same technique
+    // as `SegmentedControl`'s thumb, kept as its own copy here since this
+    // track's thumb also has to crossfade colour (coral to green) as it
+    // slides, which the neutral `SegmentedControl` thumb never needs to.
+    val pillBounds = remember(options.size) { mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) } }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.minitrack, YourMoneyTheme.shapes.minitrack)
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
+        pillBounds.getOrNull(selectedIndex)?.let { target ->
+            val x by animateDpAsState(with(density) { target.left.toDp() }, tween(220), label = "minitrackThumbX")
+            val width by animateDpAsState(with(density) { target.width.toDp() }, tween(220), label = "minitrackThumbWidth")
+            val height by animateDpAsState(with(density) { target.height.toDp() }, tween(220), label = "minitrackThumbHeight")
             val fill by animateColorAsState(
-                targetValue = if (selected) selectedFill[index] else colors.minitrack,
-                animationSpec = tween(durationMillis = 180),
-                label = "minitrackFill",
+                targetValue = selectedFill[selectedIndex],
+                animationSpec = tween(durationMillis = 220),
+                label = "minitrackThumbFill",
             )
-            val ink by animateColorAsState(
-                targetValue = if (selected) selectedInk[index] else colors.textSecondary,
-                animationSpec = tween(durationMillis = 180),
-                label = "minitrackInk",
-            )
-
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .pressable(
-                        shape = RoundedCornerShape(11.dp),
-                        fill = fill,
-                        // A tap on the unselected side previews its own fill;
-                        // on the selected side it flashes its ink in place.
-                        press = if (selected) selectedInk[index] else selectedFill[index],
-                    ) { onSelect(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = YourMoneyTheme.typography.segment.copy(
-                        fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
-                    ),
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Modifier
+                    .offset(x = x)
+                    .size(width = width, height = height)
+                    .background(fill, RoundedCornerShape(11.dp)),
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val ink by animateColorAsState(
+                    targetValue = if (selected) selectedInk[index] else colors.textSecondary,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "minitrackInk",
                 )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .onGloballyPositioned { pillBounds[index] = it.boundsInParent() }
+                        .pressable(
+                            shape = RoundedCornerShape(11.dp),
+                            // The thumb underneath already carries the selected
+                            // side's fill; a tap only needs its own ink flash.
+                            press = if (selected) selectedInk[index] else selectedFill[index],
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = YourMoneyTheme.typography.segment.copy(
+                            fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+                        ),
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
