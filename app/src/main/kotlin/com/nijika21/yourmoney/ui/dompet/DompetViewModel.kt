@@ -83,6 +83,7 @@ class DompetViewModel @Inject constructor(
                         saldo = Rupiah.approx(entry.saldo),
                         terhubung = entry.wallet.terhubung,
                         jenis = entry.wallet.jenis,
+                        pernahOtomatis = entry.pernahOtomatis,
                     )
                 },
             )

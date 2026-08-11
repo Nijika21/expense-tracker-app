@@ -163,6 +163,11 @@ data class WalletRowUi(
      * fallback for callers that only carry the terhubung flag.
      */
     val jenis: WalletJenis? = null,
+    /** Whether this wallet has ever captured a real automatic notification —
+     * distinct from [terhubung], which only says the wallet type is capable
+     * of it. Drives the dot's gray-vs-green split; irrelevant while
+     * [terhubung] is false. */
+    val pernahOtomatis: Boolean = false,
 )
 
 @Composable
@@ -177,7 +182,8 @@ fun WalletRow(
     val dimens = YourMoneyTheme.dimens
     val dot = when {
         row.jenis == WalletJenis.CASH || !row.terhubung -> colors.tunaiDot
-        else -> colors.success
+        row.pernahOtomatis -> colors.success
+        else -> colors.dotBelumAktif
     }
     val sub = when {
         row.jenis == WalletJenis.CASH -> "selalu manual"

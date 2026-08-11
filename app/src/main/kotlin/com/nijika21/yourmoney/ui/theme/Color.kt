@@ -63,6 +63,9 @@ data class YourMoneyColors(
     val hintNonTunaiTeks: Color,
     val minitrack: Color,
     val tunaiDot: Color,
+    /** A connected (non-Tunai) wallet before its first real notification lands
+     * — distinct from [tunaiDot] (Tunai only) and [success] (proven live). */
+    val dotBelumAktif: Color,
 )
 
 /**
@@ -107,4 +110,5 @@ val YourMoneyDarkColors = YourMoneyColors(
     hintNonTunaiTeks = Color(0xFFFFC68C),  // oklch(88% 0.11 60)
     minitrack = Color(0xFF0E121A),         // oklch(18% 0.018 265)
     tunaiDot = Color(0xFFF5AE39),          // oklch(80% 0.15 75)
+    dotBelumAktif = Color(0xFF333842),     // = borderStrong, no source in the bundle — new state
 )

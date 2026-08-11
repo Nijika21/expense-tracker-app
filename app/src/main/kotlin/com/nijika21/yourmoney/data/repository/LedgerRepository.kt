@@ -53,6 +53,7 @@ class LedgerRepository @Inject constructor(
                         packageHint = row.packageHint,
                     ),
                     saldo = row.saldo,
+                    pernahOtomatis = row.pernahOtomatis,
                 )
             }
         }
