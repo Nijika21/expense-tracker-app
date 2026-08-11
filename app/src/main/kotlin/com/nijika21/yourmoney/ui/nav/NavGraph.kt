@@ -196,6 +196,7 @@ fun YourMoneyNavGraph(
                     onCursor = viewModel::setCursor,
                     onJenis = viewModel::setJenis,
                     onKeterangan = viewModel::setKeterangan,
+                    onCatatan = viewModel::setCatatan,
                     onTanggal = viewModel::setTanggal,
                     onWaktu = viewModel::setWaktu,
                     onWallet = viewModel::setWallet,

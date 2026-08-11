@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -75,7 +76,8 @@ import java.time.LocalDate
  * 4. The details card: Keluar/Masuk as its own private `Minitrack` (dimmer
  *    track, coral/green fill — visually distinct from the neutral Tunai/
  *    Non-Tunai track above it), then Dompet (Non-Tunai only), the collapsed
- *    Jam row, and Keterangan (now required).
+ *    Jam row, Keterangan (required), and Catatan (optional — present here
+ *    too now, not only in the later edit sheet).
  * 5. The keypad, pinned.
  * 6. Simpan, pinned.
  *
@@ -97,6 +99,7 @@ fun CatatScreen(
     onCursor: (Int) -> Unit,
     onJenis: (Jenis) -> Unit,
     onKeterangan: (String) -> Unit,
+    onCatatan: (String) -> Unit,
     onTanggal: (LocalDate) -> Unit,
     onWaktu: (Int?) -> Unit,
     onWallet: (String) -> Unit,
@@ -118,6 +121,16 @@ fun CatatScreen(
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihTanggal by remember { mutableStateOf(false) }
+
+    // Focus is mutually exclusive between the Nominal caret and the two real
+    // text fields — without this, Keterangan/Catatan can hold real IME focus
+    // while Nominal's hand-drawn caret keeps blinking too, showing two cursors
+    // at once (reported bug). AmountField only draws its caret when neither
+    // text field is focused; tapping AmountField itself calls `clearFocus()`
+    // to reliably take focus back.
+    var keteranganFocused by remember { mutableStateOf(false) }
+    var catatanFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     val keyboard = LocalSoftwareKeyboardController.current
     // The form and the IME must leave together. Pop the route while the note
@@ -145,7 +158,18 @@ fun CatatScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = dimens.screenPadding),
+            // Bring-into-view scrolls the *minimum* distance needed to show a
+            // focused field — with no slack after it, the last field in the
+            // card lands flush against the keyboard with zero breathing room
+            // (reported: Keterangan's input visibly cropped against a real
+            // keyboard's taller suggestion-bar layout; the shorter emulator
+            // keyboard hid this). Only added while the IME is actually up, so
+            // the normal (non-typing) scroll extent is unchanged.
+            contentPadding = PaddingValues(
+                start = dimens.screenPadding,
+                end = dimens.screenPadding,
+                bottom = if (mengetik) dimens.gapXl * 3 else 0.dp,
+            ),
         ) {
             item {
                 Spacer(Modifier.height(dimens.gapM))
@@ -228,7 +252,15 @@ fun CatatScreen(
                 AmountField(
                     digits = state.nominalText,
                     cursor = state.cursor,
-                    onCursor = onCursor,
+                    onCursor = {
+                        // Tapping the amount is how focus comes back to it —
+                        // clearing here takes it away from whichever text
+                        // field held it, so that field's own cursor stops
+                        // showing and this one can start.
+                        focusManager.clearFocus()
+                        onCursor(it)
+                    },
+                    focused = !keteranganFocused && !catatanFocused,
                 )
             }
 
@@ -278,11 +310,9 @@ fun CatatScreen(
                         )
                         RowDivider()
                     }
-                    // Free-text notes stay out of entry entirely — they're added later
-                    // from the transaction detail sheet, once there's an actual row to
-                    // attach one to. Tanggal and Waktu collapse into this one "Jam" row;
-                    // tapping it opens the single wheel sheet (§8.2) with both, instead
-                    // of the old two-dialog date-then-time chain.
+                    // Tanggal and Waktu collapse into this one "Jam" row; tapping it
+                    // opens the single wheel sheet (§8.2) with both, instead of the
+                    // old two-dialog date-then-time chain.
                     TapRow(
                         label = "Jam",
                         value = state.jamRingkas,
@@ -294,6 +324,17 @@ fun CatatScreen(
                         value = state.keterangan,
                         placeholder = "kopi, parkir, …",
                         onValueChange = onKeterangan,
+                        onFocusChanged = { keteranganFocused = it },
+                    )
+                    RowDivider()
+                    // A note at entry time, not just from the detail sheet later —
+                    // optional, unlike Keterangan.
+                    FieldRow(
+                        label = "Catatan",
+                        value = state.catatan,
+                        placeholder = "opsional",
+                        onValueChange = onCatatan,
+                        onFocusChanged = { catatanFocused = it },
                     )
                 }
             }
@@ -571,6 +612,7 @@ private fun FieldRow(
     value: String,
     placeholder: String,
     onValueChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -616,7 +658,10 @@ private fun FieldRow(
             },
             modifier = Modifier
                 .weight(2f)
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocusChanged(it.isFocused)
+                },
         )
     }
 }
