@@ -321,6 +321,18 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_CURSOR] = index.coerceIn(0, nominal.value.length)
     }
 
+    /**
+     * The native-keyboard path: [raw] is the field's whole value after one
+     * edit, not a single keystroke, so the rules [insertDigit] enforces one
+     * key at a time (the digit cap, no meaningful leading zero) get re-applied
+     * to the full string instead.
+     */
+    fun setNominal(raw: String) {
+        val capped = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
+        savedState[KEY_NOMINAL] = capped
+        savedState[KEY_CURSOR] = capped.length
+    }
+
     private fun insert(digits: String) {
         val current = nominal.value
         val at = caret(current)
@@ -412,15 +424,36 @@ class CatatViewModel @Inject constructor(
                 // The row this draft came from now lives inside the Pindah entry
                 // just written. Leaving it in place would debit the source
                 // wallet a second time and still credit nothing on the other
-                // side — soft-deleted rather than left counting twice.
+                // side — soft-deleted rather than left counting twice. Read
+                // before resetDraft() clears KEY_UNMATCHED_ID.
                 unmatchedSourceId.value.takeIf { it.isNotBlank() }?.let { orphanId ->
                     runCatching { ledger.hapus(orphanId) }
                 }
+                resetDraft()
                 tersimpan.send(Unit)
             }.also {
                 savedState[KEY_MENYIMPAN] = false
             }
         }
+    }
+
+    /**
+     * The backstack entry (and this ViewModel) is reused across separate Catat
+     * visits, not recreated — so without this, a fresh visit silently opens on
+     * the just-saved draft instead of a blank form (reported: "type 2, get
+     * 2000, like the previous entry is still held").
+     */
+    private fun resetDraft() {
+        savedState[KEY_NOMINAL] = ""
+        savedState[KEY_CURSOR] = 0
+        savedState[KEY_JENIS] = Jenis.KELUAR.name
+        savedState[KEY_KETERANGAN] = ""
+        savedState[KEY_CATATAN] = ""
+        savedState[KEY_TANGGAL] = time.today().toEpochDay()
+        savedState[KEY_WAKTU_MENIT] = null
+        savedState[KEY_WALLET] = null
+        savedState[KEY_WALLET_TUJUAN] = null
+        savedState[KEY_UNMATCHED_ID] = ""
     }
 
     private companion object {
