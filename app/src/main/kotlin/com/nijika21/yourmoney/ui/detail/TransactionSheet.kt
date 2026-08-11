@@ -280,7 +280,14 @@ fun TransactionDetail(
 
         // §8.4 morph: while dirty the slot is the save button — deleting returns
         // once the change is saved or discarded. Clean, it is the delete flow.
-        if (state.dirty && state.dapatDiubah) {
+        //
+        // Gated on `dirty` alone, not `dirty && dapatDiubah`: an automatic row
+        // can still go dirty through Catatan even though its Dompet/Waktu stay
+        // read-only (no `EditableRow` exists for them to draft through), and
+        // that catatan-only edit needs a way to actually save — "a notification
+        // row can only get its description edited" is the whole point, and a
+        // description edit with no reachable save button isn't that.
+        if (state.dirty) {
             PrimaryButton(
                 text = "Simpan Perubahan",
                 onClick = onSimpanPerubahan,
