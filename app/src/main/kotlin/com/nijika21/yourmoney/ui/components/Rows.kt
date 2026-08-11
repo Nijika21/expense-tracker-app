@@ -108,8 +108,14 @@ fun TxRow(
                 horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
+                // Spec'd order: label • dateBadge • manual • diedit • catatan —
+                // the chips that describe *what this row is* come right after
+                // the wallet/time, the user's own free note comes last.
                 // Unweighted, so it can never be squeezed by a long note.
                 Text(row.walletAndTime, style = type.rowMeta, color = colors.textMuted)
+                row.dateBadge?.let { MetaChip(it) }
+                if (row.manual) MetaChip("manual")
+                if (row.diedit) MetaChip("diedit")
                 if (row.catatan != null) {
                     Text(" · ", style = type.rowMeta, color = colors.textMuted)
                     Text(
@@ -120,9 +126,6 @@ fun TxRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (row.manual) MetaChip("manual")
-                if (row.diedit) MetaChip("diedit")
-                row.dateBadge?.let { MetaChip(it) }
             }
         }
         Spacer(Modifier.size(dimens.gapM))
