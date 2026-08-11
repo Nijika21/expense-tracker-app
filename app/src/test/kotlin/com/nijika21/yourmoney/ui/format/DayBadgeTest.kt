@@ -61,4 +61,38 @@ class DayBadgeTest {
         val future = today.plusDays(2)
         assertNull(dayBadge(future.toEpochDay(), millis(today), today, zone))
     }
+
+    private fun at(hour: Int, minute: Int) = today.atStartOfDay(zone).plusHours(hour.toLong()).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
+
+    @Test
+    fun `an hours-away today entry counts down in jam`() {
+        val now = at(10, 0)
+        assertEquals("2 jam lagi", waktuLagi(null, at(12, 0), now, today, zone))
+    }
+
+    @Test
+    fun `a minutes-away today entry counts down in menit, rounding down at the jam boundary`() {
+        val now = at(10, 0)
+        assertEquals("45 menit lagi", waktuLagi(null, at(10, 45), now, today, zone))
+        assertEquals("1 jam lagi", waktuLagi(null, at(11, 0), now, today, zone))
+    }
+
+    @Test
+    fun `elapsed time today has no countdown`() {
+        val now = at(10, 0)
+        assertNull(waktuLagi(null, at(9, 59), now, today, zone))
+        assertNull(waktuLagi(null, now, now, today, zone))
+    }
+
+    @Test
+    fun `a multi-day-future entry has no countdown - dayBadge owns that case alone`() {
+        val now = at(10, 0)
+        assertNull(waktuLagi(null, millis(today.plusDays(1)), now, today, zone))
+    }
+
+    @Test
+    fun `a backdated tanggalTransaksi that resolves to today still counts down`() {
+        val now = at(10, 0)
+        assertEquals("2 jam lagi", waktuLagi(today.toEpochDay(), at(12, 0), now, today, zone))
+    }
 }

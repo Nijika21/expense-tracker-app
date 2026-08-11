@@ -20,6 +20,7 @@ import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import com.nijika21.yourmoney.ui.format.formatSignedBare
+import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,6 +122,7 @@ class HomeViewModel @Inject constructor(
     ) { wallets, transaksi, duplicates, unmatched ->
         val zone = time.zone()
         val today = time.today()
+        val now = time.nowMillis()
         // The day a row counts towards. Hand-logged past entries kept `waktu` =
         // today (§8.3) and carry the real day in `tanggalTransaksi`; everything
         // else marks its own day with `waktu`.
@@ -152,7 +154,11 @@ class HomeViewModel @Inject constructor(
             jenis = tx.jenis,
             manual = tx.sumber == Sumber.MANUAL && tx.walletId != WalletIds.TUNAI,
             diedit = tx.editedAt != null,
-            dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone),
+            // §Package G: a same-day-upcoming row has no day badge of its own
+            // (dayBadge is null exactly when its day is today), so the slot is
+            // free for the time countdown instead — never both at once.
+            dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
+                ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
         )
         // §8.3: sections split by wallet type, not sumber. Every bank/e-wallet
         // row lives under "Non Tunai" even when hand-logged; only the Tunai

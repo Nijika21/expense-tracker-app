@@ -8,6 +8,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatDate
+import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -258,6 +259,10 @@ class CatatViewModel @Inject constructor(
         // at save time.
         val ringkasMillis = tanggal.atTime(LocalTime.ofSecondOfDay(jamMenit * 60L))
             .atZone(time.zone()).toInstant().toEpochMilli()
+        // Package G: only ever fires for today's own upcoming time — never
+        // stacked with "Hari ini" (that string is a same-day label already,
+        // not dayBadge's off-day one), so there's no double-badging to guard.
+        val lagi = waktuLagi(null, ringkasMillis, time.nowMillis(), time.today(), time.zone())
         // Cash is the default because this screen exists for cash. The other
         // wallets are still offered: a missed notification has to be
         // recordable by hand, or the ledger stops reconciling.
@@ -273,7 +278,7 @@ class CatatViewModel @Inject constructor(
             catatan = form.catatan,
             tanggalEpochDay = form.tanggalEpochDay,
             waktuMenit = form.waktuMenit,
-            jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}",
+            jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}" + (lagi?.let { " ($it)" } ?: ""),
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,

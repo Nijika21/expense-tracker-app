@@ -14,6 +14,7 @@ import com.nijika21.yourmoney.ui.cashentry.catatJadwal
 import com.nijika21.yourmoney.ui.format.displayKeterangan
 import com.nijika21.yourmoney.ui.format.formatDateTime
 import com.nijika21.yourmoney.ui.format.formatRowAmount
+import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -163,6 +164,9 @@ class TransactionSheetViewModel @Inject constructor(
         val displayMillis = effDate
             .atTime(LocalTime.ofSecondOfDay(effMenit * 60L))
             .atZone(zone).toInstant().toEpochMilli()
+        // Package G: the draft's own picked day, never a backdated one — this
+        // sheet has no tanggalTransaksi concept of its own to pass through.
+        val lagi = waktuLagi(null, displayMillis, time.nowMillis(), time.today(), zone)
 
         TransactionSheetState(
             id = tx.id,
@@ -171,7 +175,7 @@ class TransactionSheetViewModel @Inject constructor(
             jenis = tx.jenis,
             walletNama = namaOf(effWallet) ?: effWallet,
             walletTujuanNama = namaOf(tx.walletTujuanId),
-            waktu = formatDateTime(displayMillis, zone),
+            waktu = formatDateTime(displayMillis, zone) + (lagi?.let { " ($it)" } ?: ""),
             otomatis = tx.sumber == Sumber.OTOMATIS,
             sudahDiubah = tx.editedAt != null,
             dapatDiubah = tx.sumber == Sumber.MANUAL && tx.jenis != Jenis.PINDAH_DOMPET,
