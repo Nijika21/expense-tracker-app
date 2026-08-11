@@ -190,10 +190,7 @@ fun YourMoneyNavGraph(
 
                 CatatScreen(
                     state = state,
-                    onDigit = viewModel::insertDigit,
-                    onTripleZero = viewModel::insertTripleZero,
-                    onBackspace = viewModel::backspace,
-                    onCursor = viewModel::setCursor,
+                    onNominal = viewModel::setNominal,
                     onJenis = viewModel::setJenis,
                     onKeterangan = viewModel::setKeterangan,
                     onCatatan = viewModel::setCatatan,

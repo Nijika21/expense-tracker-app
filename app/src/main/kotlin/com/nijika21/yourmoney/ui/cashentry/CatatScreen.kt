@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.ui.cashentry
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -34,28 +36,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
-import com.nijika21.yourmoney.ui.components.AmountField
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.BottomActionBar
 import com.nijika21.yourmoney.ui.components.CardGroup
-import com.nijika21.yourmoney.ui.components.Keypad
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SegmentedControl
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
 
@@ -71,15 +80,17 @@ import java.time.LocalDate
  *    design decision, session plan): it's the same plain hand-logged entry as
  *    Tunai, just against a picked wallet instead of the fixed cash one — a
  *    missed notification recorded by hand, still against one wallet.
- * 3. The amount (`AmountField`): NOMINAL label, bare grouped digits, lime
- *    underline.
+ * 3. The amount (`NominalField`): NOMINAL label, bare grouped digits, lime
+ *    underline — a real text field on Android's own numeric keyboard, not
+ *    the hand-drawn `AmountField`/`Keypad` pair (kept in `ui/components`,
+ *    unused for now rather than deleted, in case a future session needs
+ *    them again).
  * 4. The details card: Keluar/Masuk as its own private `Minitrack` (dimmer
  *    track, coral/green fill — visually distinct from the neutral Tunai/
  *    Non-Tunai track above it), then Dompet (Non-Tunai only), the collapsed
  *    Jam row, Keterangan (required), and Catatan (optional — present here
  *    too now, not only in the later edit sheet).
- * 5. The keypad, pinned.
- * 6. Simpan, pinned.
+ * 5. Simpan, pinned.
  *
  * `PINDAH_DOMPET` has no button anywhere in this list on purpose — it's only
  * ever set by Home's unmatched-transfer nudge seeding this screen directly
@@ -93,10 +104,7 @@ import java.time.LocalDate
 @Composable
 fun CatatScreen(
     state: CatatUiState,
-    onDigit: (Char) -> Unit,
-    onTripleZero: () -> Unit,
-    onBackspace: () -> Unit,
-    onCursor: (Int) -> Unit,
+    onNominal: (String) -> Unit,
     onJenis: (Jenis) -> Unit,
     onKeterangan: (String) -> Unit,
     onCatatan: (String) -> Unit,
@@ -122,15 +130,12 @@ fun CatatScreen(
     var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihTanggal by remember { mutableStateOf(false) }
 
-    // Focus is mutually exclusive between the Nominal caret and the two real
-    // text fields — without this, Keterangan/Catatan can hold real IME focus
-    // while Nominal's hand-drawn caret keeps blinking too, showing two cursors
-    // at once (reported bug). AmountField only draws its caret when neither
-    // text field is focused; tapping AmountField itself calls `clearFocus()`
-    // to reliably take focus back.
-    var keteranganFocused by remember { mutableStateOf(false) }
+    // Only Catatan needs its focus hoisted — its own placeholder hides the
+    // moment it's focused, same rule as the detail sheet's note field.
     var catatanFocused by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
+    // Nominal's IME "Next" jumps straight here — real text fields keep the
+    // same keyboard open across the hop, unlike a tap on a separate control.
+    val keteranganFocusRequester = remember { FocusRequester() }
 
     val keyboard = LocalSoftwareKeyboardController.current
     // The form and the IME must leave together. Pop the route while the note
@@ -249,18 +254,10 @@ fun CatatScreen(
             }
 
             item {
-                AmountField(
+                NominalField(
                     digits = state.nominalText,
-                    cursor = state.cursor,
-                    onCursor = {
-                        // Tapping the amount is how focus comes back to it —
-                        // clearing here takes it away from whichever text
-                        // field held it, so that field's own cursor stops
-                        // showing and this one can start.
-                        focusManager.clearFocus()
-                        onCursor(it)
-                    },
-                    focused = !keteranganFocused && !catatanFocused,
+                    onDigitsChange = onNominal,
+                    onNext = { keteranganFocusRequester.requestFocus() },
                 )
             }
 
@@ -324,17 +321,7 @@ fun CatatScreen(
                         value = state.keterangan,
                         placeholder = "kopi, parkir, …",
                         onValueChange = onKeterangan,
-                        onFocusChanged = { keteranganFocused = it },
-                    )
-                    RowDivider()
-                    // A note at entry time, not just from the detail sheet later —
-                    // optional, unlike Keterangan.
-                    FieldRow(
-                        label = "Catatan",
-                        value = state.catatan,
-                        placeholder = "opsional",
-                        onValueChange = onCatatan,
-                        onFocusChanged = { catatanFocused = it },
+                        focusRequester = keteranganFocusRequester,
                     )
                 }
             }
@@ -342,18 +329,23 @@ fun CatatScreen(
             item {
                 Spacer(Modifier.height(dimens.gapM))
             }
-        }
 
-        if (!mengetik) {
-            Keypad(
-                onDigit = onDigit,
-                onTripleZero = onTripleZero,
-                onBackspace = onBackspace,
-                modifier = Modifier.padding(horizontal = dimens.screenPadding),
-            )
-            // The bottom keypad row buried in the Simpan bar reads as one crowded
-            // object; a clear gap keeps the two actions separate.
-            Spacer(Modifier.height(dimens.gapM))
+            item {
+                // Its own bordered box, matching the edit sheet's Catatan
+                // (`TransactionSheet.kt`) — the tiny single-line `FieldRow` it
+                // used to share with Keterangan read as a second Keterangan,
+                // not a note field.
+                CatatanBox(
+                    value = state.catatan,
+                    onValueChange = onCatatan,
+                    focused = catatanFocused,
+                    onFocusChanged = { catatanFocused = it },
+                )
+            }
+
+            item {
+                Spacer(Modifier.height(dimens.gapM))
+            }
         }
 
         BottomActionBar {
@@ -613,6 +605,7 @@ private fun FieldRow(
     placeholder: String,
     onValueChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit = {},
+    focusRequester: FocusRequester? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -658,10 +651,143 @@ private fun FieldRow(
             },
             modifier = Modifier
                 .weight(2f)
+                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
                 .onFocusChanged {
                     focused = it.isFocused
                     onFocusChanged(it.isFocused)
                 },
         )
+    }
+}
+
+/**
+ * Catat's Catatan — a proper bordered multi-line box, same shape as the
+ * detail sheet's own Catatan (`TransactionSheet.kt`'s `TransactionDetail`),
+ * so it reads as a note field rather than a second Keterangan. Focus is
+ * hoisted since the placeholder ("opsional") needs to hide the moment the
+ * field is focused, not just once it holds text.
+ */
+@Composable
+private fun CatatanBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    focused: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Column {
+        Text("Catatan", style = type.label, color = colors.textSecondary)
+        Spacer(Modifier.height(dimens.gapS))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = type.body.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(colors.accentLime),
+            decorationBox = { inner ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(colors.card, YourMoneyTheme.shapes.field)
+                        .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.field)
+                        .padding(dimens.cardPadding),
+                ) {
+                    if (value.isEmpty() && !focused) {
+                        Text("opsional", style = type.body, color = colors.textMuted)
+                    }
+                    inner()
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 72.dp)
+                .onFocusChanged { onFocusChanged(it.isFocused) },
+        )
+    }
+}
+
+/**
+ * The amount, on Android's own numeric keyboard rather than the hand-drawn
+ * `AmountField`/`Keypad` pair (`ui/components/AmountField.kt`, `Keypad.kt`)
+ * that screen 02 used until this pass — kept as-is, just unused, in case a
+ * future session wants them back. [RupiahGroupingTransformation] reuses
+ * [RupiahOffsets]' own tested offset arithmetic as the field's
+ * [OffsetMapping], so the native cursor and IME stay in sync across the
+ * `205.000` grouping the same way [AmountField]'s hand-drawn caret did — the
+ * system now owns tap-to-position and backspace-at-cursor instead of this
+ * screen re-implementing them.
+ */
+@Composable
+private fun NominalField(
+    digits: String,
+    onDigitsChange: (String) -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val empty = digits.isEmpty()
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "NOMINAL",
+            style = type.heroLabel.copy(letterSpacing = 0.06f.sp),
+            color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        BasicTextField(
+            value = digits,
+            onValueChange = onDigitsChange,
+            textStyle = type.catatMoney.copy(
+                color = if (empty) colors.textMuted else colors.textPrimary,
+                textAlign = TextAlign.Center,
+            ),
+            singleLine = true,
+            cursorBrush = SolidColor(colors.accentLime),
+            visualTransformation = RupiahGroupingTransformation,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { onNext() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier
+                .width(150.dp)
+                .height(2.dp)
+                .background(colors.accentLime, RoundedCornerShape(2.dp)),
+        )
+    }
+}
+
+/**
+ * `205000` → `205.000`, empty → a bare `0` (matching [AmountField]'s muted
+ * placeholder digit). [RupiahOffsets] already proved this arithmetic against
+ * a tap-driven caret; reused as-is rather than re-derived for a native one.
+ */
+private object RupiahGroupingTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.isEmpty()) {
+            return TransformedText(
+                AnnotatedString("0"),
+                object : OffsetMapping {
+                    override fun originalToTransformed(offset: Int) = 0
+                    override fun transformedToOriginal(offset: Int) = 0
+                },
+            )
+        }
+        val digitCount = digits.length
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                RupiahOffsets.rawToFormatted(offset, digitCount, prefixLength = 0)
+            override fun transformedToOriginal(offset: Int) =
+                RupiahOffsets.formattedToRaw(offset, digitCount, prefixLength = 0)
+        }
+        return TransformedText(AnnotatedString(Rupiah.grouped(digits.toLong())), offsetMapping)
     }
 }
