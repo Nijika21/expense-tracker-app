@@ -406,6 +406,11 @@ fun CatatScreen(
             onConfirm = { date, menit ->
                 onTanggal(date)
                 onWaktu(menit)
+                // Confirming has to close the sheet too — without this the
+                // pick was applied but the sheet stayed open, so Otomatis and
+                // Pilih both read as dead buttons. The edit sheet's own copy
+                // of this call always did close; only Catat's didn't.
+                pilihTanggal = false
             },
             onDismiss = { pilihTanggal = false },
         )
