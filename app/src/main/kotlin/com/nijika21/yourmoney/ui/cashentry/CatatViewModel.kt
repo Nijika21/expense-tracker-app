@@ -108,6 +108,25 @@ data class CatatUiState(
         get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
             keterangan.isNotBlank() &&
             (jenis != Jenis.PINDAH_DOMPET || (walletTujuanId != null && walletTujuanId != walletId))
+
+    /**
+     * Whether leaving the screen would throw away work worth asking about.
+     *
+     * Content only, deliberately: the three fields the user actually types.
+     * Jenis, wallet and the date/time row all open on a sensible default and
+     * cost nothing to lose, so toggling Keluar/Masuk on the way past must not
+     * put a dialog between the user and the exit. This is not [bisaSimpan] —
+     * a half-filled form is exactly the case worth protecting, and that one is
+     * false until the form is complete.
+     *
+     * Opening Catat from Home's unmatched-transfer nudge pre-fills the nominal,
+     * so that flow reads as dirty from the start. Accepted: backing out of it
+     * does abandon a correction that was genuinely begun.
+     */
+    val dirty: Boolean
+        get() = (nominalText.toLongOrNull() ?: 0L) > 0L ||
+            keterangan.isNotBlank() ||
+            catatan.isNotBlank()
 }
 
 /**
@@ -441,6 +460,17 @@ class CatatViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * "Ya, buang" on the way out of the screen.
+     *
+     * Has to clear the stored draft, not merely navigate away: the form lives
+     * in [SavedStateHandle] and this ViewModel outlives a single visit, so
+     * leaving the fields in place would bring the discarded entry straight
+     * back on the next open — which is the opposite of what the user just
+     * asked for.
+     */
+    fun buangDraft() = resetDraft()
 
     /**
      * The backstack entry (and this ViewModel) is reused across separate Catat

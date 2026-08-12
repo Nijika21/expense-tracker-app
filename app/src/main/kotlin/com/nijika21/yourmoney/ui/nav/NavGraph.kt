@@ -210,6 +210,7 @@ fun YourMoneyNavGraph(
                     onWalletTujuan = viewModel::setWalletTujuan,
                     onSimpan = viewModel::simpan,
                     onBatal = { navController.popBackStack() },
+                    onBuangDraft = viewModel::buangDraft,
                     modifier = Modifier.systemBarsPadding(),
                 )
             }

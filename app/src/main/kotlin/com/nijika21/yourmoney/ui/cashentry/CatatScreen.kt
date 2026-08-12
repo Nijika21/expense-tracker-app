@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.ui.cashentry
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -67,6 +68,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.BottomActionBar
+import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
@@ -122,6 +124,7 @@ fun CatatScreen(
     onWalletTujuan: (String) -> Unit,
     onSimpan: () -> Unit,
     onBatal: () -> Unit,
+    onBuangDraft: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -153,6 +156,31 @@ fun CatatScreen(
     // system back (which can only be caught as the composable disposing).
     DisposableEffect(Unit) {
         onDispose { keyboard?.hide() }
+    }
+
+    // Leaving a half-written entry used to lose it silently. Both ways out —
+    // Tutup and the system back gesture — now run through the same check.
+    var mintaBuang by remember { mutableStateOf(false) }
+    val keluar = {
+        keyboard?.hide()
+        if (state.dirty) mintaBuang = true else onBatal()
+    }
+    // Only intercepted while there is something to lose; a clean form keeps
+    // the ordinary pop, so back never feels heavier than it should.
+    BackHandler(enabled = state.dirty) {
+        keyboard?.hide()
+        mintaBuang = true
+    }
+
+    if (mintaBuang) {
+        BuangPerubahanDialog(
+            onBuang = {
+                mintaBuang = false
+                onBuangDraft()
+                onBatal()
+            },
+            onKembali = { mintaBuang = false },
+        )
     }
 
     // Two keyboards must never be on screen at once. When a note is being typed
@@ -198,10 +226,7 @@ fun CatatScreen(
                         color = colors.textSecondary,
                         modifier = Modifier
                             .heightIn(min = dimens.touchTarget)
-                            .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = {
-                                keyboard?.hide()
-                                onBatal()
-                            })
+                            .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = keluar)
                             .padding(horizontal = dimens.gapS),
                     )
                     Text(

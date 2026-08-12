@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -221,6 +222,46 @@ fun DangerButton(
             color = colors.accentLimeInk,
         )
     }
+}
+
+/**
+ * The one "you have unsaved work" prompt, shared by Catat and the transaction
+ * edit sheet so leaving either screen asks the same question the same way.
+ *
+ * Deliberately offers no "save" branch. Both callers already carry a visible
+ * save button of their own, so a dialog that also saved would be a second,
+ * differently-worded route to the same thing — the prompt's only job is to
+ * stop an accidental exit from throwing work away.
+ */
+@Composable
+fun BuangPerubahanDialog(
+    onBuang: () -> Unit,
+    onKembali: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    AlertDialog(
+        // A scrim tap or a back press is an accident, not a decision — both
+        // return to editing rather than discarding.
+        onDismissRequest = onKembali,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+        title = {
+            Text(
+                "Buang perubahan ini?",
+                style = YourMoneyTheme.typography.screenTitle,
+                color = colors.textPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                DangerButton(text = "Ya, buang", onClick = onBuang)
+                SecondaryButton(text = "Edit kembali", onClick = onKembali)
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 /** Low-weight text action. For things that must be reachable but not prominent. */

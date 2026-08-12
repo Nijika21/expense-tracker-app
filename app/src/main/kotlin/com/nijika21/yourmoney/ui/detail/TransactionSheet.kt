@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
 import com.nijika21.yourmoney.ui.cashentry.WalletChoice
+import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.SecondaryButton
@@ -72,8 +73,10 @@ fun TransactionSheetHost(
     // scrollable body means the field can always be brought above the keyboard.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // §8.4 dirty-dismiss: null = editing, one of the two confirm prompts below.
-    var penutupan by remember { mutableStateOf<TutupPrompt?>(null) }
+    // §8.4 dirty-dismiss. One question, not the two-step chain this used to be:
+    // saving already has its own button in the sheet, so the prompt only has to
+    // ask whether the edits go in the bin.
+    var mintaBuang by remember { mutableStateOf(false) }
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
 
@@ -89,7 +92,7 @@ fun TransactionSheetHost(
                     pilihWaktu = false
                 }
                 // Closing while dirty asks first, cheap when clean.
-                state.dirty -> penutupan = TutupPrompt.SIMPAN
+                state.dirty -> mintaBuang = true
                 else -> onDismiss()
             }
         },
@@ -108,25 +111,10 @@ fun TransactionSheetHost(
         )
     }
 
-    when (penutupan) {
-        null -> Unit
-        TutupPrompt.SIMPAN -> TutupPromptDialog(
-            label = "Simpan perubahan ini?",
-            hint = "Ya, simpan untuk menuliskan semua yang baru kau ubah.",
-            primary = "Ya, simpan",
-            onPrimary = onSimpanPerubahan,
-            danger = "Buang perubahan",
-            onDanger = { penutupan = TutupPrompt.BUANG },
-            onDismissRequest = { penutupan = null },
-        )
-        TutupPrompt.BUANG -> TutupPromptDialog(
-            label = "Yakin ingin membuang perubahan ini?",
-            hint = "Perubahan yang belum disimpan akan hilang.",
-            primary = "Ya, buang",
-            onPrimary = onBuangPerubahan,
-            danger = "Batal",
-            onDanger = { penutupan = null },
-            onDismissRequest = { penutupan = null },
+    if (mintaBuang) {
+        BuangPerubahanDialog(
+            onBuang = onBuangPerubahan,
+            onKembali = { mintaBuang = false },
         )
     }
 
@@ -153,44 +141,6 @@ fun TransactionSheetHost(
             onDismiss = { pilihWaktu = false },
         )
     }
-}
-
-/** One of the two dirty-dismiss prompts from §8.4, as its own popup — a real
- * `AlertDialog` (own window, own scrim) stacked over the sheet rather than a
- * state swap of the sheet's own content. Tap-outside routes back to editing
- * via [onDismissRequest], same semantics the sheet-hosted version had. */
-@Composable
-private fun TutupPromptDialog(
-    label: String,
-    hint: String,
-    primary: String,
-    onPrimary: () -> Unit,
-    danger: String,
-    onDanger: () -> Unit,
-    onDismissRequest: () -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        containerColor = colors.surface,
-        shape = YourMoneyTheme.shapes.sheet,
-        title = { Text(label, style = type.screenTitle, color = colors.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                Text(hint, style = type.body, color = colors.textSecondary)
-                PrimaryButton(
-                    text = primary,
-                    onClick = onPrimary,
-                    shape = YourMoneyTheme.shapes.ctaLime,
-                )
-                DangerButton(text = danger, onClick = onDanger)
-            }
-        },
-        confirmButton = {},
-    )
 }
 
 @Composable
@@ -336,9 +286,15 @@ private fun HapusKonfirmasiDialog(
         shape = YourMoneyTheme.shapes.sheet,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                // The old wording ended "…tapi jejaknya tetap tersimpan," which
+                // is true of the row in the database (§6.4 soft delete) and
+                // meaningless to the person reading it: no screen shows a
+                // deleted row and nothing can bring one back. A confirm dialog
+                // that hints at recoverability is worse than none, so it now
+                // says the thing it exists to say.
                 Text(
                     "Hapus transaksi ini? Angkanya keluar dari saldo dan ringkasan, " +
-                        "tapi jejaknya tetap tersimpan.",
+                        "dan tidak bisa dikembalikan.",
                     style = type.body,
                     color = colors.textSecondary,
                 )
@@ -362,8 +318,6 @@ private fun HapusKonfirmasiDialog(
         confirmButton = {},
     )
 }
-
-enum class TutupPrompt { SIMPAN, BUANG }
 
 @Composable
 private fun EditableRow(
