@@ -74,6 +74,7 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SegmentedControl
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
@@ -592,7 +593,7 @@ private fun WalletPicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
-                        .pressable { onPick(wallet.id) },
+                        .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) { onPick(wallet.id) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(

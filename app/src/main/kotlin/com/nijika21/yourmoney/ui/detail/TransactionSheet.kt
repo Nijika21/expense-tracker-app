@@ -18,12 +18,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +41,7 @@ import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.jenisColor
-import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
 
@@ -66,19 +68,41 @@ fun TransactionSheetHost(
 ) {
     if (!state.terbuka) return
 
-    // Two problems on the device, both fixed here rather than in the content:
-    // the half-height sheet left the delete confirmation clipped at the screen
-    // edge until it was dragged up by hand, and the system keyboard covered the
-    // note field — the exact hazard §6.8 warns to budget for. Full height plus a
-    // scrollable body means the field can always be brought above the keyboard.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     // §8.4 dirty-dismiss. One question, not the two-step chain this used to be:
     // saving already has its own button in the sheet, so the prompt only has to
     // ask whether the edits go in the bin.
     var mintaBuang by remember { mutableStateOf(false) }
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
+
+    // Read through a live State: `confirmValueChange` is captured once when the
+    // sheet state is first created, so closing over `state.dirty` directly would
+    // pin it to whatever it was on the first composition.
+    val adaPerubahan by rememberUpdatedState(state.dirty)
+
+    // Two problems on the device, both fixed here rather than in the content:
+    // the half-height sheet left the delete confirmation clipped at the screen
+    // edge until it was dragged up by hand, and the system keyboard covered the
+    // note field — the exact hazard §6.8 warns to budget for. Full height plus a
+    // scrollable body means the field can always be brought above the keyboard.
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        // The ordering fix: a swipe down settles the sheet to Hidden *before*
+        // `onDismissRequest` ever fires, so the sheet dropped away and the
+        // prompt appeared over the empty space behind it — which read as a
+        // glitch rather than a question. Vetoing the Hidden target while there
+        // are unsaved edits keeps the sheet where it is, springs it back, and
+        // lets the dialog come up over the still-visible form. The sheet only
+        // leaves once the question has an answer.
+        confirmValueChange = { target ->
+            if (target == SheetValue.Hidden && adaPerubahan) {
+                mintaBuang = true
+                false
+            } else {
+                true
+            }
+        },
+    )
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -332,7 +356,9 @@ private fun EditableRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .pressable(shape = YourMoneyTheme.shapes.chip, scaleDown = 1f, onClick = onClick),
+            // `chip` is a 999dp stadium: on a full-width row it drew the press as
+            // a giant lozenge across the sheet. A row wants a gentle radius.
+            .rowPressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = type.label, color = colors.textSecondary)
@@ -388,7 +414,7 @@ private fun DompetSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
-                        .pressable { onPick(wallet.id) },
+                        .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) { onPick(wallet.id) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(

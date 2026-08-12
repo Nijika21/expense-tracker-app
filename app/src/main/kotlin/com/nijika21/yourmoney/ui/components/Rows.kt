@@ -92,7 +92,7 @@ fun TxRow(
             // No shrink: this row sits between fixed hairline dividers, so a
             // scale transform pulls its content away from lines that don't
             // move with it. Wash-only feedback stays clean full-bleed.
-            .pressable(shape = shape, scaleDown = 1f) { onClick(row.id) }
+            .rowPressable(shape = shape) { onClick(row.id) }
             .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -168,6 +168,12 @@ data class WalletRowUi(
      * of it. Drives the dot's gray-vs-green split; irrelevant while
      * [terhubung] is false. */
     val pernahOtomatis: Boolean = false,
+    /**
+     * Notifications from this wallet's apps that no parser could read, recently.
+     * Non-zero means capture is working and *reading* is not — the shape a
+     * platform rewording its notification text takes from in here.
+     */
+    val belumTerbaca: Int = 0,
 )
 
 @Composable
@@ -180,16 +186,23 @@ fun WalletRow(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    // Unread outranks green on purpose. A wallet mid-drift still parses the
+    // wordings it already knew and misses the new one, so it would otherwise
+    // sit green while quietly dropping transactions — which is the exact
+    // failure worth surfacing.
     val dot = when {
         row.jenis == WalletJenis.CASH || !row.terhubung -> colors.tunaiDot
+        row.belumTerbaca > 0 -> colors.warning
         row.pernahOtomatis -> colors.success
         else -> colors.dotBelumAktif
     }
     val sub = when {
         row.jenis == WalletJenis.CASH -> "selalu manual"
         !row.terhubung -> "dicatat sendiri"
-        row.jenis == WalletJenis.BANK -> "masuk & keluar aktif"
-        else -> "notif transaksi aktif"
+        row.belumTerbaca > 0 -> "${row.belumTerbaca} notifikasi belum terbaca"
+        row.pernahOtomatis && row.jenis == WalletJenis.BANK -> "masuk & keluar aktif"
+        row.pernahOtomatis -> "notif transaksi aktif"
+        else -> "belum ada notifikasi masuk"
     }
 
     Row(
@@ -197,7 +210,7 @@ fun WalletRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .let {
-                if (onClick != null) it.pressable(shape = shape, scaleDown = 1f) { onClick(row.id) } else it
+                if (onClick != null) it.rowPressable(shape = shape) { onClick(row.id) } else it
             }
             .padding(horizontal = dimens.cardPadding),
         verticalAlignment = Alignment.CenterVertically,

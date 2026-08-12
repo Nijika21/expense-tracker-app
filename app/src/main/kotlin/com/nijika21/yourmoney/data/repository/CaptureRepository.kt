@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -113,8 +114,37 @@ class CaptureRepository @Inject constructor(
 
     fun observeCapturedCount(): Flow<Long> = rawDao.observeCount()
 
+    /**
+     * How many notifications each wallet has that no parser could read, within
+     * [HARI_BELUM_TERBACA] days. Wallets with none are absent from the map.
+     *
+     * This is the signal behind Dompet's amber status dot. `UNRECOGNIZED` means
+     * *"no parser claimed this wording"* — which is what a platform quietly
+     * rewording its notifications looks like from in here, and the one failure
+     * that would otherwise be silent: the ledger simply stops gaining rows.
+     */
+    fun observeBelumTerbacaPerWallet(): Flow<Map<String, Int>> {
+        val since = time.nowMillis() - TimeUnit.DAYS.toMillis(HARI_BELUM_TERBACA)
+        return rawDao.observeCountByPackage(ParseState.UNRECOGNIZED.name, since)
+            .map { rows ->
+                rows.groupingBy { SourceRegistry.walletFor(it.packageName) ?: "" }
+                    .fold(0) { total, row -> total + row.jumlah }
+                    .filterKeys { it.isNotEmpty() }
+            }
+    }
+
     fun observeDiscoveredSources(): Flow<List<DiscoveredSource>> =
         discoveredDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     suspend fun clearDiscoveredSources() = discoveredDao.clear()
+
+    private companion object {
+        /**
+         * How far back an unread notification still counts as a live problem.
+         * Long enough that a wallet used a few times a month keeps its warning,
+         * short enough that one stray unparsed advert does not brand a wallet
+         * broken forever.
+         */
+        const val HARI_BELUM_TERBACA = 30L
+    }
 }

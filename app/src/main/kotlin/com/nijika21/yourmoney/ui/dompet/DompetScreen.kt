@@ -37,6 +37,7 @@ import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.ScreenHeader
 import com.nijika21.yourmoney.ui.components.WalletRow
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
@@ -223,7 +224,7 @@ private fun ReconcileWalletPicker(wallets: List<WalletChoiceUi>, onPick: (String
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
-                    .pressable { onPick(wallet.id) },
+                    .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) { onPick(wallet.id) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(wallet.nama, style = type.rowTitle, color = colors.textPrimary)

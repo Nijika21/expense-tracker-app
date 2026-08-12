@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.data.repository
 
+import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
@@ -192,6 +193,15 @@ class FakeRawNotificationDao : RawNotificationDao {
 
     override suspend fun countForPackage(packageName: String): Long =
         rows.values.count { it.packageName == packageName }.toLong()
+
+    override fun observeCountByPackage(state: String, since: Long): Flow<List<PackageCount>> =
+        flowOf(
+            rows.values
+                .filter { it.parseState == state && it.postTime >= since }
+                .groupingBy { it.packageName }
+                .eachCount()
+                .map { (pkg, jumlah) -> PackageCount(pkg, jumlah) },
+        )
 
     override suspend fun purgeOlderThan(cutoff: Long): Int {
         val doomed = rows.values.filter { it.receivedAt < cutoff }.map { it.id }
