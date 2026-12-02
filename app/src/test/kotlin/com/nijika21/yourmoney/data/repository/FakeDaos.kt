@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.data.repository
 
+import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
@@ -117,11 +118,41 @@ class FakeTransactionDao : TransactionDao {
         rows[id]?.let { rows[id] = it.copy(catatan = catatan, editedAt = now) }
     }
 
+    // §8.4 — mirrors the query exactly: only live rows, only the user's columns.
+    override suspend fun updateUserEdits(
+        id: String,
+        walletId: String,
+        waktu: Long,
+        tanggalTransaksi: Long?,
+        catatan: String?,
+        now: Long,
+    ) {
+        val row = rows[id] ?: return
+        if (row.deletedAt != null) return
+        rows[id] = row.copy(
+            walletId = walletId,
+            waktu = waktu,
+            tanggalTransaksi = tanggalTransaksi,
+            catatan = catatan,
+            editedAt = now,
+        )
+    }
+
     override suspend fun count(): Long = rows.size.toLong()
 
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeCount(): Flow<Long> = emptyFlow()
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
+    override fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>> =
+        flowOf(
+            rows.values
+                .filter { it.deletedAt == null }
+                .filter {
+                    (it.waktu >= from && it.waktu < until) ||
+                        (it.sumber == "MANUAL" && it.waktu >= until)
+                }
+                .sortedWith(compareByDescending<TransactionEntity> { it.waktu }.thenBy { it.id }),
+        )
     override fun observeById(id: String): Flow<TransactionEntity?> = emptyFlow()
     override fun observeDuplicateQuestions(): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeUnmatched(): Flow<List<TransactionEntity>> = emptyFlow()
@@ -162,6 +193,15 @@ class FakeRawNotificationDao : RawNotificationDao {
 
     override suspend fun countForPackage(packageName: String): Long =
         rows.values.count { it.packageName == packageName }.toLong()
+
+    override fun observeCountByPackage(state: String, since: Long): Flow<List<PackageCount>> =
+        flowOf(
+            rows.values
+                .filter { it.parseState == state && it.postTime >= since }
+                .groupingBy { it.packageName }
+                .eachCount()
+                .map { (pkg, jumlah) -> PackageCount(pkg, jumlah) },
+        )
 
     override suspend fun purgeOlderThan(cutoff: Long): Int {
         val doomed = rows.values.filter { it.receivedAt < cutoff }.map { it.id }

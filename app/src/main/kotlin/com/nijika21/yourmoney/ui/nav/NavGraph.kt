@@ -1,5 +1,10 @@
 package com.nijika21.yourmoney.ui.nav
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -91,6 +96,10 @@ fun YourMoneyNavGraph(
         NavHost(
             navController = navController,
             startDestination = Destination.HOME,
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
             modifier = Modifier.weight(1f).fillMaxSize(),
         ) {
             composable(Destination.HOME) {
@@ -117,7 +126,11 @@ fun YourMoneyNavGraph(
                     state = sheetState,
                     catatanDraft = catatanDraft,
                     onCatatan = sheetViewModel::setCatatan,
+                    onSetWallet = sheetViewModel::setWalletId,
+                    onSetWaktu = sheetViewModel::setWaktu,
+                    onSimpanPerubahan = sheetViewModel::simpanPerubahan,
                     onDismiss = sheetViewModel::dismiss,
+                    onBuangPerubahan = sheetViewModel::buangPerubahan,
                     onHapus = sheetViewModel::hapus,
                 )
             }
@@ -167,6 +180,13 @@ fun YourMoneyNavGraph(
                         defaultValue = ""
                     },
                 ),
+                // The NavHost-level None is deliberate for *tab* switches — this is
+                // the one override, so opening/closing Catat reads as a single
+                // sheet-like motion instead of an instant cut. 300ms rather than
+                // the app's usual 180ms color-crossfade: this travels the full
+                // screen height, not a color, and reads as a snap at 180ms.
+                enterTransition = { slideInVertically(tween(300)) { it } },
+                popExitTransition = { slideOutVertically(tween(300)) { it } },
             ) {
                 val viewModel: CatatViewModel = hiltViewModel()
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -180,18 +200,17 @@ fun YourMoneyNavGraph(
 
                 CatatScreen(
                     state = state,
-                    onDigit = viewModel::insertDigit,
-                    onTripleZero = viewModel::insertTripleZero,
-                    onBackspace = viewModel::backspace,
-                    onCursor = viewModel::setCursor,
+                    onNominal = viewModel::setNominal,
                     onJenis = viewModel::setJenis,
                     onKeterangan = viewModel::setKeterangan,
+                    onCatatan = viewModel::setCatatan,
                     onTanggal = viewModel::setTanggal,
                     onWaktu = viewModel::setWaktu,
                     onWallet = viewModel::setWallet,
                     onWalletTujuan = viewModel::setWalletTujuan,
                     onSimpan = viewModel::simpan,
                     onBatal = { navController.popBackStack() },
+                    onBuangDraft = viewModel::buangDraft,
                     modifier = Modifier.systemBarsPadding(),
                 )
             }

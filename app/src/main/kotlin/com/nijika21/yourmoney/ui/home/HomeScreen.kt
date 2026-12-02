@@ -23,9 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -36,7 +38,6 @@ import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.TxRow
 import com.nijika21.yourmoney.ui.components.TxRowUi
-import com.nijika21.yourmoney.ui.components.YmCard
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlin.math.cos
@@ -44,24 +45,32 @@ import kotlin.math.sin
 
 /**
  * Screen 01, redesigned 2026-08-09 from the account holder's own mockup
- * (`docs/design-handoff/01-home.png`).
+ * (`docs/design-handoff/01-home.html`).
  *
- * The hero is "Perkiraan total" — the overall wallet balance, the same figure
- * Dompet's Total shows (a deliberate reversal of session 7's §6 item 11 move,
- * confirmed with the account holder before building this). No date/greeting
+ * The hero is "Perkiraan total" — the overall wallet balance. No date/greeting
  * header sits above it; the gear icon (still Diagnostik until Pengaturan
- * exists, §6 item 9) is the only other thing sharing that row.
+ * exists, §6 item 9) is the only other thing sharing that row. Below the hero
+ * sit Masuk and Keluar as two peer stat cards, always shown even at Rp0.
  *
- * Below the hero: Masuk and Keluar as two peer cards, always shown even at
- * Rp0 — the mockup pairs them, so neither hides. Then two sections split by
- * [com.nijika21.yourmoney.domain.model.Sumber] rather than by wallet: Online
- * (`OTOMATIS`, parsed from a real notification) and Tunai (`MANUAL`,
- * hand-logged from either Catat tab) — confirmed with the account holder,
- * since the mockup's badges read as a sumber split, not a wallet-type one.
+ * Then two sections split by **wallet type** (§8.3, replacing the earlier
+ * sumber split): Non Tunai (BCA/GoPay/OVO/ShopeePay — parsed *or* hand-logged,
+ * which badge themselves `manual`) and Tunai (the Tunai wallet only). Section
+ * pills stay as the design drew them. Both sections always render once any
+ * transaction exists today; an empty section keeps its header/badge and shows
+ * its "belum ada transaksi" line, so the layout does not jump as rows arrive
+ * (§6 item 29).
  *
- * "Catat tunai" is the raised FAB in the bottom nav (§6 item 10), not a
- * button on this screen — the mockup's full-width button is nav-adjacent and
- * out of scope for this pass.
+ * The list cards are the design's borderless 22r blocks (`shapes.cardList`,
+ * `bordered = false`) — the hairline belongs between rows, never around the
+ * card. Catat is opened from the raised FAB in the bottom nav (§6 item 10),
+ * not a button on this screen — the design mockup's lime CTA predates the
+ * nav's Catat FAB and was superseded by it (user, 2026-08-10).
+ *
+ * Design deltas carried over from the pre-design build, per `handoff.md` §8:
+ * the gear tile is the real `GearIcon` (28dp, user-confirmed), not the mockup's
+ * three-dot placeholder, and transaction rows keep their full-bleed press
+ * surface rather than the design's 18px-in-set rows (that is §5 of
+ * `docs/redesign-plan.md`).
  */
 @Composable
 fun HomeScreen(
@@ -75,6 +84,7 @@ fun HomeScreen(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
 
     LazyColumn(
         modifier = modifier
@@ -83,7 +93,7 @@ fun HomeScreen(
             .padding(horizontal = dimens.screenPadding),
     ) {
         item {
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(26.dp))
             // No date/greeting header in the redesign — "Perkiraan total" is
             // the only label above the hero number, matching the mockup.
             Row(
@@ -92,29 +102,23 @@ fun HomeScreen(
             ) {
                 Text(
                     "Perkiraan total",
-                    style = type.label,
+                    style = type.heroLabel,
                     color = colors.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
                 SettingsIconButton(onClick = onOpenDiagnostics)
             }
             Text(state.totalSaldo, style = type.displayMoney, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(28.dp))
         }
 
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                YmCard(modifier = Modifier.weight(1f)) {
-                    Text("Masuk", style = type.label, color = colors.textSecondary)
-                    Text(state.masukHariIni, style = type.bodyMoney, color = colors.masuk)
-                }
-                YmCard(modifier = Modifier.weight(1f)) {
-                    Text("Keluar", style = type.label, color = colors.textSecondary)
-                    Text(state.keluarHariIni, style = type.bodyMoney, color = colors.keluar)
-                }
+                StatCard("Masuk", state.masukHariIni, colors.masuk, Modifier.weight(1f))
+                StatCard("Keluar", state.keluarHariIni, colors.keluar, Modifier.weight(1f))
             }
             // Corrections stay beside the headline pair, never inside either
             // card — that is what keeps both numbers honest (§6.3).
@@ -122,11 +126,13 @@ fun HomeScreen(
                 Spacer(Modifier.height(dimens.gapXs))
                 Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
             }
+            Spacer(Modifier.height(26.dp))
         }
 
         if (state.duplicateQuestions.isNotEmpty()) {
             item { SectionHeader("Mungkin transaksi ganda") }
             item {
+                Spacer(Modifier.height(10.dp))
                 CardGroup {
                     state.duplicateQuestions.forEachIndexed { index, row ->
                         if (index > 0) RowDivider()
@@ -138,17 +144,10 @@ fun HomeScreen(
 
         if (state.unmatched.isNotEmpty()) {
             item { SectionHeader("Transfer belum berpasangan") }
-            item { TxCardGroup(state.unmatched, onOpenUnmatched) }
-        }
-
-        if (state.online.isNotEmpty()) {
-            item { SectionHeaderWithBadge("Online", "otomatis", colors.success) }
-            item { TxCardGroup(state.online, onOpenTransaction) }
-        }
-
-        if (state.tunai.isNotEmpty()) {
-            item { SectionHeaderWithBadge("Tunai", "manual", colors.warning) }
-            item { TxCardGroup(state.tunai, onOpenTransaction) }
+            item {
+                Spacer(Modifier.height(10.dp))
+                TxCardGroup(state.unmatched, onOpenUnmatched)
+            }
         }
 
         if (state.hariKosong) {
@@ -161,16 +160,99 @@ fun HomeScreen(
                     },
                 )
             }
+        } else {
+            item {
+                SectionHeaderWithBadge(
+                    "Non Tunai",
+                    "otomatis",
+                    colors.pillOtomatisBg,
+                    colors.pillOtomatisTeks,
+                )
+            }
+            item {
+                Spacer(Modifier.height(10.dp))
+                TxSection(state.nonTunai, "Belum ada transaksi non tunai.", onOpenTransaction, shapes.cardList)
+                Spacer(Modifier.height(26.dp))
+            }
+
+            item {
+                SectionHeaderWithBadge(
+                    "Tunai",
+                    "manual",
+                    colors.pillManualBg,
+                    colors.pillManualTeks,
+                )
+            }
+            item {
+                Spacer(Modifier.height(10.dp))
+                TxSection(state.tunai, "Belum ada transaksi tunai.", onOpenTransaction, shapes.cardList)
+                Spacer(Modifier.height(18.dp))
+            }
         }
 
         item { Spacer(Modifier.height(dimens.gapL)) }
     }
 }
 
-/** The repeated CardGroup-of-TxRow shape — same corner-rounding rule every list here uses. */
+/** Design 01's borderless Masuk/Keluar peer card: label + bare figure, no sign, no Rp. */
 @Composable
-private fun TxCardGroup(rows: List<TxRowUi>, onClick: (String) -> Unit) {
-    CardGroup {
+private fun StatCard(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    Column(
+        modifier = modifier
+            .background(colors.card, YourMoneyTheme.shapes.card)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Text(label.uppercase(), style = type.statLabel, color = colors.textSecondary)
+        Spacer(Modifier.height(9.dp))
+        Text(value, style = type.statMoney, color = valueColor)
+    }
+}
+
+/**
+ * One of the two wallet-type sections — Non Tunai or Tunai. A non-empty section
+ * is its borderless list of rows; an empty one keeps the same 22r block
+ * silhouette with the section's own "belum ada transaksi" line inside it, so
+ * the section shape stays stable and only its content changes when rows arrive.
+ */
+@Composable
+private fun TxSection(
+    rows: List<TxRowUi>,
+    emptyText: String,
+    onClick: (String) -> Unit,
+    shape: Shape = YourMoneyTheme.shapes.cardList,
+) {
+    if (rows.isNotEmpty()) {
+        TxCardGroup(rows, onClick, shape = shape, bordered = false)
+    } else {
+        CardGroup(shape = shape, bordered = false) {
+            Text(
+                emptyText,
+                style = YourMoneyTheme.typography.body,
+                color = YourMoneyTheme.colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = YourMoneyTheme.dimens.gapXl),
+            )
+        }
+    }
+}
+
+/**
+ * The repeated CardGroup-of-TxRow shape — same corner-rounding rule every list
+ * here uses. The Non Tunai/Tunai lists are design 01's borderless 22r blocks;
+ * the transient sections keep the bordered default until §5.
+ */
+@Composable
+private fun TxCardGroup(
+    rows: List<TxRowUi>,
+    onClick: (String) -> Unit,
+    shape: Shape = YourMoneyTheme.shapes.card,
+    bordered: Boolean = true,
+) {
+    CardGroup(shape = shape, bordered = bordered) {
         val shapes = YourMoneyTheme.shapes
         val lastIndex = rows.lastIndex
         rows.forEachIndexed { index, row ->
@@ -186,18 +268,18 @@ private fun TxCardGroup(rows: List<TxRowUi>, onClick: (String) -> Unit) {
     }
 }
 
-/** [SectionHeader] with a small colored pill trailing it — Online/Tunai's "otomatis"/"manual" tag. */
+/** [SectionHeader] with a solid colour pill trailing it — Non Tunai/Tunai's "otomatis"/"manual" tag. */
 @Composable
-private fun SectionHeaderWithBadge(title: String, badge: String, tint: Color) {
+private fun SectionHeaderWithBadge(title: String, badge: String, pillBg: Color, pillTeks: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SectionHeader(title, modifier = Modifier.weight(1f))
         Text(
             badge,
-            style = YourMoneyTheme.typography.caption,
-            color = tint,
+            style = YourMoneyTheme.typography.pillLabel,
+            color = pillTeks,
             modifier = Modifier
-                .background(tint.copy(alpha = 0.16f), YourMoneyTheme.shapes.chip)
-                .padding(horizontal = YourMoneyTheme.dimens.gapS, vertical = 4.dp),
+                .background(pillBg, YourMoneyTheme.shapes.chip)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
         )
     }
 }

@@ -1,5 +1,8 @@
 package com.nijika21.yourmoney.ui.nav
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,8 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.pressable
@@ -109,20 +115,39 @@ private fun NavTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
-    val tint = if (selected) colors.accentLime else colors.textSecondary
+    // Selected icon scales up and its tint crossfades to lime; the losing tab
+    // eases back the same way. Both run over the same 180 ms tween, no bounce.
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.15f else 1f,
+        animationSpec = tween(durationMillis = 180),
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) colors.accentLime else colors.textSecondary,
+        animationSpec = tween(durationMillis = 180),
+    )
 
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .pressable(onClick = onClick),
+            // Transparent press: the tab's selection is communicated by the icon
+            // pop/tint, so the lime wash-and-ripple here just reads as extra noise.
+            .pressable(press = Color.Transparent, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        when (tab) {
-            NavTab.HOME -> HomeIcon(tint)
-            NavTab.RIWAYAT -> RiwayatIcon(tint)
-            NavTab.DOMPET -> DompetIcon(tint)
-            NavTab.LAINNYA -> LainnyaIcon(tint)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        ) {
+            when (tab) {
+                NavTab.HOME -> HomeIcon(tint)
+                NavTab.RIWAYAT -> RiwayatIcon(tint)
+                NavTab.DOMPET -> DompetIcon(tint)
+                NavTab.LAINNYA -> LainnyaIcon(tint)
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(tab.label, style = YourMoneyTheme.typography.caption, color = tint)

@@ -18,6 +18,9 @@ data class WalletBalanceRow(
     val urutan: Int,
     val packageHint: String?,
     val saldo: Long,
+    /** Whether a real `Sumber.OTOMATIS` row has ever landed for this wallet —
+     * `terhubung` alone only says the wallet type is capable of it. */
+    val pernahOtomatis: Boolean,
 )
 
 @Dao
@@ -76,7 +79,11 @@ interface WalletDao {
           + IFNULL((SELECT SUM(t.nominal) FROM `transaction` t
               WHERE t.walletTujuanId = w.id
                 AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
-          AS saldo
+          AS saldo,
+          EXISTS(
+            SELECT 1 FROM `transaction` t
+            WHERE t.walletId = w.id AND t.sumber = 'OTOMATIS' AND t.deletedAt IS NULL
+          ) AS pernahOtomatis
         FROM wallet w
         ORDER BY w.urutan ASC
         """,

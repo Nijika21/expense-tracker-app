@@ -35,16 +35,38 @@ fun formatDateTime(millis: Long, zone: ZoneId): String =
 fun formatDate(date: LocalDate): String = date.format(dateFormat)
 
 /**
- * A ledger row's amount, signed by what the row does to its wallet.
+ * A ledger row's amount, design 01's grammar: signed bare grouped figures,
+ * no `Rp` — the currency mark lives in the hero, stat cards and wallet
+ * balances, never on a per-row figure.
  *
  * `PINDAH_DOMPET` gets no sign on purpose. It leaves one wallet and enters
  * another, so `+` or `−` would both be half true, and the row already names both
  * wallets.
+ *
+ * Uses U+2212 for negatives like [Rupiah.signed]; `Rupiah.grouped` alone keeps
+ * the ASCII hyphen for the CSV shape and must not be reused here.
  */
 fun formatRowAmount(jenis: Jenis, nominal: Long): String = when (jenis) {
-    Jenis.PINDAH_DOMPET -> Rupiah.format(nominal)
-    else -> Rupiah.signed(jenis.effectOnSource(nominal))
+    Jenis.PINDAH_DOMPET -> Rupiah.grouped(nominal)
+    else -> formatSignedBare(jenis.effectOnSource(nominal))
 }
+
+/** `45000` → `"+45.000"`, `-45000` → `"−45.000"`, `0` → `"0"`. */
+fun formatSignedBare(amount: Long): String = when {
+    amount > 0 -> "+" + Rupiah.grouped(amount)
+    amount < 0 -> Rupiah.MINUS + Rupiah.grouped(amount).removePrefix("-")
+    else -> "0"
+}
+
+/**
+ * The Home hero, design 01: `"Rp 3.515.000"` — `Rp`, one space, grouped
+ * figures. The rewrite of the screen is the reason this exists rather than
+ * reusing [Rupiah.format]; the rest of the app keeps `Rupiah.format`'s
+ * unspaced `"Rp45.000"` until each screen is rewritten against its own design.
+ */
+fun formatHero(amount: Long): String =
+    if (amount < 0) Rupiah.MINUS + "Rp " + Rupiah.grouped(amount).removePrefix("-")
+    else "Rp " + Rupiah.grouped(amount)
 
 /**
  * What a row is titled when the user typed no label.

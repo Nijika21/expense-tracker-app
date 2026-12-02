@@ -8,14 +8,19 @@ import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.domain.time.dayWindow
 import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.WalletRowUi
+import com.nijika21.yourmoney.ui.format.dayBadge
 import com.nijika21.yourmoney.ui.format.displayKeterangan
 import com.nijika21.yourmoney.ui.format.formatClock
+import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
+import com.nijika21.yourmoney.ui.format.formatSignedBare
+import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +30,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
 
 /**
@@ -50,10 +57,10 @@ data class HomeUiState(
      * mark is Dompet's alone, where it sits beside the per-wallet breakdown
      * the caveat is actually about. Home just shows the number.
      */
-    val totalSaldo: String = Rupiah.format(0),
-    val keluarHariIni: String = Rupiah.format(0),
+    val totalSaldo: String = formatHero(0),
+    val keluarHariIni: String = Rupiah.grouped(0),
     /** Always shown now, as a peer of [keluarHariIni] — the redesign no longer hides a Rp0 day. */
-    val masukHariIni: String = Rupiah.format(0),
+    val masukHariIni: String = Rupiah.grouped(0),
     val koreksiHariIni: String? = null,
     val wallets: List<WalletRowUi> = emptyList(),
     /**
@@ -62,9 +69,12 @@ data class HomeUiState(
      * looks alarming until you know why. The caption says why.
      */
     val saldoAwalKosong: Boolean = false,
-    /** Today's rows with `Sumber.OTOMATIS` — parsed from a real notification. */
-    val online: List<TxRowUi> = emptyList(),
-    /** Today's rows with `Sumber.MANUAL` — hand-logged, from either Catat tab. */
+    /**
+     * Non-Tunai rows (BCA/GoPay/OVO/ShopeePay) — from a real notification or
+     * hand-logged; the latter badge themselves `manual` (§8.3).
+     */
+    val nonTunai: List<TxRowUi> = emptyList(),
+    /** Tunai-wallet rows — always hand-logged. */
     val tunai: List<TxRowUi> = emptyList(),
     /** Still waiting on a "same transaction twice?" answer (§3.6). Fully counted meanwhile. */
     val duplicateQuestions: List<DuplicateRowUi> = emptyList(),
@@ -76,7 +86,7 @@ data class HomeUiState(
     val unmatched: List<TxRowUi> = emptyList(),
     val loading: Boolean = true,
 ) {
-    val hariKosong: Boolean get() = online.isEmpty() && tunai.isEmpty()
+    val hariKosong: Boolean get() = nonTunai.isEmpty() && tunai.isEmpty()
 }
 
 @HiltViewModel
@@ -94,20 +104,43 @@ class HomeViewModel @Inject constructor(
      *
      * A rollover *while the screen is open* is not handled here on purpose: that
      * is the day-roller in M4, which has to fire whether or not Home is visible.
+     *
+     * §8.3: the window also reaches future-dated MANUAL rows (see
+     * `observeHome`), so a scheduled entry badges itself down until its day
+     * arrives and slides into the window on its own.
      */
-    private val todayTransactions: Flow<List<Transaction>> = flow {
+    private val homeTransactions: Flow<List<Transaction>> = flow {
         val window = time.dayWindow()
-        emitAll(ledger.observeBetween(window.from, window.until))
+        emitAll(ledger.observeHome(window.from, window.until))
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
         ledger.observeWallets(),
-        todayTransactions,
+        homeTransactions,
         ledger.observeDuplicateQuestions(),
         ledger.observeUnmatched(),
     ) { wallets, transaksi, duplicates, unmatched ->
-        val totals = PeriodTotals.of(transaksi)
         val zone = time.zone()
+        val today = time.today()
+        val now = time.nowMillis()
+        // The day a row counts towards. Hand-logged past entries kept `waktu` =
+        // today (§8.3) and carry the real day in `tanggalTransaksi`; everything
+        // else marks its own day with `waktu`.
+        fun dayOf(tx: Transaction): LocalDate =
+            tx.tanggalTransaksi?.let { LocalDate.ofEpochDay(it) }
+                ?: LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
+
+        // Figures (§8.3 decision): past-dated entries count in **today's**
+        // Masuk/Keluar (their `waktu` already is today); future entries count in
+        // their own day's — never today's, though they are visible here.
+        val totals = PeriodTotals.of(transaksi.filter { !dayOf(it).isAfter(today) })
+
+        // Unmatched and duplicate questions are unscoped DAO reads (§6 item 29),
+        // so old corpus rows leak onto a fresh day's Home unless trimmed here.
+        // Filtering by today's row ids is correct by construction: an unresolved
+        // row is a live transaction, and if it is not in the window Home reached
+        // it has no business on today's Home. Diagnostics keeps the all-time reads.
+        val homeIds = transaksi.map { it.id }.toSet()
 
         fun walletName(walletId: String) =
             wallets.firstOrNull { it.wallet.id == walletId }?.wallet?.nama ?: walletId
@@ -119,14 +152,24 @@ class HomeViewModel @Inject constructor(
             catatan = tx.catatan,
             amount = formatRowAmount(tx.jenis, tx.nominal),
             jenis = tx.jenis,
+            manual = tx.sumber == Sumber.MANUAL && tx.walletId != WalletIds.TUNAI,
+            diedit = tx.editedAt != null,
+            // §Package G: a same-day-upcoming row has no day badge of its own
+            // (dayBadge is null exactly when its day is today), so the slot is
+            // free for the time countdown instead — never both at once.
+            dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
+                ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
         )
-        val (otomatis, manual) = transaksi.partition { it.sumber == Sumber.OTOMATIS }
+        // §8.3: sections split by wallet type, not sumber. Every bank/e-wallet
+        // row lives under "Non Tunai" even when hand-logged; only the Tunai
+        // wallet rows live under "Tunai".
+        val (tunai, nonTunai) = transaksi.partition { it.walletId == WalletIds.TUNAI }
 
         HomeUiState(
-            totalSaldo = Rupiah.format(wallets.sumOf { it.saldo }),
-            keluarHariIni = Rupiah.format(totals.keluar),
-            masukHariIni = Rupiah.format(totals.masuk),
-            koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { Rupiah.signed(it) },
+            totalSaldo = formatHero(wallets.sumOf { it.saldo }),
+            keluarHariIni = Rupiah.grouped(totals.keluar),
+            masukHariIni = Rupiah.grouped(totals.masuk),
+            koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { formatSignedBare(it) },
             wallets = wallets.map { entry ->
                 WalletRowUi(
                     id = entry.wallet.id,
@@ -136,17 +179,20 @@ class HomeViewModel @Inject constructor(
                 )
             },
             saldoAwalKosong = wallets.isNotEmpty() && wallets.all { it.wallet.saldoAwal == 0L },
-            online = otomatis.map(::txRow),
-            tunai = manual.map(::txRow),
-            duplicateQuestions = duplicates.map { row ->
-                DuplicateRowUi(
-                    id = row.id,
-                    keterangan = displayKeterangan(row.keterangan, row.jenis),
-                    amount = formatRowAmount(row.jenis, row.nominal),
-                    meta = "${walletName(row.walletId)} · ${formatClock(row.waktu, zone)}",
-                )
-            },
-            unmatched = unmatched.map { row ->
+            nonTunai = nonTunai.map(::txRow),
+            tunai = tunai.map(::txRow),
+            duplicateQuestions = duplicates.asSequence()
+                .filter { it.id in homeIds }
+                .map { row ->
+                    DuplicateRowUi(
+                        id = row.id,
+                        keterangan = displayKeterangan(row.keterangan, row.jenis),
+                        amount = formatRowAmount(row.jenis, row.nominal),
+                        meta = "${walletName(row.walletId)} · ${formatClock(row.waktu, zone)}",
+                    )
+                }
+                .toList(),
+            unmatched = unmatched.filter { it.id in homeIds }.map { row ->
                 val label = when (row.jenis) {
                     Jenis.KELUAR -> "Keluar dari ${walletName(row.walletId)}, belum ketahuan ke mana"
                     Jenis.MASUK -> "Masuk ke ${walletName(row.walletId)}, belum ketahuan dari mana"

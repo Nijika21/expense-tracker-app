@@ -5,7 +5,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 
 val LocalYourMoneyColors: ProvidableCompositionLocal<YourMoneyColors> =
     staticCompositionLocalOf { YourMoneyDarkColors }
@@ -24,10 +27,24 @@ val LocalYourMoneyShapes: ProvidableCompositionLocal<YourMoneyShapes> =
  * adopt `MaterialTheme.colorScheme`, because its naming does not match the
  * design's token set and the translation layer would be pure noise. Screens
  * read [YourMoneyTheme] instead.
+ *
+ * The density override is proportional fidelity (§7 §1): the design is drawn
+ * on a 390dp-wide canvas, so dp/sp tokens are defined as if the phone were
+ * 390dp wide. Overriding `LocalDensity` by `screenWidthDp / 390f` makes a
+ * design token render at the same visual weight on any device — the hero is
+ * still 40 design-px worth of presence on a 411dp screen, not 40 real dp that
+ * would shrink relative to the device.
  */
 @Composable
 fun YourMoneyTheme(content: @Composable () -> Unit) {
+    val densityScale = LocalConfiguration.current.screenWidthDp / 390f
+    val baseDensity = LocalDensity.current
+
     CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density * densityScale,
+            fontScale = baseDensity.fontScale,
+        ),
         LocalYourMoneyColors provides YourMoneyDarkColors,
         LocalYourMoneyTypography provides YourMoneyDefaultTypography,
         LocalYourMoneyDimens provides YourMoneyDefaultDimens,

@@ -50,6 +50,22 @@ data class YourMoneyColors(
     val warning: Color,
     val danger: Color,
     val success: Color,
+
+    // pills & tracks — the design's per-state surface/text pairs, added
+    // in the §7 §1 redesign setup. Otomatis/manual are the two Home section
+    // pills (01/07); Non-Tunai is the Catat 02b hint; minitrack is Catat's
+    // Keluar/Masuk track surface; tunaiDot is the Dompet Tunai wallet dot.
+    val pillOtomatisBg: Color,
+    val pillOtomatisTeks: Color,
+    val pillManualBg: Color,
+    val pillManualTeks: Color,
+    val hintNonTunaiBg: Color,
+    val hintNonTunaiTeks: Color,
+    val minitrack: Color,
+    val tunaiDot: Color,
+    /** A connected (non-Tunai) wallet before its first real notification lands
+     * — distinct from [tunaiDot] (Tunai only) and [success] (proven live). */
+    val dotBelumAktif: Color,
 )
 
 /**
@@ -85,4 +101,14 @@ val YourMoneyDarkColors = YourMoneyColors(
     warning = Color(0xFFFFB56F),       // oklch(84% 0.13 60)
     danger = Color(0xFFFF847C),        // oklch(76% 0.16 25), same as keluar
     success = Color(0xFF5EE295),       // oklch(82% 0.16 155), same as masuk
+
+    pillOtomatisBg = Color(0xFF09311B),    // oklch(28% 0.06 155)
+    pillOtomatisTeks = Color(0xFF6CD092),  // oklch(78% 0.13 155)
+    pillManualBg = Color(0xFF472400),      // oklch(30% 0.07 60)
+    pillManualTeks = Color(0xFFFFB56F),    // oklch(84% 0.13 60)
+    hintNonTunaiBg = Color(0xFF301904),    // oklch(24% 0.05 60)
+    hintNonTunaiTeks = Color(0xFFFFC68C),  // oklch(88% 0.11 60)
+    minitrack = Color(0xFF0E121A),         // oklch(18% 0.018 265)
+    tunaiDot = Color(0xFFF5AE39),          // oklch(80% 0.15 75)
+    dotBelumAktif = Color(0xFF333842),     // = borderStrong, no source in the bundle — new state
 )

@@ -18,4 +18,9 @@ data class Wallet(
 data class WalletWithBalance(
     val wallet: Wallet,
     val saldo: Long,
+    /** Whether a real automatic notification has ever landed for this
+     * wallet — false for the pure in-memory [BalanceCalculator][
+     * com.nijika21.yourmoney.domain.ledger.BalanceCalculator] path, which has
+     * no wallet-status concept of its own. */
+    val pernahOtomatis: Boolean = false,
 )

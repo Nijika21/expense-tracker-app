@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.dompet
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
 import com.nijika21.yourmoney.domain.money.Rupiah
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,9 +25,6 @@ import javax.inject.Inject
  */
 data class DompetUiState(
     val wallets: List<WalletRowUi> = emptyList(),
-    val totalSaldo: String = Rupiah.approx(0),
-    /** Same caveat as it carried on Home: every wallet still opens at zero. */
-    val saldoAwalKosong: Boolean = false,
 )
 
 /**
@@ -71,13 +70,16 @@ data class WalletChoiceUi(val id: String, val nama: String)
 @HiltViewModel
 class DompetViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val capture: CaptureRepository,
 ) : ViewModel() {
 
     private val wallets: StateFlow<List<WalletWithBalance>> = ledger.observeWallets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val uiState: StateFlow<DompetUiState> = wallets
-        .map { entries ->
+    val uiState: StateFlow<DompetUiState> = combine(
+        wallets,
+        capture.observeBelumTerbacaPerWallet(),
+    ) { entries, belumTerbaca ->
             DompetUiState(
                 wallets = entries.map { entry ->
                     WalletRowUi(
@@ -85,10 +87,11 @@ class DompetViewModel @Inject constructor(
                         nama = entry.wallet.nama,
                         saldo = Rupiah.approx(entry.saldo),
                         terhubung = entry.wallet.terhubung,
+                        jenis = entry.wallet.jenis,
+                        pernahOtomatis = entry.pernahOtomatis,
+                        belumTerbaca = belumTerbaca[entry.wallet.id] ?: 0,
                     )
                 },
-                totalSaldo = Rupiah.approx(entries.sumOf { it.saldo }),
-                saldoAwalKosong = entries.isNotEmpty() && entries.all { it.wallet.saldoAwal == 0L },
             )
         }
         .stateIn(

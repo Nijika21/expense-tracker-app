@@ -55,6 +55,7 @@ fun Modifier.pressable(
     border: Color = Color.Unspecified,
     press: Color = Color.Unspecified,
     scaleDown: Float = 0.96f,
+    washAlpha: Float = WASH_ALPHA,
     interactionSource: MutableInteractionSource? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
@@ -82,7 +83,7 @@ fun Modifier.pressable(
     // Crossfaded at 180 ms like every other colour change in the app, so a fast
     // tap still registers as a flash rather than snapping on and off.
     val wash by animateColorAsState(
-        targetValue = if (active) tint.copy(alpha = WASH_ALPHA) else Color.Transparent,
+        targetValue = if (active) tint.copy(alpha = washAlpha) else Color.Transparent,
         animationSpec = tween(durationMillis = 180),
         label = "pressWash",
     )
@@ -111,7 +112,36 @@ fun Modifier.pressable(
 }
 
 /**
+ * Press feedback for a **row**, which wants something much quieter than a button.
+ *
+ * A button is a small, self-contained target, so the lime wash reads as the
+ * button lighting up. A row is full-bleed and tall, and the same treatment paints
+ * a large saturated slab across the screen — it reads as a selected or broken
+ * state rather than as a press, which is exactly the complaint this exists to
+ * answer. So: a neutral tint at a fraction of the alpha, no squeeze (rows sit
+ * between fixed dividers, and scaling pulls them away from lines that do not
+ * move), and a gentle radius instead of a full stadium.
+ */
+fun Modifier.rowPressable(
+    shape: Shape = RectangleShape,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = composed {
+    pressable(
+        enabled = enabled,
+        shape = shape,
+        press = YourMoneyTheme.colors.textPrimary,
+        scaleDown = 1f,
+        washAlpha = ROW_WASH_ALPHA,
+        onClick = onClick,
+    )
+}
+
+/**
  * Strong enough to be unmistakable on `card` at arm's length, low enough that the
  * label on top never loses contrast. Tuned on the device, not on a monitor.
  */
 private const val WASH_ALPHA = 0.18f
+
+/** The row equivalent — a neutral lift, not an accent slab. */
+private const val ROW_WASH_ALPHA = 0.06f

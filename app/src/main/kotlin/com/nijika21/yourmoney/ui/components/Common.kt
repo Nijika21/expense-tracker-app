@@ -1,6 +1,7 @@
 package com.nijika21.yourmoney.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,15 +15,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,10 +50,16 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 @Composable
 fun CardGroup(
     modifier: Modifier = Modifier,
+    shape: Shape = YourMoneyTheme.shapes.card,
+    /**
+     * Design 01's list cards are borderless 22r blocks — the hairline belongs
+     * between rows, never around the card. Other screens still use the bordered
+     * default until their own redesign lands (§5 of `docs/redesign-plan.md`).
+     */
+    bordered: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
-    val shape = YourMoneyTheme.shapes.card
 
     Column(
         modifier = modifier
@@ -112,6 +130,11 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /**
+     * Design 02's Simpan is an 18r pill (`ctaLime`); every other primary button
+     * keeps the app-wide 16r `button` shape until its own screen redesign lands.
+     */
+    shape: Shape = YourMoneyTheme.shapes.button,
 ) {
     val colors = YourMoneyTheme.colors
 
@@ -123,7 +146,7 @@ fun PrimaryButton(
             // a darkening or it reads as nothing at all.
             .pressable(
                 enabled = enabled,
-                shape = YourMoneyTheme.shapes.button,
+                shape = shape,
                 fill = if (enabled) colors.accentLime else colors.cardElevated,
                 press = colors.accentLimeInk,
                 onClick = onClick,
@@ -201,6 +224,46 @@ fun DangerButton(
     }
 }
 
+/**
+ * The one "you have unsaved work" prompt, shared by Catat and the transaction
+ * edit sheet so leaving either screen asks the same question the same way.
+ *
+ * Deliberately offers no "save" branch. Both callers already carry a visible
+ * save button of their own, so a dialog that also saved would be a second,
+ * differently-worded route to the same thing — the prompt's only job is to
+ * stop an accidental exit from throwing work away.
+ */
+@Composable
+fun BuangPerubahanDialog(
+    onBuang: () -> Unit,
+    onKembali: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    AlertDialog(
+        // A scrim tap or a back press is an accident, not a decision — both
+        // return to editing rather than discarding.
+        onDismissRequest = onKembali,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+        title = {
+            Text(
+                "Buang perubahan ini?",
+                style = YourMoneyTheme.typography.screenTitle,
+                color = colors.textPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                DangerButton(text = "Ya, buang", onClick = onBuang)
+                SecondaryButton(text = "Edit kembali", onClick = onKembali)
+            }
+        },
+        confirmButton = {},
+    )
+}
+
 /** Low-weight text action. For things that must be reachable but not prominent. */
 @Composable
 fun TextAction(
@@ -230,6 +293,12 @@ fun TextAction(
  * A shared track is what makes them read as *one choice with two answers*. Free
  * standing pills with a 999dp radius collapse into circles as soon as the label
  * is short, which is exactly what "Keluar" and "Masuk" did.
+ *
+ * Screen 02's Tunai/Non-Tunai track, styled after design 02/02b: the track is
+ * plain `card` behind a neutral `cardElevated` pill on the chosen side — a
+ * selection, not an accent. Where a control needs per-option money colors
+ * (Keluar/Masuk), Catat owns a private `Minitrack` of its own instead; this
+ * stays accent-neutral.
  */
 @Composable
 fun SegmentedControl(
@@ -237,64 +306,69 @@ fun SegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * Per-option (fill, ink) when selected, indexed to [options]. `null` falls
-     * back to lime/limeInk for every option — the common case (Tunai/Non-Tunai,
-     * Hari/Minggu/Bulan). Catat's Keluar/Masuk control is the one place this
-     * differs: each side is its own money-semantic color when selected, not a
-     * shared accent, so the track itself previews what picking it means.
-     */
-    selectedColors: List<Pair<Color, Color>>? = null,
 ) {
     val colors = YourMoneyTheme.colors
-    val dimens = YourMoneyTheme.dimens
-    val track = YourMoneyTheme.shapes.button
+    val density = LocalDensity.current
+    // Each pill's own measured bounds, in the track's coordinate space — real
+    // positions rather than assumed equal widths, so the thumb slides to
+    // wherever a pill actually landed even if labels aren't the same length.
+    val pillBounds = remember(options.size) { mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) } }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surface, track)
-            .border(dimens.hairline, colors.border, track)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .background(colors.card, YourMoneyTheme.shapes.segmentTrack)
+            .padding(5.dp),
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val (fillSelected, inkSelected) = selectedColors?.getOrNull(index)
-                ?: (colors.accentLime to colors.accentLimeInk)
-            // Crossfaded rather than snapped, so the eye can follow which side
-            // took the selection instead of just noticing the colour is elsewhere.
-            val fill by animateColorAsState(
-                targetValue = if (selected) fillSelected else colors.surface,
-                animationSpec = tween(durationMillis = 180),
-                label = "segmentFill",
-            )
-            val ink by animateColorAsState(
-                targetValue = if (selected) inkSelected else colors.textSecondary,
-                animationSpec = tween(durationMillis = 180),
-                label = "segmentInk",
-            )
-
+        // The one surface that moves — before, each pill crossfaded its own
+        // background in place, which read as recolouring rather than sliding.
+        pillBounds.getOrNull(selectedIndex)?.let { target ->
+            val x by animateDpAsState(with(density) { target.left.toDp() }, tween(220), label = "segmentThumbX")
+            val width by animateDpAsState(with(density) { target.width.toDp() }, tween(220), label = "segmentThumbWidth")
+            val height by animateDpAsState(with(density) { target.height.toDp() }, tween(220), label = "segmentThumbHeight")
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .pressable(
-                        shape = YourMoneyTheme.shapes.cardSmall,
-                        fill = fill,
-                        // The selected side is its ink/fill pair, the other is the
-                        // dark track, so the two halves need opposite press colours.
-                        press = if (selected) inkSelected else fillSelected,
-                    ) { onSelect(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = YourMoneyTheme.typography.button,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Modifier
+                    .offset(x = x)
+                    .size(width = width, height = height)
+                    .background(colors.cardElevated, YourMoneyTheme.shapes.segmentPill),
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                // Crossfaded rather than snapped, so the eye can follow which side
+                // took the selection instead of just noticing the colour is elsewhere.
+                val ink by animateColorAsState(
+                    targetValue = if (selected) colors.textPrimary else colors.textSecondary,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "segmentInk",
                 )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .onGloballyPositioned { pillBounds[index] = it.boundsInParent() }
+                        .pressable(
+                            shape = YourMoneyTheme.shapes.segmentPill,
+                            // The thumb already shows the selected side; a tap only
+                            // needs its own light flash on top, never a fill of its
+                            // own — that would double up with the thumb underneath.
+                            press = if (selected) colors.textPrimary else colors.cardElevated,
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = YourMoneyTheme.typography.segment.copy(
+                            fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+                        ),
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

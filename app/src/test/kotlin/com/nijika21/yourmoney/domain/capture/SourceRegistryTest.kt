@@ -1,6 +1,9 @@
 package com.nijika21.yourmoney.domain.capture
 
+import com.nijika21.yourmoney.domain.model.WalletIds
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +94,49 @@ class SourceRegistryTest {
         // Confirmed 2026-08-06 by a real topup; each of these now has a parser
         // written against its captured wording.
         assertTrue("com.shopeepay.id lost its verified flag", "com.shopeepay.id" in verified)
+    }
+
+    @Test
+    fun `a wallet claims every one of its packages, not just the verified one`() {
+        // The whole point of the mapping: `wallet.packageHint` names one package
+        // per wallet, and a receipt can arrive from either app. Anything keyed
+        // off the hint alone goes blind exactly when a platform moves its
+        // notifications to the sibling.
+        assertEquals(
+            setOf("com.bca", "com.bca.mybca.omni.android"),
+            SourceRegistry.packagesFor(WalletIds.BCA),
+        )
+        assertEquals(
+            setOf("com.gojek.gopay", "com.gojek.app"),
+            SourceRegistry.packagesFor(WalletIds.GOPAY),
+        )
+        assertEquals(
+            setOf("com.shopeepay.id", "com.shopee.id"),
+            SourceRegistry.packagesFor(WalletIds.SHOPEEPAY),
+        )
+        assertEquals(setOf("ovo.id"), SourceRegistry.packagesFor(WalletIds.OVO))
+    }
+
+    @Test
+    fun `Tunai owns no package - no app announces cash`() {
+        assertTrue(SourceRegistry.packagesFor(WalletIds.TUNAI).isEmpty())
+    }
+
+    @Test
+    fun `every package resolves back to the wallet that claims it`() {
+        for (candidate in SourceRegistry.candidates) {
+            val wallet = SourceRegistry.walletFor(candidate.packageName)
+            assertNotNull("${candidate.packageName} maps to no wallet", wallet)
+            assertTrue(
+                "${candidate.packageName} is not in its own wallet's package set",
+                candidate.packageName in SourceRegistry.packagesFor(wallet!!),
+            )
+        }
+    }
+
+    @Test
+    fun `an unmapped package has no wallet`() {
+        assertNull(SourceRegistry.walletFor("com.whatsapp"))
     }
 
     @Test

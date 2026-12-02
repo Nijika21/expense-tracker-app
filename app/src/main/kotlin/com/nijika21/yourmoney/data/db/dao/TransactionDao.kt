@@ -56,6 +56,24 @@ interface TransactionDao {
     )
     fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>>
 
+    /**
+     * Home's own window (§8.3). Today's rows — the `[from, until)` window,
+     * which is where a hand-logged past entry lands because its `waktu` was
+     * saved as *today* — plus every MANUAL row dated ahead, so a scheduled
+     * future row badges itself down (`besok` → `3 hari lagi`) until its day
+     * arrives and it slides into the window on its own. OTOMATIS rows never
+     * carry a future `waktu`, so the OR can't drag the whole pipeline in.
+     */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL
+          AND ((waktu >= :from AND waktu < :until) OR (sumber = 'MANUAL' AND waktu >= :until))
+        ORDER BY waktu DESC, id ASC
+        """,
+    )
+    fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>>
+
     /** Drives the detail sheet, so an edit made inside it is reflected live. */
     @Query("SELECT * FROM `transaction` WHERE id = :id")
     fun observeById(id: String): Flow<TransactionEntity?>
@@ -70,6 +88,34 @@ interface TransactionDao {
     /** The note is user-owned; a parser re-run must never touch it (§6.8). */
     @Query("UPDATE `transaction` SET catatan = :catatan, editedAt = :now WHERE id = :id")
     suspend fun updateCatatan(id: String, catatan: String?, now: Long)
+
+    /**
+     * The edit sheet's write (§8.4): the three user-editable columns travel
+     * together, and the [waktu]/[tanggalTransaksi] couple is always complete
+     * (§8.3 save semantics), so the DAO never needs a "null = leave alone"
+     * reading for either. [catatan] is the full desired text, null meaning
+     * "cleared". Nothing the parser owns (`keterangan`, `matchState`,
+     * provenance) is touched, and a soft-deleted row is protected.
+     */
+    @Query(
+        """
+        UPDATE `transaction`
+        SET walletId = :walletId,
+            waktu = :waktu,
+            tanggalTransaksi = :tanggalTransaksi,
+            catatan = :catatan,
+            editedAt = :now
+        WHERE id = :id AND deletedAt IS NULL
+        """,
+    )
+    suspend fun updateUserEdits(
+        id: String,
+        walletId: String,
+        waktu: Long,
+        tanggalTransaksi: Long?,
+        catatan: String?,
+        now: Long,
+    )
 
     @Query("SELECT EXISTS(SELECT 1 FROM `transaction` WHERE rawNotificationId = :rawId)")
     suspend fun existsForRaw(rawId: String): Boolean

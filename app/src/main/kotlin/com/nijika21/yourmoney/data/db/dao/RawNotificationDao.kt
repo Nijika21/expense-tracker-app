@@ -7,6 +7,9 @@ import androidx.room.Query
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import kotlinx.coroutines.flow.Flow
 
+/** How many captured notifications one package accounts for. */
+data class PackageCount(val packageName: String, val jumlah: Int)
+
 @Dao
 interface RawNotificationDao {
 
@@ -58,6 +61,28 @@ interface RawNotificationDao {
 
     @Query("SELECT COUNT(*) FROM raw_notification WHERE packageName = :packageName")
     suspend fun countForPackage(packageName: String): Long
+
+    /**
+     * Unread notifications per package, for Dompet's wallet status dot.
+     *
+     * Grouped rather than filtered per wallet because one wallet owns several
+     * packages (`SourceRegistry.packagesFor`) — one read covers every wallet
+     * and the attribution happens in Kotlin, where that mapping lives.
+     *
+     * [since] windows the result deliberately. Drift that still matters keeps
+     * producing unreadable notifications, so the window refreshes itself,
+     * while a single unrecognised advert from months ago ages out instead of
+     * pinning a wallet's dot amber for good.
+     */
+    @Query(
+        """
+        SELECT packageName, COUNT(*) AS jumlah
+        FROM raw_notification
+        WHERE parseState = :state AND postTime >= :since
+        GROUP BY packageName
+        """,
+    )
+    fun observeCountByPackage(state: String, since: Long): Flow<List<PackageCount>>
 
     @Query("SELECT * FROM raw_notification WHERE id = :id")
     suspend fun byId(id: String): RawNotificationEntity?

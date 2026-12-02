@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.nijika21.yourmoney.data.db.DatabaseKeyProvider
 import com.nijika21.yourmoney.data.db.MIGRATION_1_2
+import com.nijika21.yourmoney.data.db.MIGRATION_2_3
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
@@ -39,7 +40,7 @@ object DatabaseModule {
         val passphrase = keyProvider.passphrase()
         return Room.databaseBuilder(context, YourMoneyDatabase::class.java, YourMoneyDatabase.NAME)
             .openHelperFactory(SupportOpenHelperFactory(passphrase))
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             // No fallbackToDestructiveMigration, ever. This database is the
             // only copy of the ledger; a migration bug must fail loudly rather
             // than silently wipe it.

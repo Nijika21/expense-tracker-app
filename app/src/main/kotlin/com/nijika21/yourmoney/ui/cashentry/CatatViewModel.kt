@@ -5,10 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.model.Jenis
-import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatDate
+import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +25,46 @@ import javax.inject.Inject
 
 data class WalletChoice(val id: String, val nama: String)
 
+/**
+ * The (waktu, tanggalTransaksi) couple a Catat save stores (§8.3). Pure — held
+ * in this file next to the one place that builds it, so the semantics can be
+ * unit-tested without spinning up the ViewModel.
+ */
+data class CatatJadwal(val waktuMillis: Long, val tanggalTransaksi: Long?)
+
+/**
+ * §8.3 save semantics: figures always follow the day the entry was logged.
+ *
+ * - Past date: `waktu` = **today** (counts in "hari ini", rolls off with
+ *   tonight's rollover) and the chosen day is transcribed to
+ *   `tanggalTransaksi`, which Home badges `kemarin` / `2 hari yang lalu`.
+ * - Future date / today: `waktu` = the chosen date (counts its own day) and
+ *   `tanggalTransaksi` stays null.
+ *
+ * [menit] is minutes since local midnight omitted only when the form was left on
+ * "otomatis", in which case [nowMenit] — the live wall-clock reading — is used.
+ */
+fun catatJadwal(
+    tanggal: LocalDate,
+    today: LocalDate,
+    menit: Int?,
+    nowMenit: Int,
+    zone: java.time.ZoneId,
+): CatatJadwal {
+    val m = menit ?: nowMenit
+    val minutes = m.coerceIn(0, 1439)
+    fun millis(date: LocalDate): Long =
+        date.atTime(LocalTime.ofSecondOfDay(minutes * 60L))
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+    return if (tanggal < today) {
+        CatatJadwal(millis(today), tanggal.toEpochDay())
+    } else {
+        CatatJadwal(millis(tanggal), null)
+    }
+}
+
 data class CatatUiState(
     /** Raw digits. The `Rp` and the dots are a visual layer over this. */
     val nominalText: String = "",
@@ -32,6 +72,13 @@ data class CatatUiState(
     val cursor: Int = 0,
     val jenis: Jenis = Jenis.KELUAR,
     val keterangan: String = "",
+    /**
+     * The user's own free note — optional, unlike [keterangan]. Present in the
+     * Catat form itself (not only the later edit sheet) per the account
+     * holder's explicit ask: a hand-logged entry should be able to carry a
+     * note from the moment it's written, not only after the fact.
+     */
+    val catatan: String = "",
     /** `null` epoch day never reaches the UI — always resolved to today by default. */
     val tanggalEpochDay: Long = 0L,
     /** Minutes since local midnight, or `null` for "whatever time it's actually saved". */
@@ -47,12 +94,6 @@ data class CatatUiState(
     val walletId: String? = null,
     /** Only meaningful when [jenis] is `PINDAH_DOMPET` — the other wallet a hand-typed transfer moves money into. */
     val walletTujuanId: String? = null,
-    /**
-     * "Saldo `<wallet>` jadi ≈…" below Simpan — one line for an ordinary entry,
-     * two for a Pindah (source and destination both move). Empty until a
-     * wallet and a positive amount are both chosen.
-     */
-    val saldoPreview: List<String> = emptyList(),
     val menyimpan: Boolean = false,
 ) {
     /**
@@ -67,6 +108,25 @@ data class CatatUiState(
         get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
             keterangan.isNotBlank() &&
             (jenis != Jenis.PINDAH_DOMPET || (walletTujuanId != null && walletTujuanId != walletId))
+
+    /**
+     * Whether leaving the screen would throw away work worth asking about.
+     *
+     * Content only, deliberately: the three fields the user actually types.
+     * Jenis, wallet and the date/time row all open on a sensible default and
+     * cost nothing to lose, so toggling Keluar/Masuk on the way past must not
+     * put a dialog between the user and the exit. This is not [bisaSimpan] —
+     * a half-filled form is exactly the case worth protecting, and that one is
+     * false until the form is complete.
+     *
+     * Opening Catat from Home's unmatched-transfer nudge pre-fills the nominal,
+     * so that flow reads as dirty from the start. Accepted: backing out of it
+     * does abandon a correction that was genuinely begun.
+     */
+    val dirty: Boolean
+        get() = (nominalText.toLongOrNull() ?: 0L) > 0L ||
+            keterangan.isNotBlank() ||
+            catatan.isNotBlank()
 }
 
 /**
@@ -88,6 +148,7 @@ class CatatViewModel @Inject constructor(
     private val cursor = savedState.getStateFlow(KEY_CURSOR, 0)
     private val jenis = savedState.getStateFlow(KEY_JENIS, Jenis.KELUAR.name)
     private val keterangan = savedState.getStateFlow(KEY_KETERANGAN, "")
+    private val catatan = savedState.getStateFlow(KEY_CATATAN, "")
     // Absent until touched, so an untouched form still back-dates to *today*,
     // not to whatever day the screen happened to first compose on.
     private val tanggalEpochDay = savedState.getStateFlow(KEY_TANGGAL, time.today().toEpochDay())
@@ -155,6 +216,7 @@ class CatatViewModel @Inject constructor(
         val cursor: Int,
         val jenis: String,
         val keterangan: String,
+        val catatan: String,
         val tanggalEpochDay: Long,
         val waktuMenit: Int?,
         val walletId: String?,
@@ -165,23 +227,29 @@ class CatatViewModel @Inject constructor(
     private val amount: Flow<Pair<String, Int>> =
         combine(nominal, cursor) { text, at -> text to at.coerceIn(0, text.length) }
 
-    /** `combine` only ships typed overloads up to 5 flows, and this form has 6. */
-    private val amountJenisKeterangan: Flow<Triple<Pair<String, Int>, String, String>> =
-        combine(amount, jenis, keterangan) { a, j, k -> Triple(a, j, k) }
+    /** The two free-text fields plus jenis, collapsed the same way — `combine`
+     * only ships typed overloads up to 5 flows, and this form has 9 leaf flows. */
+    private data class TextFields(val jenis: String, val keterangan: String, val catatan: String)
+    private val textFields: Flow<TextFields> =
+        combine(jenis, keterangan, catatan) { j, k, c -> TextFields(j, k, c) }
+
+    private val amountAndText: Flow<Pair<Pair<String, Int>, TextFields>> =
+        combine(amount, textFields) { a, t -> a to t }
 
     private val draft: Flow<Draft> =
         combine(
-            amountJenisKeterangan,
+            amountAndText,
             tanggalEpochDay,
             waktuMenit,
             walletId,
             walletTujuanId,
-        ) { (a, j, k), tanggal, waktu, wallet, walletTujuan ->
+        ) { (a, t), tanggal, waktu, wallet, walletTujuan ->
             Draft(
                 nominal = a.first,
                 cursor = a.second,
-                jenis = j,
-                keterangan = k,
+                jenis = t.jenis,
+                keterangan = t.keterangan,
+                catatan = t.catatan,
                 tanggalEpochDay = tanggal,
                 waktuMenit = waktu,
                 walletId = wallet,
@@ -196,7 +264,6 @@ class CatatViewModel @Inject constructor(
     ) { wallets, form, saving ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
         val jenis = Jenis.valueOf(form.jenis)
-        val nominal = form.nominal.toLongOrNull() ?: 0L
         // "Hari ini" reads better than the date spelled out, and is what the
         // collapsed row shows before it's touched — the underlying epoch day
         // is unchanged either way.
@@ -206,6 +273,15 @@ class CatatViewModel @Inject constructor(
         // it drifts forward while the form sits open, same as it will read
         // once actually saved.
         val jamMenit = form.waktuMenit ?: (LocalTime.now(time.clock).toSecondOfDay() / 60)
+        // Preview of the picker selection only — shows the picked date and clock
+        // regardless of past/future. The stored couple is decided in catatJadwal
+        // at save time.
+        val ringkasMillis = tanggal.atTime(LocalTime.ofSecondOfDay(jamMenit * 60L))
+            .atZone(time.zone()).toInstant().toEpochMilli()
+        // Package G: only ever fires for today's own upcoming time — never
+        // stacked with "Hari ini" (that string is a same-day label already,
+        // not dayBadge's off-day one), so there's no double-badging to guard.
+        val lagi = waktuLagi(null, ringkasMillis, time.nowMillis(), time.today(), time.zone())
         // Cash is the default because this screen exists for cash. The other
         // wallets are still offered: a missed notification has to be
         // recordable by hand, or the ledger stops reconciling.
@@ -213,37 +289,18 @@ class CatatViewModel @Inject constructor(
             ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
             ?: wallets.firstOrNull()?.wallet?.id
 
-        val saldoPreview = if (nominal <= 0L) {
-            emptyList()
-        } else if (jenis == Jenis.PINDAH_DOMPET) {
-            listOfNotNull(
-                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
-                },
-                wallets.firstOrNull { it.wallet.id == form.walletTujuanId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnDestination(nominal))}"
-                },
-            )
-        } else {
-            listOfNotNull(
-                wallets.firstOrNull { it.wallet.id == resolvedWalletId }?.let {
-                    "Saldo ${it.wallet.nama} jadi ${Rupiah.approx(it.saldo + jenis.effectOnSource(nominal))}"
-                },
-            )
-        }
-
         CatatUiState(
             nominalText = form.nominal,
             cursor = form.cursor,
             jenis = jenis,
             keterangan = form.keterangan,
+            catatan = form.catatan,
             tanggalEpochDay = form.tanggalEpochDay,
             waktuMenit = form.waktuMenit,
-            jamRingkas = "$jamHari, ${formatClock(minutesToMillisOnDate(tanggal, jamMenit), time.zone())}",
+            jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}" + (lagi?.let { " ($it)" } ?: ""),
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,
-            saldoPreview = saldoPreview,
             menyimpan = saving,
         )
     }.stateIn(
@@ -288,6 +345,18 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_CURSOR] = index.coerceIn(0, nominal.value.length)
     }
 
+    /**
+     * The native-keyboard path: [raw] is the field's whole value after one
+     * edit, not a single keystroke, so the rules [insertDigit] enforces one
+     * key at a time (the digit cap, no meaningful leading zero) get re-applied
+     * to the full string instead.
+     */
+    fun setNominal(raw: String) {
+        val capped = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
+        savedState[KEY_NOMINAL] = capped
+        savedState[KEY_CURSOR] = capped.length
+    }
+
     private fun insert(digits: String) {
         val current = nominal.value
         val at = caret(current)
@@ -303,6 +372,10 @@ class CatatViewModel @Inject constructor(
 
     fun setKeterangan(value: String) {
         savedState[KEY_KETERANGAN] = value
+    }
+
+    fun setCatatan(value: String) {
+        savedState[KEY_CATATAN] = value
     }
 
     /** Picking a date never touches [waktuMenit] — back-dating the day and
@@ -339,11 +412,16 @@ class CatatViewModel @Inject constructor(
         val amount = state.nominalText.toLongOrNull() ?: return
 
         val tanggal = LocalDate.ofEpochDay(state.tanggalEpochDay)
-        // Left on "otomatis": the clock reading at the instant of saving, on
-        // the chosen date — not midnight, which would misrepresent when a
-        // same-day entry actually happened.
-        val waktuMillis = state.waktuMenit?.let { minutesToMillisOnDate(tanggal, it) }
-            ?: minutesToMillisOnDate(tanggal, LocalTime.now(time.clock).toSecondOfDay() / 60)
+        val today = time.today()
+        // §8.3 save semantics — counts by log day, real day transcribed. Pure
+        // and unit-tested in `CatatJadwal`.
+        val jadwal = catatJadwal(
+            tanggal = tanggal,
+            today = today,
+            menit = state.waktuMenit,
+            nowMenit = LocalTime.now(time.clock).toSecondOfDay() / 60,
+            zone = time.zone(),
+        )
 
         savedState[KEY_MENYIMPAN] = true
         viewModelScope.launch {
@@ -357,22 +435,25 @@ class CatatViewModel @Inject constructor(
                     // with "Tunai", which only repeated the wallet name back in
                     // the row. The list supplies a title at display time.
                     keterangan = state.keterangan.trim(),
-                    // Free-text notes are added later from the transaction
-                    // detail sheet, not at entry time — keterangan and catatan
-                    // stay separate (TDD), and Catat's confirmed field list is
-                    // nominal/deskripsi/tanggal/waktu only.
-                    catatan = null,
-                    waktu = waktuMillis,
+                    // Optional, unlike keterangan — a note is worth writing at
+                    // entry time when there's something to say, but most cash
+                    // spending has nothing worth adding. Still editable later
+                    // from the detail sheet either way.
+                    catatan = state.catatan.trim().ifBlank { null },
+                    waktu = jadwal.waktuMillis,
+                    tanggalTransaksi = jadwal.tanggalTransaksi,
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
                 )
             }.onSuccess {
                 // The row this draft came from now lives inside the Pindah entry
                 // just written. Leaving it in place would debit the source
                 // wallet a second time and still credit nothing on the other
-                // side — soft-deleted rather than left counting twice.
+                // side — soft-deleted rather than left counting twice. Read
+                // before resetDraft() clears KEY_UNMATCHED_ID.
                 unmatchedSourceId.value.takeIf { it.isNotBlank() }?.let { orphanId ->
                     runCatching { ledger.hapus(orphanId) }
                 }
+                resetDraft()
                 tersimpan.send(Unit)
             }.also {
                 savedState[KEY_MENYIMPAN] = false
@@ -380,11 +461,35 @@ class CatatViewModel @Inject constructor(
         }
     }
 
-    private fun minutesToMillisOnDate(date: LocalDate, menit: Int): Long =
-        date.atTime(LocalTime.ofSecondOfDay(menit.coerceIn(0, 1439) * 60L))
-            .atZone(time.zone())
-            .toInstant()
-            .toEpochMilli()
+    /**
+     * "Ya, buang" on the way out of the screen.
+     *
+     * Has to clear the stored draft, not merely navigate away: the form lives
+     * in [SavedStateHandle] and this ViewModel outlives a single visit, so
+     * leaving the fields in place would bring the discarded entry straight
+     * back on the next open — which is the opposite of what the user just
+     * asked for.
+     */
+    fun buangDraft() = resetDraft()
+
+    /**
+     * The backstack entry (and this ViewModel) is reused across separate Catat
+     * visits, not recreated — so without this, a fresh visit silently opens on
+     * the just-saved draft instead of a blank form (reported: "type 2, get
+     * 2000, like the previous entry is still held").
+     */
+    private fun resetDraft() {
+        savedState[KEY_NOMINAL] = ""
+        savedState[KEY_CURSOR] = 0
+        savedState[KEY_JENIS] = Jenis.KELUAR.name
+        savedState[KEY_KETERANGAN] = ""
+        savedState[KEY_CATATAN] = ""
+        savedState[KEY_TANGGAL] = time.today().toEpochDay()
+        savedState[KEY_WAKTU_MENIT] = null
+        savedState[KEY_WALLET] = null
+        savedState[KEY_WALLET_TUJUAN] = null
+        savedState[KEY_UNMATCHED_ID] = ""
+    }
 
     private companion object {
         const val MAX_DIGITS = 12
@@ -392,6 +497,7 @@ class CatatViewModel @Inject constructor(
         const val KEY_CURSOR = "cursor"
         const val KEY_JENIS = "jenis"
         const val KEY_KETERANGAN = "keterangan"
+        const val KEY_CATATAN = "catatan"
         const val KEY_TANGGAL = "tanggalEpochDay"
         const val KEY_WAKTU_MENIT = "waktuMenit"
         const val KEY_WALLET = "walletId"
