@@ -17,6 +17,7 @@ import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.dayBadge
 import com.nijika21.yourmoney.ui.format.displayKeterangan
 import com.nijika21.yourmoney.ui.format.formatClock
+import com.nijika21.yourmoney.ui.format.formatDay
 import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import com.nijika21.yourmoney.ui.format.formatSignedBare
@@ -52,6 +53,7 @@ data class DuplicateRowUi(
  * drift apart between screens.
  */
 data class HomeUiState(
+    val hariLabel: String = "",
     val totalSaldo: String = formatHero(0),
     val totalSaldoRaw: Long = 0L,
     val keluarHariIni: String = Rupiah.grouped(0),
@@ -236,6 +238,7 @@ class HomeViewModel @Inject constructor(
 
         val totalRaw = wallets.sumOf { it.saldo }
         HomeUiState(
+            hariLabel = formatDay(now, zone).replaceFirstChar { it.uppercase() },
             totalSaldo = formatHero(totalRaw),
             totalSaldoRaw = totalRaw,
             keluarHariIni = Rupiah.grouped(totals.keluar),

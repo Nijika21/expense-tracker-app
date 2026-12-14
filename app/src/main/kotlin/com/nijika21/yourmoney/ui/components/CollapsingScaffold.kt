@@ -81,6 +81,7 @@ fun CollapsingScreenScaffold(
     collapseRange: Dp = 56.dp,
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    uncollapsedTitle: (@Composable () -> Unit)? = null,
     collapsedTitle: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.(topInsetPadding: Dp) -> Unit,
 ) {
@@ -132,25 +133,41 @@ fun CollapsingScreenScaffold(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = dimens.gapXs)
-                        .graphicsLayer {
+                        .padding(horizontal = dimens.gapXs),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (uncollapsedTitle != null) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                val p = (collapseSource.scrollPx / collapseRangePx).coerceIn(0f, 1f)
+                                val t = (1f - (p / 0.55f)).coerceIn(0f, 1f)
+                                alpha = t
+                                translationY = -(1f - t) * 6.dp.toPx()
+                            },
+                        ) {
+                            uncollapsedTitle()
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.graphicsLayer {
                             val p = (collapseSource.scrollPx / collapseRangePx).coerceIn(0f, 1f)
                             val t = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
                             alpha = t
                             translationY = (1f - t) * 8.dp.toPx()
                         },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (collapsedTitle != null) {
-                        collapsedTitle()
-                    } else if (title.isNotEmpty()) {
-                        Text(
-                            text = title,
-                            style = type.rowTitle,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    ) {
+                        if (collapsedTitle != null) {
+                            collapsedTitle()
+                        } else if (title.isNotEmpty()) {
+                            Text(
+                                text = title,
+                                style = type.rowTitle,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 

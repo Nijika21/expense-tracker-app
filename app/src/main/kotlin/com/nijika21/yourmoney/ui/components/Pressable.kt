@@ -53,7 +53,7 @@ fun Modifier.pressable(
 
     val wash by animateColorAsState(
         targetValue = if (active) tint.copy(alpha = washAlpha) else Color.Transparent,
-        animationSpec = tween(durationMillis = 60),
+        animationSpec = tween(durationMillis = 140),
         label = "pressWash",
     )
 

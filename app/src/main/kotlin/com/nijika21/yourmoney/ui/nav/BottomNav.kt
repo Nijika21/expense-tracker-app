@@ -1,6 +1,7 @@
 package com.nijika21.yourmoney.ui.nav
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,12 +12,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -120,18 +121,18 @@ fun YourMoneyBottomNavOverlay(
     val latestOnShortcut by rememberUpdatedState(onShortcut)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Scrim & quick-action pills live in the same Window as the FAB so
+        // Scrim & unified popup card live in the same Window as the FAB so
         // continuous press-drag-release gestures never cancel across window bounds.
         AnimatedVisibility(
             visible = fabMenuOpen,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(140)),
+            enter = fadeIn(tween(YourMoneyMotion.COLOR_MS)),
+            exit = fadeOut(tween(220)),
             modifier = Modifier.fillMaxSize().zIndex(1f),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(colors.background.copy(alpha = 0.76f))
+                    .background(colors.background.copy(alpha = 0.72f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -143,47 +144,61 @@ fun YourMoneyBottomNavOverlay(
             )
         }
 
-        // Quick-action menu anchored cleanly above the raised FAB
+        // Unified elevated popup card anchored cleanly centered above the raised FAB
         AnimatedVisibility(
             visible = fabMenuOpen,
-            enter = fadeIn(tween(160)) +
-                slideInVertically(tween(220, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 6 } +
-                scaleIn(tween(220, easing = YourMoneyMotion.EmphasizedDecelerate), initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 1f)),
-            exit = fadeOut(tween(120)) +
-                slideOutVertically(tween(140)) { it / 6 } +
-                scaleOut(tween(140), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 1f)),
+            enter = fadeIn(tween(YourMoneyMotion.MODAL_EXIT_MS)) +
+                slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 5 } +
+                scaleIn(
+                    tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate),
+                    initialScale = 0.90f,
+                    transformOrigin = TransformOrigin(0.5f, 1f),
+                ),
+            exit = fadeOut(tween(220)) +
+                slideOutVertically(tween(YourMoneyMotion.MODAL_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it / 6 } +
+                scaleOut(
+                    tween(YourMoneyMotion.MODAL_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate),
+                    targetScale = 0.92f,
+                    transformOrigin = TransformOrigin(0.5f, 1f),
+                ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = dimens.navHeight + dimens.fabSize / 2 + dimens.gapL)
+                .padding(bottom = dimens.navHeight + dimens.fabSize / 2 + dimens.gapM)
                 .zIndex(2f),
         ) {
+            val shapes = YourMoneyTheme.shapes
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+                modifier = Modifier
+                    .width(248.dp)
+                    .background(colors.card, shapes.card)
+                    .border(dimens.hairline, colors.borderStrong, shapes.card)
+                    .clip(shapes.card),
             ) {
-                FabShortcut.entries.forEach { shortcut ->
+                val shortcuts = FabShortcut.entries
+                shortcuts.forEachIndexed { index, shortcut ->
+                    if (index > 0) RowDivider()
                     val highlighted = hoveredShortcut == shortcut
                     val showDot = shortcut == FabShortcut.JAWAB_PENGINGAT && pendingReminderCount > 0
-                    val scale by animateFloatAsState(
-                        targetValue = if (highlighted) 1.06f else 1f,
-                        animationSpec = YourMoneyMotion.snappySpringFloat,
-                        label = "shortcutScale",
+                    val rowBg by animateColorAsState(
+                        targetValue = if (highlighted) colors.cardElevated else Color.Transparent,
+                        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+                        label = "shortcutRowBg",
+                    )
+                    val contentTint by animateColorAsState(
+                        targetValue = if (highlighted) colors.accentLime else colors.textPrimary,
+                        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+                        label = "shortcutRowTint",
                     )
 
                     Row(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .onGloballyPositioned { shortcutBounds[shortcut] = it.boundsInRoot() }
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .heightIn(min = dimens.touchTarget)
+                            .heightIn(min = dimens.rowMinHeight)
                             .pressable(
-                                shape = YourMoneyTheme.shapes.control,
-                                fill = if (highlighted) colors.cardElevated else colors.card,
-                                border = if (highlighted) colors.accentLime else colors.borderStrong,
-                                scaleDown = 0.97f,
+                                fill = rowBg,
+                                scaleDown = 1f,
                                 onClick = {
                                     haptics.confirm()
                                     hoveredShortcut = null
@@ -196,14 +211,15 @@ fun YourMoneyBottomNavOverlay(
                     ) {
                         YmIcon(
                             icon = shortcut.icon,
-                            tint = if (highlighted) colors.accentLime else colors.textPrimary,
+                            tint = contentTint,
                             size = 20.dp,
                         )
                         Spacer(Modifier.width(dimens.gapM))
                         Text(
                             text = shortcut.label,
                             style = YourMoneyTheme.typography.rowTitle,
-                            color = if (highlighted) colors.accentLime else colors.textPrimary,
+                            color = contentTint,
+                            modifier = Modifier.weight(1f),
                         )
                         if (showDot) {
                             Spacer(Modifier.width(dimens.gapS))

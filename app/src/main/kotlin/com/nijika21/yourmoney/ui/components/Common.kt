@@ -278,7 +278,7 @@ fun DangerButton(
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            color = colors.accentLimeInk,
+            color = colors.keluarInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

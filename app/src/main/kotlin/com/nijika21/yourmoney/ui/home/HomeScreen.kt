@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.home
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +73,15 @@ fun HomeScreen(
                 onClick = onOpenReminder,
             )
         },
+        uncollapsedTitle = {
+            if (state.hariLabel.isNotEmpty()) {
+                Text(
+                    text = state.hariLabel,
+                    style = type.rowTitle,
+                    color = colors.textSecondary,
+                )
+            }
+        },
         collapsedTitle = {
             Column {
                 Text("Total saldo", style = type.rowMeta, color = colors.textSecondary)
@@ -94,43 +104,48 @@ fun HomeScreen(
         ) {
             item(key = "hero") {
                 Spacer(Modifier.height(dimens.gapS))
-                Text("Total saldo", style = type.heroLabel, color = colors.textSecondary)
-                Spacer(Modifier.height(dimens.gapXs))
-                RollingMoneyText(
-                    formatted = state.totalSaldo,
-                    rawValue = state.totalSaldoRaw,
-                    loading = state.loading,
-                    style = type.displayMoney,
-                    color = colors.textPrimary,
-                )
-                Spacer(Modifier.height(dimens.gapL))
-            }
-
-            item(key = "stats") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.card, shapes.card)
+                        .border(dimens.hairline, colors.border, shapes.card)
+                        .padding(dimens.cardPadding),
                 ) {
-                    StatCard(
-                        label = "Masuk",
-                        value = state.masukHariIni,
-                        rawValue = state.masukHariIniRaw,
+                    Text("Total saldo", style = type.heroLabel, color = colors.textSecondary)
+                    Spacer(Modifier.height(dimens.gapXs))
+                    RollingMoneyText(
+                        formatted = state.totalSaldo,
+                        rawValue = state.totalSaldoRaw,
                         loading = state.loading,
-                        valueColor = colors.masuk,
-                        modifier = Modifier.weight(1f),
+                        style = type.displayMoney,
+                        color = colors.textPrimary,
                     )
-                    StatCard(
-                        label = "Keluar",
-                        value = state.keluarHariIni,
-                        rawValue = state.keluarHariIniRaw,
-                        loading = state.loading,
-                        valueColor = colors.keluar,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                state.koreksiHariIni?.let {
-                    Spacer(Modifier.height(dimens.gapS))
-                    Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
+                    Spacer(Modifier.height(dimens.cardPadding))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                    ) {
+                        StatCard(
+                            label = "Masuk",
+                            value = state.masukHariIni,
+                            rawValue = state.masukHariIniRaw,
+                            loading = state.loading,
+                            valueColor = colors.masuk,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatCard(
+                            label = "Keluar",
+                            value = state.keluarHariIni,
+                            rawValue = state.keluarHariIniRaw,
+                            loading = state.loading,
+                            valueColor = colors.keluar,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    state.koreksiHariIni?.let {
+                        Spacer(Modifier.height(dimens.gapM))
+                        Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
+                    }
                 }
                 Spacer(Modifier.height(dimens.gapL))
             }
@@ -226,9 +241,9 @@ private fun StatCard(
     val dimens = YourMoneyTheme.dimens
     Column(
         modifier = modifier
-            .background(colors.card, YourMoneyTheme.shapes.card)
-            .padding(dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+            .background(colors.surface, YourMoneyTheme.shapes.controlCompact)
+            .padding(dimens.gapM),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
     ) {
         Text(label.uppercase(), style = type.statLabel, color = colors.textSecondary)
         RollingMoneyText(

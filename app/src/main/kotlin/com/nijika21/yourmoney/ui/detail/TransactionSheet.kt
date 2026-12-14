@@ -313,7 +313,7 @@ fun TransactionDetail(
             targetState = state.dirty,
             transitionSpec = {
                 fadeIn(tween(YourMoneyMotion.SHEET_SWAP_MS)) togetherWith
-                    fadeOut(tween(140))
+                    fadeOut(tween(220))
             },
             label = "detailPrimaryAction",
         ) { isDirty ->
@@ -328,12 +328,10 @@ fun TransactionDetail(
                     enabled = state.bisaSimpan,
                 )
             } else {
-                SecondaryButton(
+                DangerButton(
                     text = "Hapus",
                     shape = shapes.controlCompact,
                     onClick = { mintaKonfirmasi = true },
-                    borderColor = colors.danger,
-                    textColor = colors.danger,
                 )
             }
         }

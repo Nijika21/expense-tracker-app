@@ -113,11 +113,11 @@ fun YourMoneyNavGraph(
 
     val subEnter = {
         slideInHorizontally(tween(YourMoneyMotion.ROUTE_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 4 } +
-            fadeIn(tween(200))
+            fadeIn(tween(YourMoneyMotion.COLOR_MS))
     }
     val subExit = {
         slideOutHorizontally(tween(YourMoneyMotion.ROUTE_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it / 4 } +
-            fadeOut(tween(160))
+            fadeOut(tween(240))
     }
 
     NavHost(
@@ -153,7 +153,9 @@ fun YourMoneyNavGraph(
                 if (fabMenuOpen) {
                     fabMenuOpen = false
                 } else {
-                    scope.launch { pagerState.animateScrollToPage(0) }
+                    scope.launch {
+                        pagerState.animateScrollToPage(0, animationSpec = YourMoneyMotion.pagerTabSpring)
+                    }
                 }
             }
 
@@ -208,7 +210,12 @@ fun YourMoneyNavGraph(
                     pendingReminderCount = reminderPromptState.pendingCount,
                     fabMenuOpen = fabMenuOpen,
                     onSelectTab = { tab ->
-                        scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                tab.ordinal,
+                                animationSpec = YourMoneyMotion.pagerTabSpring,
+                            )
+                        }
                     },
                     onCatatTap = { navController.navigate(Destination.catat()) },
                     onFabMenuOpenChange = { fabMenuOpen = it },
@@ -385,11 +392,12 @@ fun YourMoneyNavGraph(
                 },
             ),
             enterTransition = {
-                slideInVertically(tween(280, easing = YourMoneyMotion.EmphasizedDecelerate)) { it } +
-                    fadeIn(tween(180))
+                slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it } +
+                    fadeIn(tween(YourMoneyMotion.COLOR_MS))
             },
             popExitTransition = {
-                slideOutVertically(tween(220, easing = YourMoneyMotion.EmphasizedAccelerate)) { it }
+                slideOutVertically(tween(YourMoneyMotion.MODAL_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it } +
+                    fadeOut(tween(220))
             },
         ) {
             val viewModel: CatatViewModel = hiltViewModel()
