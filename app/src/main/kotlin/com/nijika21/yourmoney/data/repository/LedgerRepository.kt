@@ -235,6 +235,67 @@ class LedgerRepository @Inject constructor(
             absorbed = merge.absorbed.toEntity(),
         )
 
+    /**
+     * User-initiated transfer link: merges an opposite-direction pair (one KELUAR,
+     * one MASUK on different wallets) into a single `PINDAH_DOMPET` plus optional
+     * [biayaAdmin]. Preserves the OTOMATIS row's provenance when one half came from
+     * a notification so a parser sweep never re-creates it.
+     */
+    suspend fun gabungkanPindahDompet(
+        firstId: String,
+        secondId: String,
+        biayaAdmin: Long,
+        keterangan: String,
+    ): Boolean {
+        if (firstId == secondId) return false
+        val first = transactionDao.byId(firstId)?.toDomain() ?: return false
+        val second = transactionDao.byId(secondId)?.toDomain() ?: return false
+        if (first.isDeleted || second.isDeleted) return false
+        if (first.walletId == second.walletId) return false
+
+        val (outTx, inTx) = when {
+            first.jenis == Jenis.KELUAR && second.jenis == Jenis.MASUK -> first to second
+            first.jenis == Jenis.MASUK && second.jenis == Jenis.KELUAR -> second to first
+            else -> return false
+        }
+
+        val now = time.nowMillis()
+        val groupId = outTx.groupId ?: inTx.groupId ?: UUID.randomUUID().toString()
+        val transferNominal = minOf(outTx.nominal, inTx.nominal)
+        val effectiveBiaya = if (outTx.walletId == WalletIds.TUNAI) 0L else biayaAdmin.coerceAtLeast(0L)
+        val combinedNote = listOfNotNull(outTx.catatan, inTx.catatan)
+            .distinct()
+            .joinToString(" · ")
+            .takeIf { it.isNotBlank() }
+
+        // Keep the automatic notification row as survivor when available so rawNotificationId
+        // remains anchored to the merged transfer.
+        val survivor = if (inTx.sumber == Sumber.OTOMATIS && outTx.sumber == Sumber.MANUAL) inTx else outTx
+        val victim = if (survivor.id == outTx.id) inTx else outTx
+
+        val pindah = survivor.copy(
+            jenis = Jenis.PINDAH_DOMPET,
+            nominal = transferNominal,
+            biayaAdmin = effectiveBiaya,
+            walletId = outTx.walletId,
+            walletTujuanId = inTx.walletId,
+            keterangan = keterangan,
+            catatan = combinedNote,
+            matchState = MatchState.MATCHED,
+            groupId = groupId,
+            editedAt = now,
+        )
+        val absorbed = victim.copy(
+            matchState = MatchState.MATCHED,
+            groupId = groupId,
+            deletedAt = now,
+            editedAt = now,
+        )
+        require(pindah.movesMoneyCoherently) { "merged transfer must have a destination wallet" }
+        transactionDao.applyMerge(pindah.toEntity(), absorbed.toEntity())
+        return true
+    }
+
     /** Note-only write (§6.8). Deliberately its own query rather than a full row
      * update: a re-parse rewrites `keterangan`, and the note must survive that
      * untouched. Sharing an update path between the two is how notes get wiped.

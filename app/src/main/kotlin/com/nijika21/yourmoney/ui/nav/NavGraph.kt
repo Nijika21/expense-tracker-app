@@ -127,6 +127,7 @@ fun YourMoneyNavGraph(
                     catatanDraft = catatanDraft,
                     onSetNominal = sheetViewModel::setNominal,
                     onSetBiayaAdmin = sheetViewModel::setBiayaAdmin,
+                    onSambungkanPindah = sheetViewModel::sambungkanPindah,
                     onCatatan = sheetViewModel::setCatatan,
                     onSetWallet = sheetViewModel::setWalletId,
                     onSetWaktu = sheetViewModel::setWaktu,

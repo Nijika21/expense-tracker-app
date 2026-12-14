@@ -8,6 +8,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.cashentry.CatatJadwal
 import com.nijika21.yourmoney.ui.cashentry.WalletChoice
@@ -25,9 +26,24 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import java.time.LocalDate
 import java.time.LocalTime
 import javax.inject.Inject
+
+/** A candidate opposite-direction transaction from another wallet for manual Pindah Dompet linking. */
+data class LinkCandidateUi(
+    val id: String,
+    val keterangan: String,
+    val walletAndTime: String,
+    val amount: String,
+    val jenis: Jenis,
+    val sourceNama: String,
+    val destNama: String,
+    val transferNominal: String,
+    val suggestedBiayaDigits: String,
+    val bisaBiaya: Boolean,
+)
 
 data class TransactionSheetState(
     val id: String? = null,
@@ -41,6 +57,9 @@ data class TransactionSheetState(
     val biayaAdminDraft: String = "",
     /** True for any non-cash transaction (manual or automatic), false for Tunai. */
     val biayaBisaDiedit: Boolean = false,
+    /** True for plain MASUK/KELUAR rows that can be merged with a partner into PINDAH_DOMPET. */
+    val bisaSambungkanPindah: Boolean = false,
+    val kandidatPindah: List<LinkCandidateUi> = emptyList(),
     val jenis: Jenis = Jenis.KELUAR,
     /** Display value of the tapped wallet — draft-aware (§8.4). */
     val walletNama: String = "",
@@ -150,6 +169,7 @@ class TransactionSheetViewModel @Inject constructor(
     /** Live note draft — collected separately so the field updates instantly. */
     val draft: StateFlow<String> = savedState.getStateFlow(KEY_DRAFT, "")
     private val walletFlow = ledger.observeWallets()
+    private val recentFlow = ledger.observeRecent(limit = 60)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val transaction = openId.flatMapLatest { id ->
@@ -159,11 +179,11 @@ class TransactionSheetViewModel @Inject constructor(
     private val draftAmounts = combine(draftNominal, draftBiayaAdmin) { n, b -> Pair(n, b) }
 
     val state: StateFlow<TransactionSheetState> = combine(
-        combine(transaction, walletFlow) { tx, wallets -> Pair(tx, wallets) },
+        combine(transaction, walletFlow, recentFlow) { tx, wallets, recent -> Triple(tx, wallets, recent) },
         combine(draftWallet, draftEpochDay, draftMenit, draft, draftAmounts) { w, d, m, c, (n, b) ->
             Edits(w, d, m, c, n, b)
         },
-    ) { (tx, wallets), edits ->
+    ) { (tx, wallets, recent), edits ->
         if (tx == null) return@combine TransactionSheetState()
 
         val zone = time.zone()
@@ -184,6 +204,48 @@ class TransactionSheetViewModel @Inject constructor(
         val effBiayaText = edits.biayaAdmin ?: if (tx.biayaAdmin > 0L) tx.biayaAdmin.toString() else ""
         val nominalBisaDiedit = tx.sumber == Sumber.MANUAL
         val biayaBisaDiedit = effWallet != WalletIds.TUNAI
+        val bisaSambungkanPindah = tx.jenis == Jenis.MASUK || tx.jenis == Jenis.KELUAR
+
+        val kandidatPindah = if (bisaSambungkanPindah) {
+            val wantedJenis = if (tx.jenis == Jenis.KELUAR) Jenis.MASUK else Jenis.KELUAR
+            recent.asSequence()
+                .filter { cand ->
+                    cand.id != tx.id &&
+                        !cand.isDeleted &&
+                        cand.jenis == wantedJenis &&
+                        cand.walletId != tx.walletId
+                }
+                .sortedBy { abs(it.waktu - tx.waktu) }
+                .take(15)
+                .map { cand ->
+                    val (outTx, inTx) = if (tx.jenis == Jenis.KELUAR) tx to cand else cand to tx
+                    val diffFee = (outTx.nominal - inTx.nominal).coerceAtLeast(0L) +
+                        outTx.biayaAdmin + inTx.biayaAdmin
+                    val transferNom = minOf(outTx.nominal, inTx.nominal)
+                    val srcNama = namaOf(outTx.walletId) ?: outTx.walletId
+                    val dstNama = namaOf(inTx.walletId) ?: inTx.walletId
+                    val candWalletNama = namaOf(cand.walletId) ?: cand.walletId
+                    LinkCandidateUi(
+                        id = cand.id,
+                        keterangan = displayKeterangan(cand.keterangan, cand.jenis),
+                        walletAndTime = "$candWalletNama · ${formatDateTime(cand.waktu, zone)}",
+                        amount = formatRowAmount(cand.jenis, cand.nominal),
+                        jenis = cand.jenis,
+                        sourceNama = srcNama,
+                        destNama = dstNama,
+                        transferNominal = Rupiah.format(transferNom),
+                        suggestedBiayaDigits = if (outTx.walletId != WalletIds.TUNAI && diffFee > 0L) {
+                            diffFee.toString()
+                        } else {
+                            ""
+                        },
+                        bisaBiaya = outTx.walletId != WalletIds.TUNAI,
+                    )
+                }
+                .toList()
+        } else {
+            emptyList()
+        }
 
         val dirty = editsDirty(edits, tx, zone)
         val nominalValid = !nominalBisaDiedit || (effNominalText.toLongOrNull() ?: 0L) > 0L
@@ -201,6 +263,8 @@ class TransactionSheetViewModel @Inject constructor(
             nominalBisaDiedit = nominalBisaDiedit,
             biayaAdminDraft = effBiayaText,
             biayaBisaDiedit = biayaBisaDiedit,
+            bisaSambungkanPindah = bisaSambungkanPindah,
+            kandidatPindah = kandidatPindah,
             jenis = tx.jenis,
             walletNama = namaOf(effWallet) ?: effWallet,
             walletTujuanNama = namaOf(tx.walletTujuanId),
@@ -306,6 +370,22 @@ class TransactionSheetViewModel @Inject constructor(
      * [buangPerubahan] instead.
      */
     fun dismiss() = close()
+
+    fun sambungkanPindah(partnerId: String, biayaAdminDigits: String) {
+        val id = openId.value ?: return
+        val candidate = state.value.kandidatPindah.firstOrNull { it.id == partnerId } ?: return
+        val biaya = biayaAdminDigits.filter { it.isDigit() }.toLongOrNull() ?: 0L
+        val label = "${candidate.sourceNama} \u2192 ${candidate.destNama}"
+        viewModelScope.launch {
+            val merged = ledger.gabungkanPindahDompet(
+                firstId = id,
+                secondId = partnerId,
+                biayaAdmin = biaya,
+                keterangan = label,
+            )
+            if (merged) close()
+        }
+    }
 
     fun hapus() {
         val id = openId.value ?: return

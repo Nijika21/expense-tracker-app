@@ -65,6 +65,7 @@ fun TransactionSheetHost(
     catatanDraft: String,
     onSetNominal: (String) -> Unit,
     onSetBiayaAdmin: (String) -> Unit,
+    onSambungkanPindah: (String, String) -> Unit,
     onCatatan: (String) -> Unit,
     onSetWallet: (String) -> Unit,
     onSetWaktu: (LocalDate, Int?) -> Unit,
@@ -75,12 +76,10 @@ fun TransactionSheetHost(
 ) {
     if (!state.terbuka) return
 
-    // §8.4 dirty-dismiss. One question, not the two-step chain this used to be:
-    // saving already has its own button in the sheet, so the prompt only has to
-    // ask whether the edits go in the bin.
     var mintaBuang by remember { mutableStateOf(false) }
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
+    var pilihPasangan by remember { mutableStateOf(false) }
 
     // Read through a live State: `confirmValueChange` is captured once when the
     // sheet state is first created, so closing over `state.dirty` directly would
@@ -118,9 +117,10 @@ fun TransactionSheetHost(
                 // a stray tap must never be able to throw edits away. The dirty-
                 // dismiss prompt is its own AlertDialog now, with its own scrim,
                 // so it isn't part of this sheet's dismiss routing anymore.
-                pilihDompet || pilihWaktu -> {
+                pilihDompet || pilihWaktu || pilihPasangan -> {
                     pilihDompet = false
                     pilihWaktu = false
+                    pilihPasangan = false
                 }
                 // Closing while dirty asks first, cheap when clean.
                 state.dirty -> mintaBuang = true
@@ -139,6 +139,7 @@ fun TransactionSheetHost(
             onCatatan = onCatatan,
             onPilihDompet = { pilihDompet = true },
             onPilihWaktu = { pilihWaktu = true },
+            onPilihPasangan = { pilihPasangan = true },
             onSimpanPerubahan = onSimpanPerubahan,
             onHapus = onHapus,
         )
@@ -174,6 +175,17 @@ fun TransactionSheetHost(
             onDismiss = { pilihWaktu = false },
         )
     }
+
+    if (pilihPasangan) {
+        SambungkanPindahSheet(
+            candidates = state.kandidatPindah,
+            onConfirm = { partnerId, biayaDigits ->
+                pilihPasangan = false
+                onSambungkanPindah(partnerId, biayaDigits)
+            },
+            onDismiss = { pilihPasangan = false },
+        )
+    }
 }
 
 @Composable
@@ -185,6 +197,7 @@ fun TransactionDetail(
     onCatatan: (String) -> Unit,
     onPilihDompet: () -> Unit,
     onPilihWaktu: () -> Unit,
+    onPilihPasangan: () -> Unit,
     onSimpanPerubahan: () -> Unit,
     onHapus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -272,6 +285,14 @@ fun TransactionDetail(
             BiayaEditRow(
                 digits = state.biayaAdminDraft,
                 onDigitsChange = onSetBiayaAdmin,
+            )
+        }
+
+        if (state.bisaSambungkanPindah) {
+            EditableRow(
+                label = "Pindah dompet",
+                value = if (state.kandidatPindah.isEmpty()) "Belum ada pasangan" else "Sambungkan",
+                onClick = onPilihPasangan,
             )
         }
 
@@ -543,6 +564,116 @@ private fun BiayaEditRow(
                 .weight(2f)
                 .onFocusChanged { focused = it.isFocused },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SambungkanPindahSheet(
+    candidates: List<LinkCandidateUi>,
+    onConfirm: (partnerId: String, biayaDigits: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    var picked by remember { mutableStateOf<LinkCandidateUi?>(null) }
+    var biayaDigits by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = YourMoneyTheme.shapes.sheet,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimens.screenPadding)
+                .imePadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+        ) {
+            val selected = picked
+            if (selected == null) {
+                Text("Sambungkan pindah dompet", style = type.screenTitle, color = colors.textPrimary)
+                Text(
+                    "Pilih transaksi pasangan dari dompet lain untuk digabung jadi satu pindah dompet.",
+                    style = type.caption,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.height(dimens.gapS))
+                if (candidates.isEmpty()) {
+                    Text(
+                        "Belum ada transaksi lawan arah dari dompet lain yang bisa disambungkan.",
+                        style = type.body,
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(vertical = dimens.gapL),
+                    )
+                } else {
+                    candidates.forEach { cand ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) {
+                                    picked = cand
+                                    biayaDigits = cand.suggestedBiayaDigits
+                                }
+                                .padding(vertical = dimens.gapS),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    cand.keterangan,
+                                    style = type.rowTitle,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    cand.walletAndTime,
+                                    style = type.rowMeta,
+                                    color = colors.textMuted,
+                                )
+                            }
+                            Text(
+                                cand.amount,
+                                style = type.bodyMoney,
+                                color = jenisColor(cand.jenis),
+                                modifier = Modifier.padding(start = dimens.gapS),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text("Gabungkan jadi pindah dompet", style = type.screenTitle, color = colors.textPrimary)
+                Spacer(Modifier.height(dimens.gapXs))
+                DetailRow("Dari", selected.sourceNama)
+                DetailRow("Ke", selected.destNama)
+                DetailRow("Nominal pindah", selected.transferNominal)
+                if (selected.bisaBiaya) {
+                    BiayaEditRow(
+                        digits = biayaDigits,
+                        onDigitsChange = { raw ->
+                            biayaDigits = raw.filter { it.isDigit() }.trimStart('0').take(12)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(dimens.gapM))
+                PrimaryButton(
+                    text = "Gabungkan",
+                    onClick = { onConfirm(selected.id, biayaDigits) },
+                    shape = YourMoneyTheme.shapes.ctaLime,
+                )
+                SecondaryButton(
+                    text = "Pilih transaksi lain",
+                    onClick = { picked = null },
+                )
+            }
+            Spacer(Modifier.height(dimens.gapXl))
+        }
     }
 }
 
