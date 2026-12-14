@@ -207,7 +207,7 @@ fun BackupRestoreSheetHost(
                             Text("Siap dipulihkan", style = type.caption, color = colors.masuk)
                             Text(state.previewSummary, style = type.rowTitle, color = colors.textPrimary)
                             Text(
-                                "Data dompet dan transaksi saat ini akan digantikan dengan isi backup.",
+                                "Data dompet dan transaksi saat ini akan diganti dengan isi backup.",
                                 style = type.caption,
                                 color = colors.textSecondary,
                             )

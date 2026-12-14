@@ -136,11 +136,19 @@ fun AddCustomWalletSheet(
                 )
             }
 
-            Text(
-                "Dicatat manual. Bisa dinonaktifkan kapan saja di Dompet.",
-                style = type.caption,
-                color = colors.textMuted,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.card, shapes.controlCompact)
+                    .border(dimens.hairline, colors.border, shapes.controlCompact)
+                    .padding(dimens.gapM),
+            ) {
+                Text(
+                    text = "Pencatatan otomatis baru mendukung BCA, GoPay, OVO, dan ShopeePay. Transaksi di dompet ini dicatat manual.",
+                    style = type.caption,
+                    color = colors.textSecondary,
+                )
+            }
 
             errorText?.let { err ->
                 Text(err, style = type.caption, color = colors.danger)

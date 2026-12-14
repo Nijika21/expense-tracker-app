@@ -168,7 +168,7 @@ fun ChangeOrResetPinScreen(
             text = when (step) {
                 0 -> "Masukkan PIN saat ini untuk melanjutkan"
                 1 -> "Buat PIN 6 digit untuk membuka aplikasi"
-                else -> if (weakWarning) "PIN ini mudah ditebak, namun tetap dapat digunakan." else "Masukkan kembali PIN 6 digit yang sama"
+                else -> if (weakWarning) "PIN ini mudah ditebak, tapi tetap bisa dipakai." else "Masukkan kembali PIN 6 digit yang sama"
             },
             style = type.rowMeta,
             color = if (weakWarning && step == 2) colors.warning else colors.textSecondary,
@@ -283,7 +283,7 @@ fun SetupPinWithRecoveryScreen(
             Spacer(Modifier.height(dimens.gapS))
             Text(
                 text = if (step == 1 && weakWarning) {
-                    "PIN ini mudah ditebak, namun tetap dapat digunakan."
+                    "PIN ini mudah ditebak, tapi tetap bisa dipakai."
                 } else {
                     subtitle
                 },

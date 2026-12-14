@@ -234,12 +234,17 @@ fun ManageWalletsSheetHost(
                         color = colors.accentLime,
                         modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "Manual",
+                        style = type.caption,
+                        color = colors.textMuted,
+                    )
                 }
             }
 
             Spacer(Modifier.height(dimens.gapM))
             Text(
-                text = "Tunai selalu aktif. Dompet nonaktif disembunyikan, riwayat tetap aman.",
+                text = "Tunai selalu aktif. Dompet nonaktif disembunyikan tanpa menghapus riwayat.",
                 style = type.caption,
                 color = colors.textMuted,
             )
@@ -378,7 +383,7 @@ private fun WalletDetail(
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             Text("SALDO AWAL", style = type.sectionTitle, color = colors.textSecondary)
             Text(
-                "Saldo awal sebelum mulai menggunakan aplikasi.",
+                "Saldo awal sebelum mulai mencatat.",
                 style = type.caption,
                 color = colors.textMuted,
             )

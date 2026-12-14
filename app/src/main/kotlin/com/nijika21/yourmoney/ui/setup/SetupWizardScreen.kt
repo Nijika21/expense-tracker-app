@@ -405,13 +405,13 @@ private fun PageWelcome(
             }
 
             Text(
-                text = "Semua saldo, satu tempat.",
+                text = "Semua saldo dalam satu tempat",
                 style = type.screenTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                text = "Catat otomatis dari notifikasi bank dan e-wallet, tersimpan lokal.",
+                text = "Catat transaksi dari notifikasi bank dan e-wallet. Semua data disimpan di perangkat ini.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -596,10 +596,10 @@ private fun PageSelectWallets(
                 .verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(dimens.gapS))
-            Text("Dompet yang dipakai.", style = type.screenTitle, color = colors.textPrimary)
+            Text("Pilih dompet", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                text = "Tunai selalu aktif. Pilih akun yang ingin kamu catat.",
+                text = "Tunai selalu aktif. Pilih bank atau e-wallet yang digunakan.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -652,6 +652,11 @@ private fun PageSelectWallets(
                         color = colors.accentLime,
                         modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "Manual",
+                        style = type.caption,
+                        color = colors.textMuted,
+                    )
                 }
             }
         }
@@ -670,7 +675,7 @@ private fun PageSelectWallets(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Pakai tunai saja",
+                text = "Gunakan tunai saja",
                 style = type.label.copy(fontWeight = FontWeight.W600),
                 color = colors.textMuted,
             )
@@ -835,16 +840,16 @@ private fun PageAutoCapture(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = if (listenerGranted) "Notifikasi aktif." else "Catat otomatis.",
+                text = if (listenerGranted) "Akses notifikasi aktif" else "Pencatatan otomatis",
                 style = type.screenTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(dimens.gapS))
             Text(
                 text = if (listenerGranted) {
-                    "Transaksi bank dan e-wallet siap dicatat di perangkat ini."
+                    "Transaksi dari bank dan e-wallet siap dicatat otomatis."
                 } else {
-                    "Izinkan akses notifikasi agar transaksi bank dan e-wallet tercatat sendiri."
+                    "Izinkan akses notifikasi agar transaksi dari bank dan e-wallet tercatat otomatis."
                 },
                 style = type.body,
                 color = colors.textSecondary,
@@ -1098,7 +1103,7 @@ private fun PageSecurityPin(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = if (pinConfigured) "PIN siap digunakan." else "Kunci dengan PIN.",
+                text = if (pinConfigured) "PIN aktif" else "Kunci aplikasi dengan PIN",
                 style = type.screenTitle,
                 color = colors.textPrimary,
             )
@@ -1107,7 +1112,7 @@ private fun PageSecurityPin(
                 text = if (pinConfigured) {
                     "PIN 6 digit dan 3 pertanyaan pemulihan sudah tersimpan."
                 } else {
-                    "Opsional. Tambah kunci 6 digit beserta 3 pertanyaan pemulihan."
+                    "Lindungi aplikasi dengan PIN 6 digit dan 3 pertanyaan pemulihan. Bisa diatur nanti."
                 },
                 style = type.body,
                 color = colors.textSecondary,
@@ -1235,13 +1240,13 @@ private fun PageOpeningBalances(
                 .verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(dimens.gapS))
-            Text("Saldo awal.", style = type.screenTitle, color = colors.textPrimary)
+            Text("Saldo awal", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
                 text = if (state.restoredFromBackup) {
                     "Data backup siap digunakan."
                 } else {
-                    "Opsional. Bisa diubah kapan saja di Dompet."
+                    "Masukkan saldo saat ini untuk memulai. Bisa diubah kapan saja di Dompet."
                 },
                 style = type.body,
                 color = colors.textSecondary,
@@ -1331,7 +1336,7 @@ private fun PageOpeningBalances(
         val ctaLabel = when {
             state.finishing -> "Menyimpan\u2026"
             state.hasAnyOpeningBalance && !state.restoredFromBackup -> "Simpan & mulai"
-            else -> "Masuk ke Your Money"
+            else -> "Mulai gunakan"
         }
         PrimaryButton(
             text = ctaLabel,
