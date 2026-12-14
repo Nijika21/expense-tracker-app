@@ -2,6 +2,7 @@ package com.nijika21.yourmoney
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,13 +17,14 @@ import dagger.hilt.android.AndroidEntryPoint
  * in M7 — every entry point funnels through it, so there is exactly one shape of
  * graph and one path to test (§4).
  *
- * `FLAG_SECURE` is still not set here: it belongs to M7 (§6.1), and setting it now
- * would block the screenshots that make reviewing the captured corpus possible.
+ * `FLAG_SECURE` protects the Recents card and blocks screen capture like banking
+ * and e-wallet apps.
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
