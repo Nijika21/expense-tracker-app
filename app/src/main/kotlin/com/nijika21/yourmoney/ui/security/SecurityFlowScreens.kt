@@ -1,0 +1,556 @@
+package com.nijika21.yourmoney.ui.security
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.nijika21.yourmoney.data.security.RecoveryPair
+import com.nijika21.yourmoney.data.security.VerifyPinResult
+import com.nijika21.yourmoney.domain.security.PinCrypto
+import com.nijika21.yourmoney.domain.security.RecoveryMatcher
+import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
+import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
+import com.nijika21.yourmoney.ui.components.DangerButton
+import com.nijika21.yourmoney.ui.components.PrimaryButton
+import com.nijika21.yourmoney.ui.components.RowDivider
+import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.TonalButton
+import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rememberCollapseSource
+import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import kotlinx.coroutines.launch
+
+/** Change PIN (verifies current PIN first) or Reset PIN (after recovery verification). */
+@Composable
+fun ChangeOrResetPinScreen(
+    requireCurrentPin: Boolean,
+    onVerifyCurrentPin: suspend (String) -> VerifyPinResult,
+    onCommitNewPin: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val scope = rememberCoroutineScope()
+
+    var step by remember { mutableIntStateOf(if (requireCurrentPin) 0 else 1) }
+    var digits by remember { mutableStateOf("") }
+    var firstNewPin by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var weakWarning by remember { mutableStateOf(false) }
+    var shakeTick by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+
+    val heading = when (step) {
+        0 -> "PIN saat ini"
+        1 -> "Buat PIN baru"
+        else -> "Ulangi PIN baru"
+    }
+
+    fun handleDigit(ch: Char) {
+        if (busy || digits.length >= PinCrypto.PIN_LENGTH) return
+        val next = digits + ch
+        digits = next
+        errorText = null
+        if (next.length < PinCrypto.PIN_LENGTH) return
+
+        when (step) {
+            0 -> {
+                busy = true
+                scope.launch {
+                    val res = onVerifyCurrentPin(next)
+                    busy = false
+                    digits = ""
+                    when (res) {
+                        VerifyPinResult.Success -> step = 1
+                        is VerifyPinResult.Wrong -> {
+                            errorText = "PIN saat ini salah · sisa ${res.attemptsRemainingBeforeLockout}"
+                            shakeTick++
+                        }
+                        is VerifyPinResult.LockedOut -> {
+                            errorText = "Tunggu ${formatCountdown(res.remainingSeconds)}"
+                            shakeTick++
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                firstNewPin = next
+                weakWarning = PinCrypto.isWeakPin(next)
+                digits = ""
+                step = 2
+            }
+
+            else -> {
+                if (next == firstNewPin) {
+                    onCommitNewPin(next)
+                } else {
+                    digits = ""
+                    errorText = "PIN tidak cocok, coba lagi."
+                    shakeTick++
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            TonalButton(
+                text = "Kembali",
+                onClick = onBack,
+                shape = YourMoneyTheme.shapes.controlCompact,
+                modifier = Modifier.fillMaxWidth(0.36f),
+            )
+        }
+        Spacer(Modifier.height(dimens.gapXl))
+        Text(heading, style = type.screenTitle, color = colors.textPrimary)
+        Spacer(Modifier.height(dimens.gapS))
+        Text(
+            text = when (step) {
+                0 -> "Verifikasi PIN lama sebelum mengganti"
+                1 -> "6 angka untuk membuka Your Money"
+                else -> if (weakWarning) "PIN mudah ditebak, tapi tetap bisa dipakai" else "Masukkan 6 angka yang sama"
+            },
+            style = type.rowMeta,
+            color = if (weakWarning && step == 2) colors.warning else colors.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(dimens.gapL))
+        PinDotsRow(filledCount = digits.length, shakeTick = shakeTick)
+        Spacer(Modifier.height(dimens.gapM))
+        Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
+            errorText?.let {
+                Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        PinKeypad(
+            enabled = !busy,
+            showBiometric = false,
+            onDigit = ::handleDigit,
+            onBackspace = { if (digits.isNotEmpty()) digits = digits.dropLast(1) },
+            onBiometric = {},
+        )
+        Spacer(Modifier.height(dimens.gapM))
+    }
+}
+
+/** Recovery verification screen (`Lupa PIN`) with 3 fuzzy-matched answers and emergency data wipe. */
+@Composable
+fun RecoveryVerifyScreen(
+    state: RecoveryVerifyUiState,
+    onAnswerChange: (Int, String) -> Unit,
+    onSubmit: () -> Unit,
+    onEmergencyWipe: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val scrollState = rememberScrollState()
+    val collapseSource = rememberCollapseSource(scrollState)
+    var showWipeStep1 by remember { mutableStateOf(false) }
+    var wipeConfirmText by remember { mutableStateOf("") }
+
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Pulihkan PIN",
+        onBack = onBack,
+        modifier = modifier,
+    ) { topInset ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = dimens.screenPadding)
+                .navigationBarsPadding(),
+        ) {
+            Spacer(Modifier.height(topInset))
+            CollapsingLargeTitle("Pulihkan PIN", collapseSource)
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                "Jawab 3 pertanyaan pemulihan yang pernah kamu atur.",
+                style = type.body,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+
+            if (state.questions.size == 3) {
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                    state.questions.forEachIndexed { idx, q ->
+                        CardGroup(bordered = false) {
+                            Column(Modifier.padding(dimens.cardPadding)) {
+                                Text("Pertanyaan ${idx + 1}", style = type.caption, color = colors.textSecondary)
+                                Spacer(Modifier.height(dimens.gapXs))
+                                Text(q, style = type.rowTitle, color = colors.textPrimary)
+                            }
+                            RowDivider()
+                            BasicTextField(
+                                value = state.answers[idx],
+                                onValueChange = { onAnswerChange(idx, it) },
+                                singleLine = true,
+                                textStyle = type.body.copy(color = colors.textPrimary),
+                                cursorBrush = SolidColor(colors.accentLime),
+                                decorationBox = { inner ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = dimens.touchTarget)
+                                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        if (state.answers[idx].isEmpty()) {
+                                            Text("Jawaban kamu...", style = type.body, color = colors.textMuted)
+                                        }
+                                        inner()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapM))
+
+            if (state.lockoutRemainingSeconds > 0L) {
+                Text(
+                    "Coba lagi dalam ${formatCountdown(state.lockoutRemainingSeconds)}.",
+                    style = type.caption.copy(fontWeight = FontWeight.W600),
+                    color = colors.warning,
+                )
+                Spacer(Modifier.height(dimens.gapM))
+            } else if (state.errorText != null) {
+                Text(
+                    state.errorText,
+                    style = type.caption.copy(fontWeight = FontWeight.W600),
+                    color = colors.danger,
+                )
+                Spacer(Modifier.height(dimens.gapM))
+            }
+
+            PrimaryButton(
+                text = if (state.verifying) "Memeriksa…" else "Verifikasi",
+                enabled = !state.verifying && state.lockoutRemainingSeconds == 0L && state.questions.size == 3,
+                onClick = onSubmit,
+            )
+
+            Spacer(Modifier.height(dimens.gapL))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = dimens.touchTarget)
+                    .pressable(shape = shapes.controlCompact) {
+                        wipeConfirmText = ""
+                        showWipeStep1 = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Lupa semua jawaban? Reset total data",
+                    style = type.label.copy(fontWeight = FontWeight.W600),
+                    color = colors.danger,
+                )
+            }
+            Spacer(Modifier.height(dimens.gapXl))
+        }
+    }
+
+    if (showWipeStep1) {
+        AlertDialog(
+            onDismissRequest = { showWipeStep1 = false },
+            containerColor = colors.surface,
+            shape = shapes.dialog,
+            title = {
+                Text("Reset semua data?", style = type.screenTitle, color = colors.textPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                    Text(
+                        "Semua dompet, transaksi, dan PIN di HP ini akan dihapus permanen. Ketik HAPUS untuk lanjut.",
+                        style = type.body,
+                        color = colors.textSecondary,
+                    )
+                    BasicTextField(
+                        value = wipeConfirmText,
+                        onValueChange = { wipeConfirmText = it.uppercase() },
+                        singleLine = true,
+                        textStyle = type.rowTitle.copy(color = colors.danger),
+                        cursorBrush = SolidColor(colors.danger),
+                        decorationBox = { inner ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = dimens.touchTarget)
+                                    .background(colors.card, shapes.controlCompact)
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (wipeConfirmText.isEmpty()) {
+                                    Text("Ketik HAPUS", style = type.body, color = colors.textMuted)
+                                }
+                                inner()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                        SecondaryButton(
+                            text = "Batal",
+                            shape = shapes.controlCompact,
+                            onClick = { showWipeStep1 = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DangerButton(
+                            text = "Reset",
+                            shape = shapes.controlCompact,
+                            onClick = {
+                                if (wipeConfirmText.trim() == "HAPUS") {
+                                    showWipeStep1 = false
+                                    onEmergencyWipe()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+}
+
+/** Edit 3 recovery questions from Pengaturan. */
+@Composable
+fun EditRecoveryQuestionsScreen(
+    initialQuestions: List<String>,
+    onSave: (List<RecoveryPair>) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val scrollState = rememberScrollState()
+    val collapseSource = rememberCollapseSource(scrollState)
+
+    val questions = remember {
+        mutableStateListOf(
+            initialQuestions.getOrElse(0) { RecoveryMatcher.DEFAULT_QUESTIONS[0] },
+            initialQuestions.getOrElse(1) { RecoveryMatcher.DEFAULT_QUESTIONS[1] },
+            initialQuestions.getOrElse(2) { RecoveryMatcher.DEFAULT_QUESTIONS[2] },
+        )
+    }
+    val answers = remember { mutableStateListOf("", "", "") }
+    val validPairs = buildRecoveryPairsIfValid(questions, answers)
+
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Pertanyaan pemulihan",
+        onBack = onBack,
+        modifier = modifier,
+    ) { topInset ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = dimens.screenPadding)
+                .navigationBarsPadding(),
+        ) {
+            Spacer(Modifier.height(topInset))
+            CollapsingLargeTitle("Pertanyaan pemulihan", collapseSource)
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                "Dipakai kalau suatu saat lupa PIN. Tersimpan terenkripsi di HP ini.",
+                style = type.body,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+
+            RecoveryQuestionsEditor(
+                questions = questions,
+                answers = answers,
+                onQuestionChange = { i, q -> questions[i] = q },
+                onAnswerChange = { i, a -> answers[i] = a },
+            )
+
+            Spacer(Modifier.height(dimens.gapL))
+            PrimaryButton(
+                text = "Simpan pertanyaan",
+                enabled = validPairs != null,
+                onClick = { validPairs?.let(onSave) },
+            )
+            Spacer(Modifier.height(dimens.gapXl))
+        }
+    }
+}
+
+/** 2-step quick security setup for existing Alpha users upgrading to M7+ without losing data. */
+@Composable
+fun QuickPinMigrationScreen(
+    onComplete: (String, List<RecoveryPair>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    var step by remember { mutableIntStateOf(0) }
+    var digits by remember { mutableStateOf("") }
+    var firstPin by remember { mutableStateOf("") }
+    var confirmedPin by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var shakeTick by remember { mutableIntStateOf(0) }
+
+    val questions = remember {
+        mutableStateListOf(
+            RecoveryMatcher.DEFAULT_QUESTIONS[0],
+            RecoveryMatcher.DEFAULT_QUESTIONS[1],
+            RecoveryMatcher.DEFAULT_QUESTIONS[2],
+        )
+    }
+    val answers = remember { mutableStateListOf("", "", "") }
+
+    if (step < 2) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapL),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(dimens.gapL))
+            YourMoneyMonogram()
+            Spacer(Modifier.height(dimens.gapM))
+            Text("Langkah 1 dari 2", style = type.caption, color = colors.accentLime)
+            Spacer(Modifier.height(dimens.gapXs))
+            Text(
+                if (step == 0) "Amankan dengan PIN" else "Ulangi PIN kamu",
+                style = type.screenTitle,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                "Data lama kamu tetap aman. Buat 6 angka untuk mengunci aplikasi.",
+                style = type.rowMeta,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+            PinDotsRow(filledCount = digits.length, shakeTick = shakeTick)
+            Spacer(Modifier.height(dimens.gapM))
+            Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
+                errorText?.let { Text(it, style = type.caption, color = colors.danger) }
+            }
+            Spacer(Modifier.weight(1f))
+            PinKeypad(
+                enabled = true,
+                showBiometric = false,
+                onDigit = { ch ->
+                    if (digits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
+                    val next = digits + ch
+                    digits = next
+                    errorText = null
+                    if (next.length == PinCrypto.PIN_LENGTH) {
+                        if (step == 0) {
+                            firstPin = next
+                            digits = ""
+                            step = 1
+                        } else if (next == firstPin) {
+                            confirmedPin = next
+                            digits = ""
+                            step = 2
+                        } else {
+                            digits = ""
+                            errorText = "PIN tidak cocok, ulangi lagi."
+                            shakeTick++
+                        }
+                    }
+                },
+                onBackspace = { if (digits.isNotEmpty()) digits = digits.dropLast(1) },
+                onBiometric = {},
+            )
+        }
+    } else {
+        val scrollState = rememberScrollState()
+        val validPairs = buildRecoveryPairsIfValid(questions, answers)
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapL)
+                .navigationBarsPadding(),
+        ) {
+            Text("Langkah 2 dari 2", style = type.caption, color = colors.accentLime)
+            Spacer(Modifier.height(dimens.gapXs))
+            Text("Pertanyaan pemulihan", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                "Cadangan offline kalau lupa PIN. Tidak bergantung pada lock screen HP.",
+                style = type.body,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+            RecoveryQuestionsEditor(
+                questions = questions,
+                answers = answers,
+                onQuestionChange = { i, q -> questions[i] = q },
+                onAnswerChange = { i, a -> answers[i] = a },
+            )
+            Spacer(Modifier.height(dimens.gapL))
+            PrimaryButton(
+                text = "Selesai & Masuk",
+                enabled = validPairs != null,
+                onClick = { validPairs?.let { onComplete(confirmedPin, it) } },
+            )
+            Spacer(Modifier.height(dimens.gapXl))
+        }
+    }
+}

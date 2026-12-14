@@ -12,22 +12,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.nijika21.yourmoney.data.security.AppLockManager
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
+import com.nijika21.yourmoney.platform.oem.BatteryOptimizationHelper
 import com.nijika21.yourmoney.ui.nav.YourMoneyNavGraph
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
-/**
- * One activity, one nav graph. The PIN gate becomes the graph's start destination
- * in M7 — every entry point funnels through it, so there is exactly one shape of
- * graph and one path to test (§4).
- *
- * `FLAG_SECURE` protects the Recents card and blocks screen capture like banking
- * and e-wallet apps.
- */
+/** Single-activity host enforcing FLAG_SECURE, PIN gate lifecycle, and system settings deep links. */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var appLockManager: AppLockManager
+    @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
 
     private val openReminderSignal = MutableStateFlow(0)
 
@@ -36,7 +37,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        handleReminderIntent(intent)
+        val hasReminderDeepLink = handleReminderIntent(intent)
+        lifecycleScope.launch {
+            appLockManager.initialize(hasReminderDeepLink = hasReminderDeepLink)
+        }
 
         setContent {
             val reminderTick by openReminderSignal.collectAsStateWithLifecycle()
@@ -46,26 +50,45 @@ class MainActivity : ComponentActivity() {
                     onOpenExactAlarmSettings = ::openExactAlarmSettings,
                     onOpenUsageAccessSettings = ::openUsageAccessSettings,
                     onOpenNotificationSettings = ::openNotificationSettings,
+                    onOpenBatterySettings = ::openBatterySettings,
+                    onSuppressNextLock = appLockManager::suppressNextLockOnce,
                     openReminderSignal = reminderTick,
                 )
             }
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleReminderIntent(intent)
+    override fun onStart() {
+        super.onStart()
+        appLockManager.onAppForegrounded()
     }
 
-    private fun handleReminderIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_REMINDER, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_REMINDER)
-            openReminderSignal.value = openReminderSignal.value + 1
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            appLockManager.onAppBackgrounded()
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (handleReminderIntent(intent)) {
+            appLockManager.noteReminderDeepLink()
+        }
+    }
+
+    private fun handleReminderIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_REMINDER, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_REMINDER)
+            openReminderSignal.value = openReminderSignal.value + 1
+            return true
+        }
+        return false
+    }
+
     private fun openListenerSettings() {
+        appLockManager.suppressNextLockOnce()
         val intent = Intent(TxNotificationListenerService.settingsIntentAction)
         runCatching { startActivity(intent) }.onFailure {
             Toast.makeText(
@@ -77,6 +100,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openExactAlarmSettings() {
+        appLockManager.suppressNextLockOnce()
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                 data = Uri.parse("package:$packageName")
@@ -92,6 +116,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openUsageAccessSettings() {
+        appLockManager.suppressNextLockOnce()
         val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         runCatching { startActivity(intent) }.onFailure {
             Toast.makeText(this, "Buka Pengaturan > Akses penggunaan aplikasi.", Toast.LENGTH_LONG).show()
@@ -99,11 +124,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNotificationSettings() {
+        appLockManager.suppressNextLockOnce()
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         runCatching { startActivity(intent) }.onFailure {
             Toast.makeText(this, "Buka Pengaturan > Notifikasi aplikasi.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openBatterySettings() {
+        appLockManager.suppressNextLockOnce()
+        val intent = batteryOptimizationHelper.batterySettingsIntent()
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this, "Atur optimasi baterai untuk Your Money secara manual.", Toast.LENGTH_LONG).show()
         }
     }
 

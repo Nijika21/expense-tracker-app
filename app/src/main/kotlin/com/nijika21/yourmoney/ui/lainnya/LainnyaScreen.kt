@@ -10,19 +10,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -30,27 +40,57 @@ import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
+import com.nijika21.yourmoney.ui.format.formatDateTime
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
+import com.nijika21.yourmoney.ui.security.SecuritySettingsUiState
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import java.time.ZoneId
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LainnyaScreen(
     reminderTime: String,
     pendingDaysCount: Int,
+    securityState: SecuritySettingsUiState,
     onOpenReminderSettings: () -> Unit,
     onOpenReminderQueue: () -> Unit,
     onOpenReminderPrompt: () -> Unit,
+    onOpenChangePin: () -> Unit,
+    onOpenEditRecovery: () -> Unit,
+    onToggleBiometric: (Boolean) -> Unit,
+    onSelectAutoLockSeconds: (Int) -> Unit,
+    onOpenMonthlySummary: () -> Unit,
+    onOpenExportBackup: () -> Unit,
+    onOpenRestoreBackup: () -> Unit,
+    onOpenPermissionReadiness: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
     val scrollState = rememberScrollState()
     val collapseSource = rememberCollapseSource(scrollState)
+    var pickAutoLock by remember { mutableStateOf(false) }
+
+    val autoLockLabel = when (securityState.autoLockSeconds) {
+        0 -> "Langsung"
+        30 -> "30 detik"
+        60 -> "1 menit"
+        300 -> "5 menit"
+        else -> "${securityState.autoLockSeconds}d"
+    }
+    val backupSubtitle = if (securityState.lastBackupAtMillis > 0L) {
+        formatDateTime(securityState.lastBackupAtMillis, ZoneId.systemDefault())
+    } else {
+        "Belum pernah"
+    }
 
     CollapsingScreenScaffold(
         collapseSource = collapseSource,
@@ -67,6 +107,31 @@ fun LainnyaScreen(
             Spacer(Modifier.height(topInset))
             CollapsingLargeTitle("Lainnya", collapseSource)
             Spacer(Modifier.height(dimens.gapL))
+
+            if (pendingDaysCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(
+                            shape = shapes.card,
+                            fill = colors.hintNonTunaiBg,
+                            onClick = onOpenReminderQueue,
+                        )
+                        .padding(dimens.cardPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
+                        Text(
+                            "$pendingDaysCount hari belum dijawab",
+                            style = type.rowTitle,
+                            color = colors.hintNonTunaiTeks,
+                        )
+                        Text("Antrean tunai menunggu", style = type.caption, color = colors.textSecondary)
+                    }
+                    YmIcon(YourMoneyIcons.ChevronRight, tint = colors.hintNonTunaiTeks, size = 16.dp)
+                }
+                Spacer(Modifier.height(dimens.gapL))
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 SectionHeader("Pengingat")
@@ -99,18 +164,173 @@ fun LainnyaScreen(
             Spacer(Modifier.height(dimens.gapL))
 
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                SectionHeader("Keamanan")
+                CardGroup(bordered = false) {
+                    MenuRow(
+                        icon = YourMoneyIcons.Lock,
+                        title = "Ubah PIN",
+                        value = "6 angka",
+                        shape = shapes.cardTop,
+                        onClick = onOpenChangePin,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Shield,
+                        title = "Pertanyaan pemulihan",
+                        value = if (securityState.recoveryQuestions.size == 3) "Aktif" else "Atur",
+                        shape = RectangleShape,
+                        onClick = onOpenEditRecovery,
+                    )
+                    if (securityState.biometricAvailable) {
+                        RowDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable { onToggleBiometric(!securityState.biometricEnabled) }
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            YmIcon(YourMoneyIcons.Fingerprint, tint = colors.textSecondary, size = 20.dp)
+                            Spacer(Modifier.width(dimens.gapM))
+                            Text(
+                                "Buka pakai sidik jari",
+                                style = type.rowTitle,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = securityState.biometricEnabled,
+                                onCheckedChange = onToggleBiometric,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentLimeInk,
+                                    checkedTrackColor = colors.accentLime,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.borderStrong,
+                                ),
+                            )
+                        }
+                    }
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Clock,
+                        title = "Kunci otomatis",
+                        value = autoLockLabel,
+                        shape = shapes.cardBottom,
+                        onClick = { pickAutoLock = true },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapL))
+
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                SectionHeader("Data & File")
+                CardGroup(bordered = false) {
+                    MenuRow(
+                        icon = YourMoneyIcons.FileText,
+                        title = "Ringkasan & PDF bulanan",
+                        shape = shapes.cardTop,
+                        onClick = onOpenMonthlySummary,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Download,
+                        title = "Backup terenkripsi",
+                        value = backupSubtitle,
+                        shape = RectangleShape,
+                        onClick = onOpenExportBackup,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Upload,
+                        title = "Pulihkan dari backup",
+                        shape = shapes.cardBottom,
+                        onClick = onOpenRestoreBackup,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapL))
+
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 SectionHeader("Sistem")
                 CardGroup(bordered = false) {
                     MenuRow(
+                        icon = YourMoneyIcons.Battery,
+                        title = "Kesiapan izin & baterai",
+                        shape = shapes.cardTop,
+                        onClick = onOpenPermissionReadiness,
+                    )
+                    RowDivider()
+                    MenuRow(
                         icon = YourMoneyIcons.Activity,
                         title = "Diagnostik",
-                        shape = shapes.card,
+                        shape = shapes.cardBottom,
                         onClick = onOpenDiagnostics,
                     )
                 }
             }
 
+            Spacer(Modifier.height(dimens.gapL))
+            Text(
+                text = "Your Money · data hanya di HP ini",
+                style = type.caption,
+                color = colors.textMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             Spacer(Modifier.height(bottomBarClearance))
+        }
+    }
+
+    if (pickAutoLock) {
+        val options = listOf(
+            0 to "Langsung saat keluar",
+            30 to "30 detik",
+            60 to "1 menit",
+            300 to "5 menit",
+        )
+        ModalBottomSheet(
+            onDismissRequest = { pickAutoLock = false },
+            containerColor = colors.surface,
+            shape = shapes.sheet,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = dimens.screenPadding)
+                    .navigationBarsPadding(),
+            ) {
+                Text("Kunci otomatis", style = type.screenTitle, color = colors.textPrimary)
+                Spacer(Modifier.height(dimens.gapM))
+                options.forEach { (sec, label) ->
+                    val active = securityState.autoLockSeconds == sec
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.rowMinHeight)
+                            .rowPressable(shape = shapes.controlCompact) {
+                                onSelectAutoLockSeconds(sec)
+                                pickAutoLock = false
+                            }
+                            .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            label,
+                            style = type.rowTitle,
+                            color = if (active) colors.accentLime else colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (active) {
+                            YmIcon(YourMoneyIcons.Check, tint = colors.accentLime, size = 16.dp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(dimens.gapL))
+            }
         }
     }
 }
