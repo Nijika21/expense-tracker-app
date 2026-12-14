@@ -2,7 +2,7 @@
 
 Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, gelap-only, tanpa backend, tanpa akun cloud, dan terenkripsi di perangkat.
 
-## Fitur di `v0.2.0-alpha`
+## Fitur Utama
 
 - **Beranda (Home)** — Hero card perkiraan total saldo, ringkasan Masuk/Keluar harian dengan animasi rolling digits, dan daftar transaksi dikelompokkan rapi (`Non Tunai` otomatis/manual & `Tunai` manual/otomatis).
 - **Catat Transaksi** — Input cepat nominal rupiah dengan keyboard numerik native, pilihan dompet, jenis (`Keluar` / `Masuk` / `Pindah Dompet`), biaya admin opsional (non-tunai), wheel tanggal & jam, dan catatan.
@@ -10,8 +10,12 @@ Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, 
 - **Tangkap Notifikasi Otomatis** — `NotificationListenerService` menangkap notifikasi transaksi dari **BCA, GoPay, OVO, dan ShopeePay**, lalu menjalankan deduplikasi 2-tier dan pencocokan transfer antar dompet secara otomatis.
 - **Pengingat Tunai Harian (M4)** — Alarm harian presisi, layanan foreground dengan getar tahan DND, antrean hari tertunggak (auto-close >7 hari), tombol tunda (snooze), serta **tahan getar otomatis** saat membuka aplikasi tertentu (app picker aplikasi terpasang + pencarian).
 - **Dompet & Samakan Saldo (M5)** — Daftar perkiraan saldo tiap dompet dengan indikator status sumber otomatis, edit saldo awal, dan wizard **Samakan saldo** (mencatat `KOREKSI_NAIK` / `KOREKSI_TURUN` terpisah dari Masuk/Keluar).
+- **Riwayat, Ringkasan Bulanan & PDF (M6)** — Riwayat multi-periode (`Hari` / `Minggu` / `Bulan`) dengan pencarian real-time, filter dompet & jenis, Paging 3, banner awal bulan, halaman **Ringkasan Bulanan** (rata-rata harian, delta bulan lalu, sorotan), serta ekspor & bagikan **laporan PDF A4** ke `Documents/Your Money/Riwayat/YYYY-MM.pdf`.
+- **Kunci PIN, Biometrik & Pemulihan (M7)** — PIN 6 angka wajib (`PBKDF2WithHmacSHA256` 120k iterasi + Keystore AES-256-GCM), lockout progresif anti-tamper, sidik jari perangkat keras opt-in (`BIOMETRIC_STRONG` Android 11+), kunci otomatis (`Langsung` / `30 detik` / `1 menit` / `5 menit`), 3 pertanyaan pemulihan offline, reset darurat 2-langkah, serta menu **Lainnya** terpadu.
+- **Setup Wizard & Optimasi Baterai (M8)** — Panduan 7 langkah pengguna baru (PIN, pemulihan, akses notifikasi, izin & panduan baterai per merek OEM, saldo awal, ringkasan kesiapan) serta jalur migrasi cepat 2-langkah bagi pengguna Alpha lama tanpa kehilangan data.
+- **Backup & Pulihkan Terenkripsi (M9)** — Ekspor dan pulihkan file `.ymbackup` terenkripsi sandi (`AES-256-GCM` + `PBKDF2` + AAD header) via Android SAF dengan pratinjau & validasi penuh sebelum menimpa data secara atomik.
 - **Navigasi & Design System** — 4 tab swipeable (`HorizontalPager`), bottom nav khusus ikon animasi kustom, raised tactile FAB dengan shortcut long-press, serta aturan desain terkunci di [docs/DESIGN.md](docs/DESIGN.md).
-- **Privasi & Keamanan** — Database Room dienkripsi dengan **SQLCipher** (kunci 256-bit dibungkus Android Keystore AES-GCM), `FLAG_SECURE` aktif, dan notifikasi di luar whitelist tidak pernah disimpan kontennya.
+- **Privasi & Keamanan** — Database Room dienkripsi dengan **SQLCipher** (kunci 256-bit dibungkus Android Keystore AES-GCM), `FLAG_SECURE` aktif, proteksi accessibility tree saat layar terkunci, dan notifikasi di luar whitelist tidak pernah disimpan kontennya.
 
 ## Roadmap Milestone
 
@@ -21,16 +25,16 @@ Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, 
 - [x] **M3** — Parser corpus (BCA, GoPay, OVO, ShopeePay), deduplikasi, transfer matcher
 - [x] **M4** — Pengingat tunai harian (alarm, FGS, getar, blacklist app, antrean tertunggak)
 - [x] **M5** — Dompet, saldo awal & wizard Samakan saldo
-- [ ] **M6** — Riwayat lengkap (search/filter/Paging) + Ringkasan bulanan & ekspor PDF
-- [ ] **M7** — Kunci PIN & Pengaturan lanjutan
-- [ ] **M8** — Setup wizard
-- [ ] **M9** — Backup / restore terenkripsi & rilis stabil
+- [x] **M6** — Riwayat lengkap (search/filter/Paging) + Ringkasan bulanan & ekspor PDF
+- [x] **M7** — Kunci PIN, biometrik perangkat keras, pemulihan & Pengaturan terpadu
+- [x] **M8** — Setup wizard & panduan baterai OEM
+- [x] **M9** — Backup / restore terenkripsi (`.ymbackup`) & kesiapan rilis
 
 ## Tech Stack
 
 - **Kotlin** + **Jetpack Compose** (Material 3, custom Canvas icons & spring physics)
-- **Hilt** (DI), **Navigation Compose**, **DataStore Preferences**
-- **Room** + **SQLCipher** (encrypted local SQLite)
+- **Hilt** (DI), **Navigation Compose**, **Paging 3**, **DataStore Preferences**
+- **Room** + **SQLCipher** (encrypted local SQLite) + **Android Keystore**
 - `minSdk = 29` (Android 10+), `targetSdk = 37`
 
 ## Build Lokal
@@ -40,5 +44,7 @@ Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, 
 # atau APK rilis terkompresi (R8):
 ./gradlew assembleRelease
 ```
+
+Untuk signing rilis produksi, buat file lokal `keystore.properties` (sudah di-gitignore) berisi `storeFile`, `storePassword`, `keyAlias`, dan `keyPassword`.
 
 APK hasil build tersedia di `app/build/outputs/apk/`. Untuk instalasi langsung di HP Android, download APK terbaru dari halaman [Releases](https://github.com/Nijika21/expense-tracker-app/releases).
