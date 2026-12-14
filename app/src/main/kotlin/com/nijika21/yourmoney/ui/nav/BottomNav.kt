@@ -57,6 +57,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -334,6 +336,7 @@ fun YourMoneyBottomNavOverlay(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .size(width = dimens.fabSize, height = dimens.fabSize + fabDepth)
+                    .semantics { contentDescription = "Catat transaksi" }
                     .spotlightTarget(SpotlightTarget.FAB_BUTTON)
                     .onGloballyPositioned { fabCoords = it }
                     .pointerInput(Unit) {
@@ -455,9 +458,17 @@ private fun NavIconSlot(
         label = "navSlotScale",
     )
 
+    val tabLabel = when (tab) {
+        NavTab.HOME -> "Beranda"
+        NavTab.RIWAYAT -> "Riwayat"
+        NavTab.DOMPET -> "Dompet"
+        NavTab.LAINNYA -> "Lainnya"
+    }
+
     Box(
         modifier = modifier
             .fillMaxHeight()
+            .semantics { contentDescription = tabLabel }
             .pressable(press = Color.Transparent, scaleDown = 0.92f) {
                 if (!selected) haptics.tabTick()
                 onClick()

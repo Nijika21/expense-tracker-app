@@ -1,11 +1,14 @@
 package com.nijika21.yourmoney.ui.detail
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -75,6 +78,7 @@ fun TransactionSheetHost(
     catatanDraft: String,
     onSetNominal: (String) -> Unit,
     onSetBiayaAdmin: (String) -> Unit,
+    onSetKeterangan: (String) -> Unit,
     onSambungkanPindah: (String, String) -> Unit,
     onCatatan: (String) -> Unit,
     onSetWallet: (String) -> Unit,
@@ -126,6 +130,7 @@ fun TransactionSheetHost(
             catatanDraft = catatanDraft,
             onSetNominal = onSetNominal,
             onSetBiayaAdmin = onSetBiayaAdmin,
+            onSetKeterangan = onSetKeterangan,
             onCatatan = onCatatan,
             onPilihDompet = { pilihDompet = true },
             onPilihWaktu = { pilihWaktu = true },
@@ -184,6 +189,7 @@ fun TransactionDetail(
     catatanDraft: String,
     onSetNominal: (String) -> Unit,
     onSetBiayaAdmin: (String) -> Unit,
+    onSetKeterangan: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onPilihDompet: () -> Unit,
     onPilihWaktu: () -> Unit,
@@ -212,7 +218,33 @@ fun TransactionDetail(
         verticalArrangement = Arrangement.spacedBy(dimens.gapM),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-            Text(state.keterangan, style = type.screenTitle, color = colors.textPrimary)
+            if (state.keteranganBisaDiedit) {
+                BasicTextField(
+                    value = state.keteranganDraft,
+                    onValueChange = onSetKeterangan,
+                    textStyle = type.screenTitle.copy(color = colors.textPrimary),
+                    singleLine = true,
+                    cursorBrush = SolidColor(colors.accentLime),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    decorationBox = { inner ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(colors.card, shapes.controlCompact)
+                                .border(dimens.hairline, colors.border, shapes.controlCompact)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        ) {
+                            if (state.keteranganDraft.isEmpty()) {
+                                Text("Nama transaksi", style = type.screenTitle, color = colors.textMuted)
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(state.keterangan, style = type.screenTitle, color = colors.textPrimary)
+            }
 
             if (state.nominalBisaDiedit) {
                 val prefix = when (state.jenis) {
@@ -312,32 +344,27 @@ fun TransactionDetail(
                 .onFocusChanged { catatanFocused = it.isFocused },
         )
 
-        AnimatedContent(
-            targetState = state.dirty,
-            transitionSpec = {
-                fadeIn(tween(YourMoneyMotion.SHEET_SWAP_MS)) togetherWith
-                    fadeOut(tween(220))
-            },
-            label = "detailPrimaryAction",
-        ) { isDirty ->
-            if (isDirty) {
-                PrimaryButton(
-                    text = "Simpan",
-                    shape = shapes.controlCompact,
-                    onClick = {
-                        haptics.confirm()
-                        onSimpanPerubahan()
-                    },
-                    enabled = state.bisaSimpan,
-                )
-            } else {
-                DangerButton(
-                    text = "Hapus",
-                    shape = shapes.controlCompact,
-                    onClick = { mintaKonfirmasi = true },
-                )
-            }
+        AnimatedVisibility(
+            visible = state.dirty,
+            enter = expandVertically() + fadeIn(tween(YourMoneyMotion.SHEET_SWAP_MS)),
+            exit = shrinkVertically() + fadeOut(tween(180)),
+        ) {
+            PrimaryButton(
+                text = "Simpan",
+                shape = shapes.controlCompact,
+                onClick = {
+                    haptics.confirm()
+                    onSimpanPerubahan()
+                },
+                enabled = state.bisaSimpan,
+            )
         }
+
+        DangerButton(
+            text = "Hapus",
+            shape = shapes.controlCompact,
+            onClick = { mintaKonfirmasi = true },
+        )
 
         Spacer(Modifier.height(dimens.gapM))
     }

@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.ui.cashentry.SimpleWheel
@@ -519,6 +524,7 @@ private fun BlacklistPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = dimens.screenPadding)
                 .navigationBarsPadding(),
         ) {
@@ -528,64 +534,103 @@ private fun BlacklistPickerSheet(
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(dimens.gapM))
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = type.body.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accentLime),
-                decorationBox = { inner ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = dimens.touchTarget)
+                    .background(colors.card, shapes.controlCompact)
+                    .padding(start = dimens.cardPadding, end = dimens.gapXs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = type.body.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accentLime),
+                    decorationBox = { inner ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = dimens.gapM),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (query.isEmpty()) {
+                                Text("Cari aplikasi", style = type.body, color = colors.textMuted)
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = dimens.touchTarget)
-                            .background(colors.card, shapes.controlCompact)
-                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                        contentAlignment = Alignment.CenterStart,
+                            .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Hapus pencarian" }
+                            .pressable(shape = shapes.chip) { query = "" },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (query.isEmpty()) {
-                            Text("Cari aplikasi", style = type.body, color = colors.textMuted)
-                        }
-                        inner()
+                        YmIcon(YourMoneyIcons.Close, tint = colors.textSecondary, size = 16.dp)
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+                } else {
+                    Spacer(Modifier.width(dimens.gapM))
+                }
+            }
             Spacer(Modifier.height(dimens.gapM))
-            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                items(filtered, key = { it.packageName }) { app ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = dimens.rowMinHeight)
-                            .rowPressable(shape = shapes.controlCompact) {
-                                onToggle(app.packageName)
+            if (filtered.isEmpty()) {
+                Text(
+                    "Tidak ada aplikasi yang cocok.",
+                    style = type.body,
+                    color = colors.textMuted,
+                    modifier = Modifier.padding(vertical = dimens.gapL),
+                )
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable(shape = shapes.controlCompact) {
+                                    onToggle(app.packageName)
+                                }
+                                .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    app.label,
+                                    style = type.rowTitle,
+                                    color = if (app.selected) colors.accentLime else colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    app.packageName,
+                                    style = type.caption,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                app.label,
-                                style = type.rowTitle,
-                                color = if (app.selected) colors.accentLime else colors.textPrimary,
-                            )
-                            Text(
-                                app.packageName,
-                                style = type.caption,
-                                color = colors.textMuted,
-                            )
-                        }
-                        if (app.selected) {
-                            YmIcon(
-                                icon = YourMoneyIcons.Check,
-                                tint = colors.accentLime,
-                                size = 16.dp,
-                            )
+                            if (app.selected) {
+                                YmIcon(
+                                    icon = YourMoneyIcons.Check,
+                                    tint = colors.accentLime,
+                                    size = 16.dp,
+                                )
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(dimens.gapM))
+            PrimaryButton(
+                text = "Selesai",
+                shape = shapes.controlCompact,
+                onClick = onDismiss,
+            )
             Spacer(Modifier.height(dimens.gapL))
         }
     }

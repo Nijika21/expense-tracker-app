@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -370,6 +372,9 @@ private fun ReminderIconButton(
     Box(
         modifier = modifier
             .size(YourMoneyTheme.dimens.touchTarget)
+            .semantics {
+                contentDescription = if (hasPending) "Pengingat tunai tertunda" else "Pengaturan pengingat"
+            }
             .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -115,6 +115,7 @@ interface TransactionDao {
             walletId = :walletId,
             waktu = :waktu,
             tanggalTransaksi = :tanggalTransaksi,
+            keterangan = :keterangan,
             catatan = :catatan,
             editedAt = :now
         WHERE id = :id AND deletedAt IS NULL
@@ -127,6 +128,7 @@ interface TransactionDao {
         walletId: String,
         waktu: Long,
         tanggalTransaksi: Long?,
+        keterangan: String,
         catatan: String?,
         now: Long,
     )

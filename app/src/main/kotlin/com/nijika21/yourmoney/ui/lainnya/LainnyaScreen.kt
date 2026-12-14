@@ -113,31 +113,6 @@ fun LainnyaScreen(
             CollapsingLargeTitle("Lainnya", collapseSource)
             Spacer(Modifier.height(dimens.gapL))
 
-            if (pendingDaysCount > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressable(
-                            shape = shapes.card,
-                            fill = colors.hintNonTunaiBg,
-                            onClick = onOpenReminderQueue,
-                        )
-                        .padding(dimens.cardPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
-                        Text(
-                            "$pendingDaysCount hari belum dijawab",
-                            style = type.rowTitle,
-                            color = colors.hintNonTunaiTeks,
-                        )
-                        Text("Antrean tunai menunggu", style = type.caption, color = colors.textSecondary)
-                    }
-                    YmIcon(YourMoneyIcons.ChevronRight, tint = colors.hintNonTunaiTeks, size = 16.dp)
-                }
-                Spacer(Modifier.height(dimens.gapL))
-            }
-
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 SectionHeader("Pengingat")
                 CardGroup(bordered = false) {
@@ -423,6 +398,8 @@ private fun MenuRow(
                 text = value,
                 style = type.label.copy(fontWeight = FontWeight.W600),
                 color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(dimens.gapS))
         }

@@ -84,7 +84,9 @@ class ReminderPromptViewModel @Inject constructor(
     }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val activeDayCashKeluar = activeDateFlow.flatMapLatest { date ->
+    private val activeDayCashKeluar = combine(activeDateFlow, ledgerRepository.observeWallets()) { date, _ ->
+        date
+    }.flatMapLatest { date ->
         flow { emit(reminderRepository.cashKeluarOn(date)) }
     }
 

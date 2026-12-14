@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -169,6 +171,7 @@ private fun WalletDetail(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = dimens.screenPadding)
             .imePadding()
             .navigationBarsPadding(),
@@ -260,6 +263,7 @@ private fun ReconcileWalletPicker(wallets: List<WalletChoiceUi>, onPick: (String
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = dimens.screenPadding)
             .navigationBarsPadding(),
     ) {
@@ -303,6 +307,7 @@ private fun ReconcileCocokkan(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = dimens.screenPadding)
             .imePadding()
             .navigationBarsPadding(),
@@ -313,6 +318,7 @@ private fun ReconcileCocokkan(
                 Box(
                     modifier = Modifier
                         .size(dimens.touchTarget)
+                        .semantics { contentDescription = "Kembali" }
                         .pressable(shape = shapes.controlCompact, onClick = onKembali),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -419,9 +425,13 @@ private fun AmountInput(value: String, onValueChange: (String) -> Unit, placehol
             ) {
                 Text("Rp", style = type.bodyMoney, color = colors.textMuted)
                 Spacer(Modifier.width(dimens.gapS))
-                if (value.isEmpty() && placeholder != null) {
-                    Text(placeholder, style = type.body, color = colors.textMuted)
-                } else {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty() && placeholder != null) {
+                        Text(placeholder, style = type.body, color = colors.textMuted)
+                    }
                     inner()
                 }
             }

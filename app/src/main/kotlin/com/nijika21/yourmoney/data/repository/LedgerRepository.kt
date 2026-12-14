@@ -311,24 +311,36 @@ class LedgerRepository {
         catatan: String?,
         nominal: Long? = null,
         biayaAdmin: Long? = null,
+        keterangan: String? = null,
     ) {
         val current = transactionDao.byId(id) ?: return
         if (current.deletedAt != null) return
         val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
-        val isManual = current.sumber == Sumber.MANUAL.name
-        val effectiveNominal = if (isManual && nominal != null && nominal > 0L) nominal else current.nominal
-        val effectiveWallet = if (isManual) walletId else current.walletId
-        if (current.jenis == Jenis.PINDAH_DOMPET.name && effectiveWallet == current.walletTujuanId) return
-        val effectiveWaktu = if (isManual) waktu else current.waktu
-        val effectiveTanggal = if (isManual) tanggalTransaksi else current.tanggalTransaksi
         val currentJenis = Jenis.valueOf(current.jenis)
-        val effectiveBiaya = effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
+        val isManual = current.sumber == Sumber.MANUAL.name
+        val editable = isManual && !currentJenis.isKoreksi
+        val effectiveNominal = if (editable && nominal != null && nominal > 0L) nominal else current.nominal
+        val effectiveWallet = if (editable) walletId else current.walletId
+        if (current.jenis == Jenis.PINDAH_DOMPET.name && effectiveWallet == current.walletTujuanId) return
+        val effectiveWaktu = if (editable) waktu else current.waktu
+        val effectiveTanggal = if (editable) tanggalTransaksi else current.tanggalTransaksi
+        val effectiveKeterangan = if (editable && currentJenis != Jenis.PINDAH_DOMPET && !keterangan.isNullOrBlank()) {
+            keterangan.trim()
+        } else {
+            current.keterangan
+        }
+        val effectiveBiaya = if (currentJenis.isKoreksi) {
+            0L
+        } else {
+            effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
+        }
         val unchanged = cleaned == current.catatan &&
             effectiveNominal == current.nominal &&
             effectiveBiaya == current.biayaAdmin &&
             effectiveWallet == current.walletId &&
             effectiveWaktu == current.waktu &&
-            effectiveTanggal == current.tanggalTransaksi
+            effectiveTanggal == current.tanggalTransaksi &&
+            effectiveKeterangan == current.keterangan
         if (unchanged) return
         transactionDao.updateUserEdits(
             id = id,
@@ -337,6 +349,7 @@ class LedgerRepository {
             walletId = effectiveWallet,
             waktu = effectiveWaktu,
             tanggalTransaksi = effectiveTanggal,
+            keterangan = effectiveKeterangan,
             catatan = cleaned,
             now = time.nowMillis(),
         )

@@ -200,6 +200,13 @@ fun YourMoneyNavGraph(
                 val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
                 val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
                 val dompetViewModel: DompetViewModel = hiltViewModel()
+                var pendingTabAfterPop by rememberSaveable { mutableStateOf<NavTab?>(null) }
+
+                LaunchedEffect(dompetViewModel) {
+                    dompetViewModel.events.collect { msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
 
                 LaunchedEffect(gateState) {
                     if (gateState is AppGateState.Unlocked) {
@@ -276,6 +283,12 @@ fun YourMoneyNavGraph(
             val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka ||
                 backupState.mode != com.nijika21.yourmoney.ui.backup.BackupSheetMode.CLOSED
 
+            LaunchedEffect(pendingTabAfterPop) {
+                val target = pendingTabAfterPop ?: return@LaunchedEffect
+                pendingTabAfterPop = null
+                pagerState.scrollToPage(target.ordinal)
+            }
+
             LaunchedEffect(tutorialPending, gateState, openReminderSignal) {
                 if (tutorialPending && gateState is AppGateState.Unlocked && openReminderSignal == 0 && !tutorialActive) {
                     tutorialStep = 0
@@ -324,7 +337,14 @@ fun YourMoneyNavGraph(
                         NavTab.HOME -> HomeScreen(
                             state = homeState,
                             pendingReminderCount = reminderPromptState.pendingCount,
-                            onOpenReminder = { navController.navigate(Destination.REMINDER_SETTINGS) { launchSingleTop = true } },
+                            onOpenReminder = {
+                                val route = when {
+                                    reminderPromptState.pendingCount > 1 -> Destination.REMINDER_QUEUE
+                                    reminderPromptState.pendingCount == 1 -> Destination.REMINDER_PROMPT
+                                    else -> Destination.REMINDER_SETTINGS
+                                }
+                                navController.navigate(route) { launchSingleTop = true }
+                            },
                             onOpenTransaction = sheetViewModel::open,
                             onAnswerDuplicate = homeViewModel::answerDuplicate,
                             onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
@@ -446,6 +466,7 @@ fun YourMoneyNavGraph(
                     catatanDraft = catatanDraft,
                     onSetNominal = sheetViewModel::setNominal,
                     onSetBiayaAdmin = sheetViewModel::setBiayaAdmin,
+                    onSetKeterangan = sheetViewModel::setKeterangan,
                     onSambungkanPindah = sheetViewModel::sambungkanPindah,
                     onCatatan = sheetViewModel::setCatatan,
                     onSetWallet = sheetViewModel::setWalletId,
@@ -698,6 +719,7 @@ fun YourMoneyNavGraph(
                 onExportPdf = vm::exportPdf,
                 onSharePdf = { onSuppressNextLock() },
                 onSamakanSaldo = {
+                    pendingTabAfterPop = NavTab.DOMPET
                     dompetViewModel.openReconcile()
                     navController.popBackStack(Destination.MAIN, inclusive = false)
                 },

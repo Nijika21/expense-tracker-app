@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,24 +15,42 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.backup.BackupCrypto
+import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.TonalButton
+import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,9 +82,15 @@ fun BackupRestoreSheetHost(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    val latestBusy by rememberUpdatedState(state.busy)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target -> !(target == SheetValue.Hidden && latestBusy) },
+    )
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.busy) onDismiss() },
+        sheetState = sheetState,
         containerColor = colors.surface,
         shape = shapes.sheet,
     ) {
@@ -149,6 +174,15 @@ fun BackupRestoreSheetHost(
                     )
                 }
                 if (state.selectedRestoreUri != null) {
+                    state.selectedFileName?.let { fileName ->
+                        Text(
+                            text = "File: $fileName",
+                            style = type.caption,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     PassphraseField(
                         value = state.passphrase,
                         placeholder = "Masukkan kata sandi",
@@ -178,8 +212,8 @@ fun BackupRestoreSheetHost(
                                 color = colors.textSecondary,
                             )
                         }
-                        PrimaryButton(
-                            text = if (state.busy) "Memulihkan…" else "Pulihkan sekarang",
+                        DangerButton(
+                            text = if (state.busy) "Memulihkan…" else "Pulihkan",
                             enabled = !state.busy,
                             shape = shapes.controlCompact,
                             onClick = onConfirmRestore,
@@ -205,33 +239,57 @@ private fun PassphraseField(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    var passwordVisible by remember { mutableStateOf(false) }
 
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = imeAction,
-        ),
-        textStyle = type.body.copy(color = colors.textPrimary),
-        cursorBrush = SolidColor(colors.accentLime),
-        decorationBox = { inner ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = dimens.touchTarget)
-                    .background(colors.card, shapes.controlCompact)
-                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (value.isEmpty()) {
-                    Text(placeholder, style = type.body, color = colors.textMuted)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.touchTarget)
+            .background(colors.card, shapes.controlCompact)
+            .padding(start = dimens.cardPadding, end = dimens.gapXs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = imeAction,
+            ),
+            textStyle = type.body.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(colors.accentLime),
+            decorationBox = { inner ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = dimens.gapM),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = type.body, color = colors.textMuted)
+                    }
+                    inner()
                 }
-                inner()
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
+            },
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(dimens.gapXs))
+        Box(
+            modifier = Modifier
+                .size(dimens.touchTarget)
+                .semantics {
+                    contentDescription = if (passwordVisible) "Sembunyikan kata sandi" else "Tampilkan kata sandi"
+                }
+                .pressable(shape = shapes.chip) { passwordVisible = !passwordVisible },
+            contentAlignment = Alignment.Center,
+        ) {
+            YmIcon(
+                icon = if (passwordVisible) YourMoneyIcons.EyeOff else YourMoneyIcons.Eye,
+                tint = colors.textSecondary,
+                size = 20.dp,
+            )
+        }
+    }
 }

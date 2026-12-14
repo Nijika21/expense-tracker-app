@@ -1,7 +1,9 @@
 package com.nijika21.yourmoney.ui.backup
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.BackupPreview
@@ -28,6 +30,7 @@ data class BackupUiState(
     val passphrase: String = "",
     val confirmPassphrase: String = "",
     val selectedRestoreUri: Uri? = null,
+    val selectedFileName: String? = null,
     val preview: BackupPreview? = null,
     val previewSummary: String? = null,
     val busy: Boolean = false,
@@ -72,7 +75,14 @@ class BackupViewModel @Inject constructor(
     }
 
     fun setPassphrase(value: String) {
-        _uiState.update { it.copy(passphrase = value, errorText = null) }
+        _uiState.update {
+            it.copy(
+                passphrase = value,
+                preview = null,
+                previewSummary = null,
+                errorText = null,
+            )
+        }
     }
 
     fun setConfirmPassphrase(value: String) {
@@ -115,15 +125,33 @@ class BackupViewModel @Inject constructor(
     }
 
     fun onRestoreUriPicked(uri: Uri) {
+        val fileName = resolveFileName(uri)
         _uiState.update {
             it.copy(
                 selectedRestoreUri = uri,
+                selectedFileName = fileName,
                 preview = null,
                 previewSummary = null,
                 errorText = null,
                 successText = null,
             )
         }
+    }
+
+    private fun resolveFileName(uri: Uri): String {
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            c.getString(idx)?.takeIf { it.isNotBlank() }?.let { return it }
+                        }
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "backup.ymbackup"
     }
 
     fun decryptAndPreview() {

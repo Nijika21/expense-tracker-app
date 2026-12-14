@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
@@ -79,6 +81,7 @@ fun PengingatMalamScreen(
             Box(
                 modifier = Modifier
                     .size(dimens.touchTarget)
+                    .semantics { contentDescription = "Tutup" }
                     .pressable(shape = shapes.controlCompact, onClick = onTutup),
                 contentAlignment = Alignment.Center,
             ) {

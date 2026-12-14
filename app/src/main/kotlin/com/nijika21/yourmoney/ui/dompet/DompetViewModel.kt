@@ -9,11 +9,14 @@ import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.formatHero
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -82,6 +85,9 @@ class DompetViewModel @Inject constructor(
     private val _sheet = MutableStateFlow(WalletSheetState())
     val sheet: StateFlow<WalletSheetState> = _sheet.asStateFlow()
 
+    private val _events = Channel<String>(Channel.BUFFERED)
+    val events: Flow<String> = _events.receiveAsFlow()
+
     fun openWallet(id: String) {
         val entry = wallets.value.firstOrNull { it.wallet.id == id } ?: return
         _sheet.value = WalletSheetState(
@@ -98,7 +104,7 @@ class DompetViewModel @Inject constructor(
 
     fun setSaldoAwalInput(text: String) {
         _sheet.value = _sheet.value.copy(
-            saldoAwalInput = text.filter(Char::isDigit).take(MAX_DIGITS),
+            saldoAwalInput = sanitizeSaldoDigits(text),
         )
     }
 
@@ -106,20 +112,17 @@ class DompetViewModel @Inject constructor(
         val state = _sheet.value
         if (state.menyimpan) return
         val walletId = state.walletId ?: return
-        val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
         val amount = state.saldoAwalInput.toLongOrNull() ?: return
         _sheet.value = state.copy(menyimpan = true)
         viewModelScope.launch {
             val result = runCatching { ledger.setSaldoAwal(walletId, amount) }
             if (_sheet.value.walletId != walletId) return@launch
             if (result.isSuccess) {
-                val newSaldo = entry.saldo - entry.wallet.saldoAwal + amount
-                _sheet.value = _sheet.value.copy(
-                    menyimpan = false,
-                    saldoSaatIni = formatHero(newSaldo),
-                )
+                _sheet.value = WalletSheetState()
+                _events.trySend("Saldo awal disimpan.")
             } else {
                 _sheet.value = _sheet.value.copy(menyimpan = false)
+                _events.trySend("Gagal menyimpan saldo awal.")
             }
         }
     }
@@ -156,7 +159,7 @@ class DompetViewModel @Inject constructor(
 
     fun setSaldoAsliInputReconcile(text: String) {
         _reconcile.value = _reconcile.value.copy(
-            saldoAsliInput = text.filter(Char::isDigit).take(MAX_DIGITS),
+            saldoAsliInput = sanitizeSaldoDigits(text),
             hasilCocok = null,
         )
     }
@@ -183,9 +186,16 @@ class DompetViewModel @Inject constructor(
                     saldoPrediksi = formatHero(saldoAsli),
                     hasilCocok = hasil,
                 )
+            }.onFailure {
+                _events.trySend("Gagal menyamakan saldo.")
             }
             _reconcile.value = _reconcile.value.copy(menyimpan = false)
         }
+    }
+
+    private fun sanitizeSaldoDigits(text: String): String {
+        val digits = text.filter(Char::isDigit).take(MAX_DIGITS)
+        return if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
     }
 
     private companion object {

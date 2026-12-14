@@ -175,6 +175,7 @@ class FakeTransactionDao : TransactionDao {
         walletId: String,
         waktu: Long,
         tanggalTransaksi: Long?,
+        keterangan: String,
         catatan: String?,
         now: Long,
     ) {
@@ -186,6 +187,7 @@ class FakeTransactionDao : TransactionDao {
             walletId = walletId,
             waktu = waktu,
             tanggalTransaksi = tanggalTransaksi,
+            keterangan = keterangan,
             catatan = catatan,
             editedAt = now,
         )

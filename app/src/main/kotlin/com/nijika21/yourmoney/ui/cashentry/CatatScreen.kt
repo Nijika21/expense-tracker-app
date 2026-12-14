@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -155,6 +157,7 @@ fun CatatScreen(
             Box(
                 modifier = Modifier
                     .size(dimens.touchTarget)
+                    .semantics { contentDescription = "Tutup" }
                     .pressable(shape = shapes.controlCompact, onClick = keluar),
                 contentAlignment = Alignment.Center,
             ) {
@@ -183,26 +186,45 @@ fun CatatScreen(
                 bottom = if (mengetik) dimens.gapXl * 3 else dimens.gapL,
             ),
         ) {
-            if (!pindah) {
-                item(key = "walletMode") {
-                    SlidingTrack(
-                        options = listOf("Tunai", "Non-tunai"),
-                        selectedIndex = if (nonTunai) 1 else 0,
-                        onSelect = { index ->
-                            if (index == 0) {
+            item(key = "walletMode") {
+                val modeIndex = when {
+                    pindah -> 2
+                    nonTunai -> 1
+                    else -> 0
+                }
+                SlidingTrack(
+                    options = listOf("Tunai", "Non-tunai", "Pindah"),
+                    selectedIndex = modeIndex,
+                    onSelect = { index ->
+                        when (index) {
+                            0 -> {
                                 nonTunai = false
+                                if (pindah) onJenis(Jenis.KELUAR)
                                 onWallet(WalletIds.TUNAI)
-                            } else {
+                            }
+                            1 -> {
                                 nonTunai = true
+                                if (pindah) onJenis(Jenis.KELUAR)
                                 if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
                                     state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
                                         ?.let { onWallet(it.id) }
                                 }
                             }
-                        },
-                    )
-                    Spacer(Modifier.height(dimens.gapL))
-                }
+                            2 -> {
+                                onJenis(Jenis.PINDAH_DOMPET)
+                                val srcId = state.walletId ?: state.wallets.firstOrNull()?.id
+                                if (srcId != null && state.walletId == null) {
+                                    onWallet(srcId)
+                                }
+                                if (state.walletTujuanId == null || state.walletTujuanId == srcId) {
+                                    state.wallets.firstOrNull { it.id != srcId }
+                                        ?.let { onWalletTujuan(it.id) }
+                                }
+                            }
+                        }
+                    },
+                )
+                Spacer(Modifier.height(dimens.gapL))
             }
 
             item(key = "nominal") {
@@ -274,7 +296,7 @@ fun CatatScreen(
                     FieldRow(
                         label = "Keterangan",
                         value = state.keterangan,
-                        placeholder = "Contoh: Kopi, parkir",
+                        placeholder = if (pindah) "Contoh: Tarik tunai, top up" else "Contoh: Kopi, parkir",
                         onValueChange = onKeterangan,
                         focusRequester = keteranganFocusRequester,
                     )
@@ -304,6 +326,15 @@ fun CatatScreen(
                     onFocusChanged = { catatanFocused = it },
                 )
             }
+        }
+
+        state.errorText?.let { err ->
+            Text(
+                text = err,
+                style = type.caption,
+                color = colors.danger,
+                modifier = Modifier.padding(horizontal = dimens.screenPadding, vertical = dimens.gapXs),
+            )
         }
 
         BottomActionBar {

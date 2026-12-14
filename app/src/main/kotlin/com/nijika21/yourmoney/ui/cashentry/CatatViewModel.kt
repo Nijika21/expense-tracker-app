@@ -19,6 +19,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -69,6 +70,7 @@ data class CatatUiState(
     val walletId: String? = null,
     val walletTujuanId: String? = null,
     val menyimpan: Boolean = false,
+    val errorText: String? = null,
 ) {
     val bisaSimpan: Boolean
         get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
@@ -105,6 +107,7 @@ class CatatViewModel @Inject constructor(
     private val walletTujuanId = savedState.getStateFlow<String?>(KEY_WALLET_TUJUAN, null)
     private val menyimpan = savedState.getStateFlow(KEY_MENYIMPAN, false)
     private val unmatchedSourceId = savedState.getStateFlow(KEY_UNMATCHED_ID, "")
+    private val _error = MutableStateFlow<String?>(null)
 
     private val tersimpan = Channel<Unit>(Channel.BUFFERED)
     val saved: Flow<Unit> = tersimpan.receiveAsFlow()
@@ -192,14 +195,15 @@ class CatatViewModel @Inject constructor(
         ledger.observeWallets(),
         draft,
         menyimpan,
-    ) { wallets, form, saving ->
+        _error,
+    ) { wallets, form, saving, error ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
         val jenis = Jenis.valueOf(form.jenis)
         val jamHari = if (form.tanggalEpochDay == time.today().toEpochDay()) "Hari ini" else formatDate(tanggal)
         val jamMenit = form.waktuMenit ?: (LocalTime.now(time.clock).toSecondOfDay() / 60)
         val ringkasMillis = tanggal.atTime(LocalTime.ofSecondOfDay(jamMenit * 60L))
             .atZone(time.zone()).toInstant().toEpochMilli()
-        val lagi = waktuLagi(null, ringkasMillis, time.nowMillis(), time.today(), time.zone())
+        val lagi = waktuLagi(null, ringkasMillis, time.nowMillis(), time.today(), zone = time.zone())
         val resolvedWalletId = form.walletId
             ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
             ?: wallets.firstOrNull()?.wallet?.id
@@ -217,6 +221,7 @@ class CatatViewModel @Inject constructor(
             walletId = resolvedWalletId,
             walletTujuanId = form.walletTujuanId,
             menyimpan = saving,
+            errorText = error,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -225,22 +230,27 @@ class CatatViewModel @Inject constructor(
     )
 
     fun setNominal(raw: String) {
+        _error.value = null
         savedState[KEY_NOMINAL] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
     }
 
     fun setBiayaAdmin(raw: String) {
+        _error.value = null
         savedState[KEY_BIAYA_ADMIN] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
     }
 
     fun setJenis(value: Jenis) {
+        _error.value = null
         savedState[KEY_JENIS] = value.name
     }
 
     fun setKeterangan(value: String) {
+        _error.value = null
         savedState[KEY_KETERANGAN] = value
     }
 
     fun setCatatan(value: String) {
+        _error.value = null
         savedState[KEY_CATATAN] = value
     }
 
@@ -253,6 +263,7 @@ class CatatViewModel @Inject constructor(
     }
 
     fun setWallet(id: String) {
+        _error.value = null
         savedState[KEY_WALLET] = id
         if (id == WalletIds.TUNAI) {
             savedState[KEY_BIAYA_ADMIN] = ""
@@ -263,6 +274,7 @@ class CatatViewModel @Inject constructor(
     }
 
     fun setWalletTujuan(id: String) {
+        _error.value = null
         savedState[KEY_WALLET_TUJUAN] = id
     }
 
@@ -282,6 +294,7 @@ class CatatViewModel @Inject constructor(
             zone = time.zone(),
         )
 
+        _error.value = null
         savedState[KEY_MENYIMPAN] = true
         viewModelScope.launch {
             runCatching {
@@ -310,15 +323,20 @@ class CatatViewModel @Inject constructor(
                         }
                     }
                 }
+                savedState[KEY_MENYIMPAN] = false
                 resetDraft()
                 tersimpan.send(Unit)
-            }.also {
+            }.onFailure { err ->
                 savedState[KEY_MENYIMPAN] = false
+                _error.value = err.message ?: "Gagal menyimpan transaksi."
             }
         }
     }
 
-    fun buangDraft() = resetDraft()
+    fun buangDraft() {
+        _error.value = null
+        resetDraft()
+    }
 
     private fun resetDraft() {
         savedState[KEY_NOMINAL] = ""
