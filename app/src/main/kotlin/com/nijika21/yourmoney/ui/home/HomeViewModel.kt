@@ -52,15 +52,12 @@ data class DuplicateRowUi(
  * drift apart between screens.
  */
 data class HomeUiState(
-    /**
-     * Overall wallet balance, hero of the redesigned Home. No `≈` here — that
-     * mark is Dompet's alone, where it sits beside the per-wallet breakdown
-     * the caveat is actually about. Home just shows the number.
-     */
     val totalSaldo: String = formatHero(0),
+    val totalSaldoRaw: Long = 0L,
     val keluarHariIni: String = Rupiah.grouped(0),
-    /** Always shown now, as a peer of [keluarHariIni] — the redesign no longer hides a Rp0 day. */
+    val keluarHariIniRaw: Long = 0L,
     val masukHariIni: String = Rupiah.grouped(0),
+    val masukHariIniRaw: Long = 0L,
     val koreksiHariIni: String? = null,
     val wallets: List<WalletRowUi> = emptyList(),
     /**
@@ -173,7 +170,7 @@ class HomeViewModel @Inject constructor(
             dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
                 ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
             biayaBadge = if (includeBiaya) {
-                tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.format(it)}" }
+                tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.grouped(it)}" }
             } else {
                 null
             },
@@ -237,10 +234,14 @@ class HomeViewModel @Inject constructor(
             }
         }
 
+        val totalRaw = wallets.sumOf { it.saldo }
         HomeUiState(
-            totalSaldo = formatHero(wallets.sumOf { it.saldo }),
+            totalSaldo = formatHero(totalRaw),
+            totalSaldoRaw = totalRaw,
             keluarHariIni = Rupiah.grouped(totals.keluar),
+            keluarHariIniRaw = totals.keluar,
             masukHariIni = Rupiah.grouped(totals.masuk),
+            masukHariIniRaw = totals.masuk,
             koreksiHariIni = totals.koreksi.takeIf { it != 0L }?.let { formatSignedBare(it) },
             wallets = wallets.map { entry ->
                 WalletRowUi(
@@ -268,8 +269,8 @@ class HomeViewModel @Inject constructor(
                 .toList(),
             unmatched = unmatched.filter { it.id in homeIds }.map { row ->
                 val label = when (row.jenis) {
-                    Jenis.KELUAR -> "Keluar dari ${walletName(row.walletId)}, belum ketahuan ke mana"
-                    Jenis.MASUK -> "Masuk ke ${walletName(row.walletId)}, belum ketahuan dari mana"
+                    Jenis.KELUAR -> "${walletName(row.walletId)} \u2192 ?"
+                    Jenis.MASUK -> "? \u2192 ${walletName(row.walletId)}"
                     else -> displayKeterangan(row.keterangan, row.jenis)
                 }
                 TxRowUi(

@@ -189,7 +189,7 @@ class DompetViewModel @Inject constructor(
             runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
                 .onSuccess { koreksi ->
                     val hasil = if (koreksi == null) {
-                        "Sudah pas, tidak ada penyesuaian."
+                        "Saldo sudah pas."
                     } else {
                         "Disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}"
                     }

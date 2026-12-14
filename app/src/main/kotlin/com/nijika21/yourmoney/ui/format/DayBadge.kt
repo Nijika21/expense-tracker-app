@@ -23,7 +23,7 @@ fun dayBadge(tanggalTransaksi: Long?, waktu: Long, today: LocalDate, zone: ZoneI
         tanggalTransaksi != null -> when {
             daysAgo <= 0 -> null
             daysAgo == 1L -> "kemarin"
-            else -> "$daysAgo hari yang lalu"
+            else -> "$daysAgo hari lalu"
         }
         daysAgo < 0 -> {
             val ahead = -daysAgo

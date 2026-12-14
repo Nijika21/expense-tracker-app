@@ -79,9 +79,9 @@ fun formatHero(amount: Long): String =
 fun displayKeterangan(keterangan: String, jenis: Jenis): String =
     keterangan.ifBlank {
         when (jenis) {
-            Jenis.MASUK -> "Uang masuk"
-            Jenis.KELUAR -> "Pengeluaran"
+            Jenis.MASUK -> "Masuk"
+            Jenis.KELUAR -> "Keluar"
             Jenis.PINDAH_DOMPET -> "Pindah dompet"
-            Jenis.KOREKSI_NAIK, Jenis.KOREKSI_TURUN -> "Koreksi saldo"
+            Jenis.KOREKSI_NAIK, Jenis.KOREKSI_TURUN -> "Koreksi"
         }
     }
