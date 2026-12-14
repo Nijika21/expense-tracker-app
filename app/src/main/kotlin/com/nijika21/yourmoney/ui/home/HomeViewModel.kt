@@ -69,13 +69,14 @@ data class HomeUiState(
      * looks alarming until you know why. The caption says why.
      */
     val saldoAwalKosong: Boolean = false,
-    /**
-     * Non-Tunai rows (BCA/GoPay/OVO/ShopeePay) — from a real notification or
-     * hand-logged; the latter badge themselves `manual` (§8.3).
-     */
-    val nonTunai: List<TxRowUi> = emptyList(),
-    /** Tunai-wallet rows — always hand-logged. */
-    val tunai: List<TxRowUi> = emptyList(),
+    /** Automatic notification rows for non-cash wallets (BCA/GoPay/OVO/ShopeePay). */
+    val nonTunaiOtomatis: List<TxRowUi> = emptyList(),
+    /** Hand-logged rows for non-cash wallets, shown under the `manual` sub-label. */
+    val nonTunaiManual: List<TxRowUi> = emptyList(),
+    /** Hand-logged cash rows (Tunai wallet). */
+    val tunaiManual: List<TxRowUi> = emptyList(),
+    /** Automatic cash movements (e.g., BCA setor/tarik tunai), under `otomatis` sub-label. */
+    val tunaiOtomatis: List<TxRowUi> = emptyList(),
     /** Still waiting on a "same transaction twice?" answer (§3.6). Fully counted meanwhile. */
     val duplicateQuestions: List<DuplicateRowUi> = emptyList(),
     /**
@@ -86,7 +87,11 @@ data class HomeUiState(
     val unmatched: List<TxRowUi> = emptyList(),
     val loading: Boolean = true,
 ) {
-    val hariKosong: Boolean get() = nonTunai.isEmpty() && tunai.isEmpty()
+    val hariKosong: Boolean
+        get() = nonTunaiOtomatis.isEmpty() &&
+            nonTunaiManual.isEmpty() &&
+            tunaiManual.isEmpty() &&
+            tunaiOtomatis.isEmpty()
 }
 
 @HiltViewModel
@@ -145,26 +150,92 @@ class HomeViewModel @Inject constructor(
         fun walletName(walletId: String) =
             wallets.firstOrNull { it.wallet.id == walletId }?.wallet?.nama ?: walletId
 
-        fun txRow(tx: Transaction) = TxRowUi(
+        fun txRow(
+            tx: Transaction,
+            displayJenis: Jenis = tx.jenis,
+            walletLabel: String = if (tx.jenis == Jenis.PINDAH_DOMPET && tx.walletTujuanId != null) {
+                "${walletName(tx.walletId)} \u2192 ${walletName(tx.walletTujuanId)}"
+            } else {
+                walletName(tx.walletId)
+            },
+            includeBiaya: Boolean = true,
+        ) = TxRowUi(
             id = tx.id,
             keterangan = displayKeterangan(tx.keterangan, tx.jenis),
-            walletAndTime = "${walletName(tx.walletId)} · ${formatClock(tx.waktu, zone)}",
+            walletAndTime = "$walletLabel · ${formatClock(tx.waktu, zone)}",
             catatan = tx.catatan,
-            amount = formatRowAmount(tx.jenis, tx.nominal),
-            jenis = tx.jenis,
-            manual = tx.sumber == Sumber.MANUAL && tx.walletId != WalletIds.TUNAI,
+            amount = formatRowAmount(displayJenis, tx.nominal),
+            jenis = displayJenis,
+            // Manual/otomatis is now carried by dedicated sub-section labels,
+            // so individual rows no longer repeat a redundant `manual` chip.
+            manual = false,
             diedit = tx.editedAt != null,
-            // §Package G: a same-day-upcoming row has no day badge of its own
-            // (dayBadge is null exactly when its day is today), so the slot is
-            // free for the time countdown instead — never both at once.
             dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
                 ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
-            biayaBadge = tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.format(it)}" },
+            biayaBadge = if (includeBiaya) {
+                tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.format(it)}" }
+            } else {
+                null
+            },
         )
-        // §8.3: sections split by wallet type, not sumber. Every bank/e-wallet
-        // row lives under "Non Tunai" even when hand-logged; only the Tunai
-        // wallet rows live under "Tunai".
-        val (tunai, nonTunai) = transaksi.partition { it.walletId == WalletIds.TUNAI }
+
+        val nonTunaiOtomatis = mutableListOf<TxRowUi>()
+        val nonTunaiManual = mutableListOf<TxRowUi>()
+        val tunaiManual = mutableListOf<TxRowUi>()
+        val tunaiOtomatis = mutableListOf<TxRowUi>()
+
+        for (tx in transaksi) {
+            val isCashTransfer = tx.jenis == Jenis.PINDAH_DOMPET &&
+                (tx.walletId == WalletIds.TUNAI || tx.walletTujuanId == WalletIds.TUNAI)
+
+            if (isCashTransfer) {
+                // Cash ↔ Bank/E-wallet transfer (e.g., BCA setor/tarik tunai):
+                // project onto BOTH sections so the non-cash movement appears in
+                // Non Tunai and the cash leg appears in Tunai (under `otomatis`
+                // when captured from a bank notification).
+                val nonCashWalletId = if (tx.walletId == WalletIds.TUNAI) {
+                    tx.walletTujuanId ?: tx.walletId
+                } else {
+                    tx.walletId
+                }
+                val nonCashJenis = if (tx.walletTujuanId == nonCashWalletId) Jenis.MASUK else Jenis.KELUAR
+                val cashJenis = if (tx.walletTujuanId == WalletIds.TUNAI) Jenis.MASUK else Jenis.KELUAR
+
+                val nonCashRow = txRow(
+                    tx = tx,
+                    displayJenis = nonCashJenis,
+                    walletLabel = walletName(nonCashWalletId),
+                    includeBiaya = true,
+                )
+                val cashRow = txRow(
+                    tx = tx,
+                    displayJenis = cashJenis,
+                    walletLabel = walletName(WalletIds.TUNAI),
+                    includeBiaya = false,
+                )
+                if (tx.sumber == Sumber.OTOMATIS) {
+                    nonTunaiOtomatis += nonCashRow
+                    tunaiOtomatis += cashRow
+                } else {
+                    nonTunaiManual += nonCashRow
+                    tunaiManual += cashRow
+                }
+            } else if (tx.walletId == WalletIds.TUNAI) {
+                val row = txRow(tx)
+                if (tx.sumber == Sumber.OTOMATIS) {
+                    tunaiOtomatis += row
+                } else {
+                    tunaiManual += row
+                }
+            } else {
+                val row = txRow(tx)
+                if (tx.sumber == Sumber.OTOMATIS) {
+                    nonTunaiOtomatis += row
+                } else {
+                    nonTunaiManual += row
+                }
+            }
+        }
 
         HomeUiState(
             totalSaldo = formatHero(wallets.sumOf { it.saldo }),
@@ -180,8 +251,10 @@ class HomeViewModel @Inject constructor(
                 )
             },
             saldoAwalKosong = wallets.isNotEmpty() && wallets.all { it.wallet.saldoAwal == 0L },
-            nonTunai = nonTunai.map(::txRow),
-            tunai = tunai.map(::txRow),
+            nonTunaiOtomatis = nonTunaiOtomatis,
+            nonTunaiManual = nonTunaiManual,
+            tunaiManual = tunaiManual,
+            tunaiOtomatis = tunaiOtomatis,
             duplicateQuestions = duplicates.asSequence()
                 .filter { it.id in homeIds }
                 .map { row ->

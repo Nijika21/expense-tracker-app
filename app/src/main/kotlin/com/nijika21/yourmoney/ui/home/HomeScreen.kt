@@ -162,30 +162,38 @@ fun HomeScreen(
             }
         } else {
             item {
-                SectionHeaderWithBadge(
-                    "Non Tunai",
-                    "otomatis",
-                    colors.pillOtomatisBg,
-                    colors.pillOtomatisTeks,
-                )
+                SectionHeader("Non Tunai")
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                TxSection(state.nonTunai, "Belum ada transaksi non tunai.", onOpenTransaction, shapes.cardList)
+                SplitTxSection(
+                    primaryRows = state.nonTunaiOtomatis,
+                    secondaryRows = state.nonTunaiManual,
+                    secondaryLabel = "manual",
+                    secondaryPillBg = colors.pillManualBg,
+                    secondaryPillTeks = colors.pillManualTeks,
+                    emptyText = "Belum ada transaksi non tunai.",
+                    onClick = onOpenTransaction,
+                    shape = shapes.cardList,
+                )
                 Spacer(Modifier.height(26.dp))
             }
 
             item {
-                SectionHeaderWithBadge(
-                    "Tunai",
-                    "manual",
-                    colors.pillManualBg,
-                    colors.pillManualTeks,
-                )
+                SectionHeader("Tunai")
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                TxSection(state.tunai, "Belum ada transaksi tunai.", onOpenTransaction, shapes.cardList)
+                SplitTxSection(
+                    primaryRows = state.tunaiManual,
+                    secondaryRows = state.tunaiOtomatis,
+                    secondaryLabel = "otomatis",
+                    secondaryPillBg = colors.pillOtomatisBg,
+                    secondaryPillTeks = colors.pillOtomatisTeks,
+                    emptyText = "Belum ada transaksi tunai.",
+                    onClick = onOpenTransaction,
+                    shape = shapes.cardList,
+                )
                 Spacer(Modifier.height(18.dp))
             }
         }
@@ -210,22 +218,18 @@ private fun StatCard(label: String, value: String, valueColor: Color, modifier: 
     }
 }
 
-/**
- * One of the two wallet-type sections — Non Tunai or Tunai. A non-empty section
- * is its borderless list of rows; an empty one keeps the same 22r block
- * silhouette with the section's own "belum ada transaksi" line inside it, so
- * the section shape stays stable and only its content changes when rows arrive.
- */
 @Composable
-private fun TxSection(
-    rows: List<TxRowUi>,
+private fun SplitTxSection(
+    primaryRows: List<TxRowUi>,
+    secondaryRows: List<TxRowUi>,
+    secondaryLabel: String,
+    secondaryPillBg: Color,
+    secondaryPillTeks: Color,
     emptyText: String,
     onClick: (String) -> Unit,
     shape: Shape = YourMoneyTheme.shapes.cardList,
 ) {
-    if (rows.isNotEmpty()) {
-        TxCardGroup(rows, onClick, shape = shape, bordered = false)
-    } else {
+    if (primaryRows.isEmpty() && secondaryRows.isEmpty()) {
         CardGroup(shape = shape, bordered = false) {
             Text(
                 emptyText,
@@ -237,7 +241,30 @@ private fun TxSection(
                     .padding(vertical = YourMoneyTheme.dimens.gapXl),
             )
         }
+        return
     }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (primaryRows.isNotEmpty()) {
+            TxCardGroup(primaryRows, onClick, shape = shape, bordered = false)
+        }
+        if (secondaryRows.isNotEmpty()) {
+            SubLabelPill(secondaryLabel, secondaryPillBg, secondaryPillTeks)
+            TxCardGroup(secondaryRows, onClick, shape = shape, bordered = false)
+        }
+    }
+}
+
+@Composable
+private fun SubLabelPill(label: String, pillBg: Color, pillTeks: Color) {
+    Text(
+        label,
+        style = YourMoneyTheme.typography.pillLabel,
+        color = pillTeks,
+        modifier = Modifier
+            .background(pillBg, YourMoneyTheme.shapes.chip)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+    )
 }
 
 /**
@@ -265,22 +292,6 @@ private fun TxCardGroup(
             }
             TxRow(row = row, onClick = onClick, shape = rowShape)
         }
-    }
-}
-
-/** [SectionHeader] with a solid colour pill trailing it — Non Tunai/Tunai's "otomatis"/"manual" tag. */
-@Composable
-private fun SectionHeaderWithBadge(title: String, badge: String, pillBg: Color, pillTeks: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionHeader(title, modifier = Modifier.weight(1f))
-        Text(
-            badge,
-            style = YourMoneyTheme.typography.pillLabel,
-            color = pillTeks,
-            modifier = Modifier
-                .background(pillBg, YourMoneyTheme.shapes.chip)
-                .padding(horizontal = 11.dp, vertical = 6.dp),
-        )
     }
 }
 
