@@ -22,10 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
@@ -143,6 +148,7 @@ data class WalletRowUi(
     val id: String,
     val nama: String,
     val saldo: String,
+    val saldoRaw: Long = 0L,
     val terhubung: Boolean,
     val jenis: WalletJenis? = null,
     val pernahOtomatis: Boolean = false,
@@ -199,10 +205,27 @@ fun WalletRow(
             Text(sub, style = type.rowMeta, color = colors.textSecondary, maxLines = 1)
         }
         Spacer(Modifier.width(dimens.gapS))
+        val amountColor = when {
+            row.saldoRaw < 0L -> colors.keluar
+            row.saldoRaw == 0L -> colors.textSecondary
+            else -> colors.textPrimary
+        }
+        val balanceText = buildAnnotatedString {
+            if (row.saldoRaw < 0L) {
+                withStyle(SpanStyle(color = colors.keluar, fontWeight = FontWeight.W600)) {
+                    append(Rupiah.MINUS)
+                }
+            }
+            withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.W500)) {
+                append("Rp ")
+            }
+            withStyle(SpanStyle(color = amountColor, fontWeight = FontWeight.W700)) {
+                append(Rupiah.grouped(kotlin.math.abs(row.saldoRaw)))
+            }
+        }
         Text(
-            text = row.saldo,
+            text = balanceText,
             style = type.bodyMoney,
-            color = colors.textPrimary,
             maxLines = 1,
             softWrap = false,
         )

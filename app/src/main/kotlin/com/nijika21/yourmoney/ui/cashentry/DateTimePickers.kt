@@ -48,7 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.nijika21.yourmoney.ui.components.PrimaryButton
-import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
@@ -252,7 +252,7 @@ fun WaktuTanggalSheet(
 
             val haptics = YourMoneyTheme.haptics
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                SecondaryButton(
+                TonalButton(
                     text = "Sekarang",
                     shape = YourMoneyTheme.shapes.controlCompact,
                     onClick = {

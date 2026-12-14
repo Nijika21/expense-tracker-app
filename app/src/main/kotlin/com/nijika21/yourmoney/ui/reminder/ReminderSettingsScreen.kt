@@ -1,6 +1,8 @@
 package com.nijika21.yourmoney.ui.reminder
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
@@ -40,8 +44,8 @@ import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
@@ -198,8 +202,7 @@ fun PengaturanPengingatScreen(
                         modifier = Modifier
                             .pressable(
                                 shape = shapes.chip,
-                                fill = colors.card,
-                                border = colors.borderStrong,
+                                fill = colors.accentTonalFace,
                                 onClick = { pickBlacklistApp = true },
                             )
                             .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
@@ -243,8 +246,9 @@ fun PengaturanPengingatScreen(
 
             Spacer(Modifier.height(dimens.gapL))
 
-            SecondaryButton(
+            TonalButton(
                 text = "Tes pengingat",
+                accent = true,
                 onClick = {
                     haptics.confirm()
                     onTestReminder()
@@ -478,7 +482,7 @@ private fun OptionPickerSheet(
                         YmIcon(
                             icon = YourMoneyIcons.Check,
                             tint = colors.accentLime,
-                            size = 18.dp,
+                            size = 16.dp,
                         )
                     }
                 }
@@ -496,8 +500,17 @@ private fun BlacklistPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(apps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) apps
+        else apps.filter {
+            it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -512,33 +525,63 @@ private fun BlacklistPickerSheet(
         ) {
             Text(
                 "Pilih aplikasi",
-                style = YourMoneyTheme.typography.screenTitle,
+                style = type.screenTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(dimens.gapM))
-            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                items(apps, key = { it.packageName }) { app ->
-                    Row(
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = type.body.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accentLime),
+                decorationBox = { inner ->
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = dimens.touchTarget)
+                            .background(colors.card, shapes.controlCompact)
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text("Cari aplikasi...", style = type.body, color = colors.textMuted)
+                        }
+                        inner()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(dimens.gapM))
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(filtered, key = { it.packageName }) { app ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.rowMinHeight)
                             .rowPressable(shape = shapes.controlCompact) {
                                 onToggle(app.packageName)
                             }
                             .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            app.label,
-                            style = YourMoneyTheme.typography.rowTitle,
-                            color = if (app.selected) colors.accentLime else colors.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                app.label,
+                                style = type.rowTitle,
+                                color = if (app.selected) colors.accentLime else colors.textPrimary,
+                            )
+                            Text(
+                                app.packageName,
+                                style = type.caption,
+                                color = colors.textMuted,
+                            )
+                        }
                         if (app.selected) {
                             YmIcon(
                                 icon = YourMoneyIcons.Check,
                                 tint = colors.accentLime,
-                                size = 18.dp,
+                                size = 16.dp,
                             )
                         }
                     }

@@ -19,6 +19,7 @@ import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
 import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
 import com.nijika21.yourmoney.ui.format.formatDate
+import com.nijika21.yourmoney.ui.format.formatHero
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +57,7 @@ data class ReminderPromptUiState(
     val reminderTime: String = "20:00",
     val snoozePresets: List<Int> = listOf(30, 60, 120),
     val cashKeluarActiveDay: String = Rupiah.grouped(0),
-    val saldoTunai: String = Rupiah.approx(0),
+    val saldoTunai: String = formatHero(0),
     val queueRows: List<QueueDayUi> = emptyList(),
 )
 
@@ -144,7 +145,7 @@ class ReminderPromptViewModel @Inject constructor(
             reminderTime = settings.formattedTime,
             snoozePresets = settings.snoozePresetsMinutes,
             cashKeluarActiveDay = Rupiah.grouped(cashKeluar),
-            saldoTunai = Rupiah.approx(tunaiSaldo),
+            saldoTunai = formatHero(tunaiSaldo),
             queueRows = queueRows,
         )
     }.stateIn(
@@ -240,13 +241,17 @@ class ReminderSettingsViewModel @Inject constructor(
         installed,
     ) { settings, _, apps ->
         val appLabels = apps.toMap()
-        val activeItems = settings.blacklistedPackages.sorted().map { pkg ->
-            BlacklistAppItem(
-                packageName = pkg,
-                label = appLabels[pkg] ?: KNOWN_LABELS[pkg] ?: pkg.substringAfterLast('.'),
-                selected = true,
-            )
-        }
+        val activeItems = settings.blacklistedPackages
+            .sorted()
+            .mapNotNull { pkg ->
+                val resolvedLabel = appLabels[pkg] ?: installedAppLabelOrNull(pkg) ?: return@mapNotNull null
+                BlacklistAppItem(
+                    packageName = pkg,
+                    label = resolvedLabel,
+                    selected = true,
+                )
+            }
+            .distinctBy { it.label.lowercase() }
         val allApps = apps.map { (pkg, label) ->
             BlacklistAppItem(
                 packageName = pkg,
@@ -315,6 +320,12 @@ class ReminderSettingsViewModel @Inject constructor(
             true
         }
 
+    private fun installedAppLabelOrNull(packageName: String): String? = runCatching {
+        val pm = context.packageManager
+        val info = pm.getApplicationInfo(packageName, 0)
+        pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() } ?: packageName
+    }.getOrNull()
+
     private fun loadLaunchableApps(): List<Pair<String, String>> {
         val pm = context.packageManager
         val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
@@ -331,16 +342,5 @@ class ReminderSettingsViewModel @Inject constructor(
                 .distinctBy { it.first }
                 .sortedBy { it.second.lowercase() }
         }.getOrDefault(emptyList())
-    }
-
-    private companion object {
-        val KNOWN_LABELS = mapOf(
-            "com.mobile.legends" to "Mobile Legends",
-            "com.google.android.dialer" to "Panggilan",
-            "com.android.incallui" to "Layar Panggilan",
-            "com.android.camera" to "Kamera",
-            "com.android.camera2" to "Kamera",
-            "com.transsion.camera" to "Kamera",
-        )
     }
 }

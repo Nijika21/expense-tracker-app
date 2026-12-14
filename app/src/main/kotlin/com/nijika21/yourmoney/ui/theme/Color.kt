@@ -26,6 +26,10 @@ data class YourMoneyColors(
     val accentLime: Color,
     val accentLimeInk: Color,
     val accentLimeLedge: Color,
+    val tonalFace: Color,
+    val tonalLedge: Color,
+    val accentTonalFace: Color,
+    val accentTonalLedge: Color,
     val dangerLedge: Color,
 
     // Money semantics — direction is carried by Jenis, never sign.
@@ -67,6 +71,10 @@ val YourMoneyDarkColors = YourMoneyColors(
     accentLime = Color(0xFFADE74E),      // oklch(86% 0.19 128)
     accentLimeInk = Color(0xFF162800),   // oklch(25% 0.07 130)
     accentLimeLedge = Color(0xFF73A325), // tactile 3D bottom ledge for lime
+    tonalFace = Color(0xFF232936),       // solid elevated tonal button face
+    tonalLedge = Color(0xFF343C4D),      // tactile 3D bottom ledge for tonal
+    accentTonalFace = Color(0xFF1F2B11), // soft lime-tinted tonal face
+    accentTonalLedge = Color(0xFF33471B),// tactile 3D bottom ledge for accent tonal
     dangerLedge = Color(0xFFC4524B),     // tactile 3D bottom ledge for danger
 
     masuk = Color(0xFF5EE295),           // oklch(82% 0.16 155)

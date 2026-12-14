@@ -7,6 +7,7 @@ import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.WalletRowUi
+import com.nijika21.yourmoney.ui.format.formatHero
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,7 +64,8 @@ class DompetViewModel @Inject constructor(
                 WalletRowUi(
                     id = entry.wallet.id,
                     nama = entry.wallet.nama,
-                    saldo = Rupiah.approx(entry.saldo),
+                    saldo = formatHero(entry.saldo),
+                    saldoRaw = entry.saldo,
                     terhubung = entry.wallet.terhubung,
                     jenis = entry.wallet.jenis,
                     pernahOtomatis = entry.pernahOtomatis,
@@ -85,7 +87,7 @@ class DompetViewModel @Inject constructor(
         _sheet.value = WalletSheetState(
             walletId = id,
             walletNama = entry.wallet.nama,
-            saldoSaatIni = Rupiah.approx(entry.saldo),
+            saldoSaatIni = formatHero(entry.saldo),
             saldoAwalInput = entry.wallet.saldoAwal.toString(),
         )
     }
@@ -114,7 +116,7 @@ class DompetViewModel @Inject constructor(
                 val newSaldo = entry.saldo - entry.wallet.saldoAwal + amount
                 _sheet.value = _sheet.value.copy(
                     menyimpan = false,
-                    saldoSaatIni = Rupiah.approx(newSaldo),
+                    saldoSaatIni = formatHero(newSaldo),
                 )
             } else {
                 _sheet.value = _sheet.value.copy(menyimpan = false)
@@ -142,7 +144,7 @@ class DompetViewModel @Inject constructor(
             pilihDompet = false,
             walletId = id,
             walletNama = entry.wallet.nama,
-            saldoPrediksi = Rupiah.approx(entry.saldo),
+            saldoPrediksi = formatHero(entry.saldo),
             saldoAsliInput = "",
             hasilCocok = null,
         )
@@ -178,7 +180,7 @@ class DompetViewModel @Inject constructor(
                 }
                 _reconcile.value = _reconcile.value.copy(
                     saldoAsliInput = "",
-                    saldoPrediksi = Rupiah.approx(saldoAsli),
+                    saldoPrediksi = formatHero(saldoAsli),
                     hasilCocok = hasil,
                 )
             }

@@ -227,6 +227,47 @@ fun PrimaryButton(
     }
 }
 
+/** Solid filled secondary action button (clearly clickable, never hollow/disabled-looking). */
+@Composable
+fun TonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Boolean = false,
+    shape: Shape = YourMoneyTheme.shapes.control,
+) {
+    val colors = YourMoneyTheme.colors
+    val face = when {
+        !enabled -> colors.card
+        accent -> colors.accentTonalFace
+        else -> colors.tonalFace
+    }
+    val ledge = if (accent) colors.accentTonalLedge else colors.tonalLedge
+    val ink = when {
+        !enabled -> colors.textMuted
+        accent -> colors.accentLime
+        else -> colors.textPrimary
+    }
+
+    TactileSurface(
+        onClick = onClick,
+        shape = shape,
+        faceColor = face,
+        ledgeColor = ledge,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            style = YourMoneyTheme.typography.button,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 fun SecondaryButton(
     text: String,

@@ -33,6 +33,7 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
@@ -149,7 +150,7 @@ fun PengingatMalamScreen(
                     YmIcon(
                         icon = YourMoneyIcons.ChevronRight,
                         tint = colors.hintNonTunaiTeks,
-                        size = 18.dp,
+                        size = 16.dp,
                     )
                 }
             }
@@ -164,7 +165,7 @@ fun PengingatMalamScreen(
 
             Spacer(Modifier.height(dimens.gapM))
 
-            SecondaryButton(
+            TonalButton(
                 text = "Tidak ada",
                 onClick = onTidakAdaPengeluaran,
             )
@@ -189,8 +190,7 @@ fun PengingatMalamScreen(
                         modifier = Modifier
                             .pressable(
                                 shape = shapes.chip,
-                                fill = colors.card,
-                                border = colors.borderStrong,
+                                fill = colors.tonalFace,
                                 onClick = {
                                     haptics.confirm()
                                     onSnooze(minutes)

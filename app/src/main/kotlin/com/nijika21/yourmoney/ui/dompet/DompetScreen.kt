@@ -48,6 +48,7 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
+import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.WalletRow
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
@@ -91,6 +92,9 @@ fun DompetScreen(
             Spacer(Modifier.height(dimens.gapS))
             CollapsingLargeTitle("Dompet", collapseSource)
             Spacer(Modifier.height(dimens.gapL))
+
+            SectionHeader("Perkiraan saldo")
+            Spacer(Modifier.height(dimens.gapS))
 
             CardGroup {
                 val lastIndex = state.wallets.lastIndex
