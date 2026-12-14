@@ -32,6 +32,10 @@ data class TransactionSheetState(
     val id: String? = null,
     val keterangan: String = "",
     val amount: String = "",
+    /** Raw rupiah digits for inline nominal editing on manual transactions. */
+    val nominalDraft: String = "",
+    /** True for manual transactions (both Tunai and Non-Tunai); locked for OTOMATIS. */
+    val nominalBisaDiedit: Boolean = false,
     val jenis: Jenis = Jenis.KELUAR,
     /** Display value of the tapped wallet — draft-aware (§8.4). */
     val walletNama: String = "",
@@ -40,11 +44,13 @@ data class TransactionSheetState(
     val waktu: String = "",
     val otomatis: Boolean = false,
     val sudahDiubah: Boolean = false,
-    /** Manual and not a Pindah: the three editable columns are unlocked. */
+    /** Manual and not a Pindah: wallet/time pickers are unlocked. */
     val dapatDiubah: Boolean = false,
     val options: List<WalletChoice> = emptyList(),
-    /** Draft ≠ the stored snapshot across catatan/walletId/waktu. */
+    /** Draft ≠ the stored snapshot across nominal/catatan/walletId/waktu. */
     val dirty: Boolean = false,
+    /** Dirty and valid to commit (nominal must stay > 0 when editable). */
+    val bisaSimpan: Boolean = false,
     /** The draft couple the pickers seed from (§8.4). */
     val draftWalletId: String? = null,
     val draftEpochDay: Long = 0,
@@ -53,12 +59,13 @@ data class TransactionSheetState(
     val terbuka: Boolean get() = id != null
 }
 
-/** The four editable drafts travelling together — see the nested `combine`. */
+/** Editable drafts travelling together — see the nested `combine`. */
 data class Edits(
     val wallet: String? = null,
     val epochDay: Long? = null,
     val menit: Int? = null,
     val catatan: String = "",
+    val nominal: String? = null,
 )
 
 /**
@@ -91,7 +98,11 @@ fun editsDirty(edits: Edits, tx: Transaction, zone: java.time.ZoneId): Boolean {
     val dateChanged =
         hari != null && LocalDate.ofEpochDay(hari) != tanggalTersimpan(tx, zone)
     val menitChanged = edits.menit != null && edits.menit != menitTersimpan(tx, zone)
-    return (edits.wallet != null && edits.wallet != tx.walletId) ||
+    val nominalChanged = tx.sumber == Sumber.MANUAL &&
+        edits.nominal != null &&
+        edits.nominal.toLongOrNull() != tx.nominal
+    return nominalChanged ||
+        (edits.wallet != null && edits.wallet != tx.walletId) ||
         dateChanged || menitChanged ||
         cleaned(edits.catatan) != tx.catatan
 }
@@ -123,6 +134,7 @@ class TransactionSheetViewModel @Inject constructor(
     private val draftWallet = savedState.getStateFlow<String?>(KEY_WALLET, null)
     private val draftEpochDay = savedState.getStateFlow<Long?>(KEY_EPOCH_DAY, null)
     private val draftMenit = savedState.getStateFlow<Int?>(KEY_MENIT, null)
+    private val draftNominal = savedState.getStateFlow<String?>(KEY_NOMINAL, null)
     /** Live note draft — collected separately so the field updates instantly. */
     val draft: StateFlow<String> = savedState.getStateFlow(KEY_DRAFT, "")
     private val walletFlow = ledger.observeWallets()
@@ -134,8 +146,8 @@ class TransactionSheetViewModel @Inject constructor(
 
     val state: StateFlow<TransactionSheetState> = combine(
         combine(transaction, walletFlow) { tx, wallets -> Pair(tx, wallets) },
-        combine(draftWallet, draftEpochDay, draftMenit, draft) { w, d, m, c ->
-            Edits(w, d, m, c)
+        combine(draftWallet, draftEpochDay, draftMenit, draft, draftNominal) { w, d, m, c, n ->
+            Edits(w, d, m, c, n)
         },
     ) { (tx, wallets), edits ->
         if (tx == null) return@combine TransactionSheetState()
@@ -148,30 +160,29 @@ class TransactionSheetViewModel @Inject constructor(
             .filterNot { it.wallet.id == tx.walletTujuanId }
             .map { WalletChoice(it.wallet.id, it.wallet.nama) }
 
-        // Draft effective values — seeded on open(), so only genuinely missing
-        // after a rotation that saved nothing yet, which still means "as stored".
-        // MENIT_OTOMATIS previews the live clock, since that is what will land.
         val effWallet = edits.wallet ?: tx.walletId
         val effDate = edits.epochDay?.let { LocalDate.ofEpochDay(it) } ?: tanggalTersimpan(tx, zone)
         val effMenit = when (edits.menit) {
             MENIT_OTOMATIS -> LocalTime.now(time.clock).toSecondOfDay() / 60
             else -> edits.menit ?: menitTersimpan(tx, zone)
         }
+        val effNominalText = edits.nominal ?: tx.nominal.toString()
+        val nominalBisaDiedit = tx.sumber == Sumber.MANUAL
 
-        // §8.4 dirty morph: the button and the dismiss prompt both key off this.
         val dirty = editsDirty(edits, tx, zone)
+        val nominalValid = !nominalBisaDiedit || (effNominalText.toLongOrNull() ?: 0L) > 0L
 
         val displayMillis = effDate
             .atTime(LocalTime.ofSecondOfDay(effMenit * 60L))
             .atZone(zone).toInstant().toEpochMilli()
-        // Package G: the draft's own picked day, never a backdated one — this
-        // sheet has no tanggalTransaksi concept of its own to pass through.
         val lagi = waktuLagi(null, displayMillis, time.nowMillis(), time.today(), zone)
 
         TransactionSheetState(
             id = tx.id,
             keterangan = displayKeterangan(tx.keterangan, tx.jenis),
             amount = formatRowAmount(tx.jenis, tx.nominal),
+            nominalDraft = effNominalText,
+            nominalBisaDiedit = nominalBisaDiedit,
             jenis = tx.jenis,
             walletNama = namaOf(effWallet) ?: effWallet,
             walletTujuanNama = namaOf(tx.walletTujuanId),
@@ -181,6 +192,7 @@ class TransactionSheetViewModel @Inject constructor(
             dapatDiubah = tx.sumber == Sumber.MANUAL && tx.jenis != Jenis.PINDAH_DOMPET,
             options = options,
             dirty = dirty,
+            bisaSimpan = dirty && nominalValid,
             draftWalletId = effWallet,
             draftEpochDay = effDate.toEpochDay(),
             draftMenit = effMenit,
@@ -202,7 +214,13 @@ class TransactionSheetViewModel @Inject constructor(
             savedState[KEY_EPOCH_DAY] = tanggalTersimpan(tx, zone).toEpochDay()
             savedState[KEY_MENIT] = menitTersimpan(tx, zone)
             savedState[KEY_DRAFT] = tx.catatan.orEmpty()
+            savedState[KEY_NOMINAL] = tx.nominal.toString()
         }
+    }
+
+    fun setNominal(raw: String) {
+        val capped = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
+        savedState[KEY_NOMINAL] = capped
     }
 
     fun setCatatan(value: String) {
@@ -231,12 +249,12 @@ class TransactionSheetViewModel @Inject constructor(
         val date = savedState.get<Long>(KEY_EPOCH_DAY)?.let { LocalDate.ofEpochDay(it) }
         val wallet = savedState.get<String>(KEY_WALLET)
         val catatan = savedState.get<String>(KEY_DRAFT).orEmpty()
-        // The sentinel means the wheel's Otomatis: null flows into catatJadwal,
-        // which substitutes the live clock — same as Catat's own Otomatis.
+        val nominal = savedState.get<String>(KEY_NOMINAL)?.toLongOrNull()
         val menit = savedState.get<Int>(KEY_MENIT)?.takeIf { it != MENIT_OTOMATIS }
         if (date == null || wallet == null) return
         viewModelScope.launch {
-            if (ledger.transaksi(id) == null) return@launch
+            val tx = ledger.transaksi(id) ?: return@launch
+            if (tx.sumber == Sumber.MANUAL && (nominal == null || nominal <= 0L)) return@launch
             val jadwal: CatatJadwal = catatJadwal(
                 tanggal = date,
                 today = time.today(),
@@ -250,6 +268,7 @@ class TransactionSheetViewModel @Inject constructor(
                 waktu = jadwal.waktuMillis,
                 tanggalTransaksi = jadwal.tanggalTransaksi,
                 catatan = catatan,
+                nominal = nominal,
             )
             close()
         }
@@ -277,13 +296,16 @@ class TransactionSheetViewModel @Inject constructor(
         savedState[KEY_WALLET] = null
         savedState[KEY_EPOCH_DAY] = null
         savedState[KEY_MENIT] = null
+        savedState[KEY_NOMINAL] = null
     }
 
     private companion object {
+        const val MAX_DIGITS = 12
         const val KEY_OPEN_ID = "openId"
         const val KEY_DRAFT = "catatanDraft"
         const val KEY_WALLET = "walletDraft"
         const val KEY_EPOCH_DAY = "dateDraft"
         const val KEY_MENIT = "menitDraft"
+        const val KEY_NOMINAL = "nominalDraft"
     }
 }

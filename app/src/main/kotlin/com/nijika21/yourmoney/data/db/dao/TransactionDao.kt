@@ -100,7 +100,8 @@ interface TransactionDao {
     @Query(
         """
         UPDATE `transaction`
-        SET walletId = :walletId,
+        SET nominal = :nominal,
+            walletId = :walletId,
             waktu = :waktu,
             tanggalTransaksi = :tanggalTransaksi,
             catatan = :catatan,
@@ -110,6 +111,7 @@ interface TransactionDao {
     )
     suspend fun updateUserEdits(
         id: String,
+        nominal: Long,
         walletId: String,
         waktu: Long,
         tanggalTransaksi: Long?,

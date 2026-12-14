@@ -39,11 +39,17 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.money.Rupiah
+import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
@@ -488,4 +494,32 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(vertical = YourMoneyTheme.dimens.gapXl),
     )
+}
+
+/**
+ * Formats raw rupiah digits (`205000` → `205.000`, empty → `0`) while keeping
+ * Android's native IME cursor synchronized via [RupiahOffsets].
+ */
+object RupiahGroupingTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.isEmpty()) {
+            return TransformedText(
+                AnnotatedString("0"),
+                object : OffsetMapping {
+                    override fun originalToTransformed(offset: Int) = 0
+                    override fun transformedToOriginal(offset: Int) = 0
+                },
+            )
+        }
+        val digitCount = digits.length
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                RupiahOffsets.rawToFormatted(offset, digitCount, prefixLength = 0)
+            override fun transformedToOriginal(offset: Int) =
+                RupiahOffsets.formattedToRaw(offset, digitCount, prefixLength = 0)
+        }
+        val parsed = digits.toLongOrNull() ?: 0L
+        return TransformedText(AnnotatedString(Rupiah.grouped(parsed)), offsetMapping)
+    }
 }

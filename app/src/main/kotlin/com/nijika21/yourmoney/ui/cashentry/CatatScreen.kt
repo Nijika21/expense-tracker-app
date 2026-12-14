@@ -53,29 +53,24 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
-import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.BottomActionBar
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
+import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SegmentedControl
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rowPressable
-import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.LocalDate
 
@@ -819,33 +814,5 @@ private fun NominalField(
                 .height(2.dp)
                 .background(colors.accentLime, RoundedCornerShape(2.dp)),
         )
-    }
-}
-
-/**
- * `205000` → `205.000`, empty → a bare `0` (matching [AmountField]'s muted
- * placeholder digit). [RupiahOffsets] already proved this arithmetic against
- * a tap-driven caret; reused as-is rather than re-derived for a native one.
- */
-private object RupiahGroupingTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val digits = text.text
-        if (digits.isEmpty()) {
-            return TransformedText(
-                AnnotatedString("0"),
-                object : OffsetMapping {
-                    override fun originalToTransformed(offset: Int) = 0
-                    override fun transformedToOriginal(offset: Int) = 0
-                },
-            )
-        }
-        val digitCount = digits.length
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) =
-                RupiahOffsets.rawToFormatted(offset, digitCount, prefixLength = 0)
-            override fun transformedToOriginal(offset: Int) =
-                RupiahOffsets.formattedToRaw(offset, digitCount, prefixLength = 0)
-        }
-        return TransformedText(AnnotatedString(Rupiah.grouped(digits.toLong())), offsetMapping)
     }
 }

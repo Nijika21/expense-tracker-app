@@ -125,6 +125,7 @@ fun YourMoneyNavGraph(
                 TransactionSheetHost(
                     state = sheetState,
                     catatanDraft = catatanDraft,
+                    onSetNominal = sheetViewModel::setNominal,
                     onCatatan = sheetViewModel::setCatatan,
                     onSetWallet = sheetViewModel::setWalletId,
                     onSetWaktu = sheetViewModel::setWaktu,

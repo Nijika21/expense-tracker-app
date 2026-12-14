@@ -260,16 +260,34 @@ class LedgerRepository @Inject constructor(
         waktu: Long,
         tanggalTransaksi: Long?,
         catatan: String?,
+        nominal: Long? = null,
     ) {
         val current = transactionDao.byId(id) ?: return
         if (current.deletedAt != null) return
         val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveNominal = if (current.sumber == Sumber.MANUAL.name && nominal != null && nominal > 0L) {
+            nominal
+        } else {
+            current.nominal
+        }
+        val effectiveWallet = if (current.sumber == Sumber.MANUAL.name) walletId else current.walletId
+        val effectiveWaktu = if (current.sumber == Sumber.MANUAL.name) waktu else current.waktu
+        val effectiveTanggal = if (current.sumber == Sumber.MANUAL.name) tanggalTransaksi else current.tanggalTransaksi
         val unchanged = cleaned == current.catatan &&
-            walletId == current.walletId &&
-            waktu == current.waktu &&
-            tanggalTransaksi == current.tanggalTransaksi
+            effectiveNominal == current.nominal &&
+            effectiveWallet == current.walletId &&
+            effectiveWaktu == current.waktu &&
+            effectiveTanggal == current.tanggalTransaksi
         if (unchanged) return
-        transactionDao.updateUserEdits(id, walletId, waktu, tanggalTransaksi, cleaned, time.nowMillis())
+        transactionDao.updateUserEdits(
+            id = id,
+            nominal = effectiveNominal,
+            walletId = effectiveWallet,
+            waktu = effectiveWaktu,
+            tanggalTransaksi = effectiveTanggal,
+            catatan = cleaned,
+            now = time.nowMillis(),
+        )
     }
 
     /** Soft delete (§6.4). The row stays for the audit trail and stops moving money. */

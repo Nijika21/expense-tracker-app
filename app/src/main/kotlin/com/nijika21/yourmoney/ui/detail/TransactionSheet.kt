@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,14 +32,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
 import com.nijika21.yourmoney.ui.cashentry.WalletChoice
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.PrimaryButton
+import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.jenisColor
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -58,6 +63,7 @@ import java.time.LocalDate
 fun TransactionSheetHost(
     state: TransactionSheetState,
     catatanDraft: String,
+    onSetNominal: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onSetWallet: (String) -> Unit,
     onSetWaktu: (LocalDate, Int?) -> Unit,
@@ -127,6 +133,7 @@ fun TransactionSheetHost(
         TransactionDetail(
             state = state,
             catatanDraft = catatanDraft,
+            onSetNominal = onSetNominal,
             onCatatan = onCatatan,
             onPilihDompet = { pilihDompet = true },
             onPilihWaktu = { pilihWaktu = true },
@@ -171,6 +178,7 @@ fun TransactionSheetHost(
 fun TransactionDetail(
     state: TransactionSheetState,
     catatanDraft: String,
+    onSetNominal: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onPilihDompet: () -> Unit,
     onPilihWaktu: () -> Unit,
@@ -183,8 +191,6 @@ fun TransactionDetail(
     val dimens = YourMoneyTheme.dimens
 
     var mintaKonfirmasi by remember { mutableStateOf(false) }
-    // The hint is about an empty field, not empty text — it should clear the
-    // moment the field is tapped, not linger until the first character lands.
     var catatanFocused by remember { mutableStateOf(false) }
 
     Column(
@@ -192,13 +198,50 @@ fun TransactionDetail(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = dimens.screenPadding)
-            // A text field inside a sheet needs both, or the keyboard covers it.
             .imePadding()
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(dimens.gapS),
     ) {
         Text(state.keterangan, style = type.screenTitle, color = colors.textPrimary)
-        Text(state.amount, style = type.titleMoney, color = jenisColor(state.jenis))
+        if (state.nominalBisaDiedit) {
+            val prefix = when (state.jenis) {
+                Jenis.MASUK, Jenis.KOREKSI_NAIK -> "+Rp"
+                Jenis.KELUAR, Jenis.KOREKSI_TURUN -> "\u2212Rp"
+                Jenis.PINDAH_DOMPET -> "\u2192 Rp"
+            }
+            val amountColor = jenisColor(state.jenis)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.card, YourMoneyTheme.shapes.field)
+                    .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.field)
+                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(prefix, style = type.titleMoney, color = amountColor)
+                BasicTextField(
+                    value = state.nominalDraft,
+                    onValueChange = onSetNominal,
+                    textStyle = type.titleMoney.copy(color = amountColor),
+                    singleLine = true,
+                    cursorBrush = SolidColor(colors.accentLime),
+                    visualTransformation = RupiahGroupingTransformation,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "ubah",
+                    style = type.caption,
+                    color = colors.accentLime,
+                    modifier = Modifier.padding(start = dimens.gapS),
+                )
+            }
+        } else {
+            Text(state.amount, style = type.titleMoney, color = jenisColor(state.jenis))
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             Badge(if (state.otomatis) "otomatis" else "dicatat sendiri")
@@ -270,6 +313,7 @@ fun TransactionDetail(
             PrimaryButton(
                 text = "Simpan Perubahan",
                 onClick = onSimpanPerubahan,
+                enabled = state.bisaSimpan,
                 shape = YourMoneyTheme.shapes.ctaLime,
             )
         } else {
