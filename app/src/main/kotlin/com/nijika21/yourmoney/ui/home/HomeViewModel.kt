@@ -159,6 +159,7 @@ class HomeViewModel @Inject constructor(
             // free for the time countdown instead — never both at once.
             dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
                 ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
+            biayaBadge = tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.format(it)}" },
         )
         // §8.3: sections split by wallet type, not sumber. Every bank/e-wallet
         // row lives under "Non Tunai" even when hand-logged; only the Tunai

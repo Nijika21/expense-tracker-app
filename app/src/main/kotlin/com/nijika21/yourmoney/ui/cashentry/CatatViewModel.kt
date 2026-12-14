@@ -68,6 +68,8 @@ fun catatJadwal(
 data class CatatUiState(
     /** Raw digits. The `Rp` and the dots are a visual layer over this. */
     val nominalText: String = "",
+    /** Optional admin fee / tax digits (non-cash only). */
+    val biayaAdminText: String = "",
     /** Caret position within [nominalText], so a mistyped digit can be picked out. */
     val cursor: Int = 0,
     val jenis: Jenis = Jenis.KELUAR,
@@ -125,6 +127,7 @@ data class CatatUiState(
      */
     val dirty: Boolean
         get() = (nominalText.toLongOrNull() ?: 0L) > 0L ||
+            (biayaAdminText.toLongOrNull() ?: 0L) > 0L ||
             keterangan.isNotBlank() ||
             catatan.isNotBlank()
 }
@@ -145,6 +148,7 @@ class CatatViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val nominal = savedState.getStateFlow(KEY_NOMINAL, "")
+    private val biayaAdmin = savedState.getStateFlow(KEY_BIAYA_ADMIN, "")
     private val cursor = savedState.getStateFlow(KEY_CURSOR, 0)
     private val jenis = savedState.getStateFlow(KEY_JENIS, Jenis.KELUAR.name)
     private val keterangan = savedState.getStateFlow(KEY_KETERANGAN, "")
@@ -210,9 +214,9 @@ class CatatViewModel @Inject constructor(
         }
     }
 
-    /** The form, as one value. The separate flows would not fit `combine`. */
     private data class Draft(
         val nominal: String,
+        val biayaAdmin: String,
         val cursor: Int,
         val jenis: String,
         val keterangan: String,
@@ -223,17 +227,17 @@ class CatatViewModel @Inject constructor(
         val walletTujuanId: String?,
     )
 
-    /** Amount and caret move together, so they collapse into one flow first. */
-    private val amount: Flow<Pair<String, Int>> =
-        combine(nominal, cursor) { text, at -> text to at.coerceIn(0, text.length) }
+    private data class AmountFields(val nominal: String, val biayaAdmin: String, val cursor: Int)
+    private val amount: Flow<AmountFields> =
+        combine(nominal, biayaAdmin, cursor) { text, fee, at ->
+            AmountFields(text, fee, at.coerceIn(0, text.length))
+        }
 
-    /** The two free-text fields plus jenis, collapsed the same way — `combine`
-     * only ships typed overloads up to 5 flows, and this form has 9 leaf flows. */
     private data class TextFields(val jenis: String, val keterangan: String, val catatan: String)
     private val textFields: Flow<TextFields> =
         combine(jenis, keterangan, catatan) { j, k, c -> TextFields(j, k, c) }
 
-    private val amountAndText: Flow<Pair<Pair<String, Int>, TextFields>> =
+    private val amountAndText: Flow<Pair<AmountFields, TextFields>> =
         combine(amount, textFields) { a, t -> a to t }
 
     private val draft: Flow<Draft> =
@@ -245,8 +249,9 @@ class CatatViewModel @Inject constructor(
             walletTujuanId,
         ) { (a, t), tanggal, waktu, wallet, walletTujuan ->
             Draft(
-                nominal = a.first,
-                cursor = a.second,
+                nominal = a.nominal,
+                biayaAdmin = a.biayaAdmin,
+                cursor = a.cursor,
                 jenis = t.jenis,
                 keterangan = t.keterangan,
                 catatan = t.catatan,
@@ -291,6 +296,7 @@ class CatatViewModel @Inject constructor(
 
         CatatUiState(
             nominalText = form.nominal,
+            biayaAdminText = form.biayaAdmin,
             cursor = form.cursor,
             jenis = jenis,
             keterangan = form.keterangan,
@@ -355,6 +361,10 @@ class CatatViewModel @Inject constructor(
         val capped = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
         savedState[KEY_NOMINAL] = capped
         savedState[KEY_CURSOR] = capped.length
+    }
+
+    fun setBiayaAdmin(raw: String) {
+        savedState[KEY_BIAYA_ADMIN] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
     }
 
     private fun insert(digits: String) {
@@ -443,6 +453,7 @@ class CatatViewModel @Inject constructor(
                     waktu = jadwal.waktuMillis,
                     tanggalTransaksi = jadwal.tanggalTransaksi,
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
+                    biayaAdmin = state.biayaAdminText.toLongOrNull() ?: 0L,
                 )
             }.onSuccess {
                 // The row this draft came from now lives inside the Pindah entry
@@ -480,6 +491,7 @@ class CatatViewModel @Inject constructor(
      */
     private fun resetDraft() {
         savedState[KEY_NOMINAL] = ""
+        savedState[KEY_BIAYA_ADMIN] = ""
         savedState[KEY_CURSOR] = 0
         savedState[KEY_JENIS] = Jenis.KELUAR.name
         savedState[KEY_KETERANGAN] = ""
@@ -494,6 +506,7 @@ class CatatViewModel @Inject constructor(
     private companion object {
         const val MAX_DIGITS = 12
         const val KEY_NOMINAL = "nominal"
+        const val KEY_BIAYA_ADMIN = "biayaAdmin"
         const val KEY_CURSOR = "cursor"
         const val KEY_JENIS = "jenis"
         const val KEY_KETERANGAN = "keterangan"

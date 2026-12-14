@@ -70,6 +70,8 @@ data class Transaction(
     val id: String,
     val jenis: Jenis,
     val nominal: Long,
+    /** Optional admin fee / tax on non-cash transactions. Always 0 for pure cash. */
+    val biayaAdmin: Long = 0L,
     /** Epoch millis. */
     val waktu: Long,
     val walletId: String,
@@ -109,6 +111,7 @@ data class Transaction(
 ) {
     init {
         require(nominal >= 0) { "nominal must be non-negative, was $nominal" }
+        require(biayaAdmin >= 0) { "biayaAdmin must be non-negative, was $biayaAdmin" }
     }
 
     /**

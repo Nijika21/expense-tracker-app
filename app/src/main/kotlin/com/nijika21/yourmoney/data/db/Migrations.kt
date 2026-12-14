@@ -130,3 +130,13 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("ALTER TABLE `transaction` ADD COLUMN tanggalTransaksi INTEGER")
     }
 }
+
+/**
+ * 3 → 4: non-negative `biayaAdmin` (admin fee / tax) on `transaction`.
+ * Defaults to 0 so existing rows keep identical balances and totals.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN biayaAdmin INTEGER NOT NULL DEFAULT 0")
+    }
+}

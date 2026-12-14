@@ -64,6 +64,7 @@ fun TransactionSheetHost(
     state: TransactionSheetState,
     catatanDraft: String,
     onSetNominal: (String) -> Unit,
+    onSetBiayaAdmin: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onSetWallet: (String) -> Unit,
     onSetWaktu: (LocalDate, Int?) -> Unit,
@@ -134,6 +135,7 @@ fun TransactionSheetHost(
             state = state,
             catatanDraft = catatanDraft,
             onSetNominal = onSetNominal,
+            onSetBiayaAdmin = onSetBiayaAdmin,
             onCatatan = onCatatan,
             onPilihDompet = { pilihDompet = true },
             onPilihWaktu = { pilihWaktu = true },
@@ -179,6 +181,7 @@ fun TransactionDetail(
     state: TransactionSheetState,
     catatanDraft: String,
     onSetNominal: (String) -> Unit,
+    onSetBiayaAdmin: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onPilihDompet: () -> Unit,
     onPilihWaktu: () -> Unit,
@@ -263,6 +266,13 @@ fun TransactionDetail(
             EditableRow("Waktu", state.waktu, onClick = onPilihWaktu)
         } else {
             DetailRow("Waktu", state.waktu)
+        }
+
+        if (state.biayaBisaDiedit) {
+            BiayaEditRow(
+                digits = state.biayaAdminDraft,
+                onDigitsChange = onSetBiayaAdmin,
+            )
         }
 
         Spacer(Modifier.height(dimens.gapM))
@@ -478,6 +488,61 @@ private fun DompetSheet(
             }
             Spacer(Modifier.height(dimens.gapXl))
         }
+    }
+}
+
+@Composable
+private fun BiayaEditRow(
+    digits: String,
+    onDigitsChange: (String) -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Biaya / Pajak", style = type.label, color = colors.textSecondary)
+        Spacer(Modifier.weight(1f))
+        BasicTextField(
+            value = digits,
+            onValueChange = onDigitsChange,
+            textStyle = type.label.copy(
+                fontWeight = androidx.compose.ui.text.font.FontWeight.W600,
+                color = if (digits.isEmpty()) colors.textMuted else colors.textPrimary,
+                textAlign = TextAlign.End,
+            ),
+            cursorBrush = SolidColor(colors.accentLime),
+            singleLine = true,
+            visualTransformation = RupiahGroupingTransformation,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            decorationBox = { inner ->
+                if (digits.isEmpty() && !focused) {
+                    Text(
+                        "0 (opsional)",
+                        style = type.label.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.W600,
+                            color = colors.textMuted,
+                            textAlign = TextAlign.End,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    inner()
+                }
+            },
+            modifier = Modifier
+                .weight(2f)
+                .onFocusChanged { focused = it.isFocused },
+        )
     }
 }
 

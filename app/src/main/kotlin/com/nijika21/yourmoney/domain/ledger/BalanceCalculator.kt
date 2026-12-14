@@ -37,7 +37,7 @@ object BalanceCalculator {
         var saldo = wallet.saldoAwal
         for (tx in transactions) {
             if (tx.isDeleted) continue
-            if (tx.walletId == wallet.id) saldo += tx.jenis.effectOnSource(tx.nominal)
+            if (tx.walletId == wallet.id) saldo += tx.jenis.effectOnSource(tx.nominal) - tx.biayaAdmin
             if (tx.walletTujuanId == wallet.id) saldo += tx.jenis.effectOnDestination(tx.nominal)
         }
         return saldo

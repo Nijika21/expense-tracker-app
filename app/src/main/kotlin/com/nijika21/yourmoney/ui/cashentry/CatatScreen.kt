@@ -111,6 +111,7 @@ import java.time.LocalDate
 fun CatatScreen(
     state: CatatUiState,
     onNominal: (String) -> Unit,
+    onBiayaAdmin: (String) -> Unit,
     onJenis: (Jenis) -> Unit,
     onKeterangan: (String) -> Unit,
     onCatatan: (String) -> Unit,
@@ -352,6 +353,14 @@ fun CatatScreen(
                         onValueChange = onKeterangan,
                         focusRequester = keteranganFocusRequester,
                     )
+                    if (nonTunai || (pindah && state.walletId != WalletIds.TUNAI)) {
+                        RowDivider()
+                        BiayaFieldRow(
+                            label = "Biaya / Pajak",
+                            digits = state.biayaAdminText,
+                            onDigitsChange = onBiayaAdmin,
+                        )
+                    }
                 }
             }
 
@@ -709,6 +718,63 @@ private fun FieldRow(
                     focused = it.isFocused
                     onFocusChanged(it.isFocused)
                 },
+        )
+    }
+}
+
+@Composable
+private fun BiayaFieldRow(
+    label: String,
+    digits: String,
+    onDigitsChange: (String) -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    var focused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = YourMoneyTheme.dimens.cardPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = type.label, color = colors.textSecondary)
+        Spacer(Modifier.weight(1f))
+        BasicTextField(
+            value = digits,
+            onValueChange = onDigitsChange,
+            textStyle = type.label.copy(
+                fontWeight = FontWeight.W600,
+                color = if (digits.isEmpty()) colors.textMuted else colors.textPrimary,
+                textAlign = TextAlign.End,
+            ),
+            cursorBrush = SolidColor(colors.accentLime),
+            singleLine = true,
+            visualTransformation = RupiahGroupingTransformation,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            decorationBox = { inner ->
+                if (digits.isEmpty() && !focused) {
+                    Text(
+                        "0 (opsional)",
+                        style = type.label.copy(
+                            fontWeight = FontWeight.W600,
+                            color = colors.textMuted,
+                            textAlign = TextAlign.End,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    inner()
+                }
+            },
+            modifier = Modifier
+                .weight(2f)
+                .onFocusChanged { focused = it.isFocused },
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.data.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -40,6 +41,8 @@ data class TransactionEntity(
     @PrimaryKey val id: String,
     val jenis: String,
     val nominal: Long,
+    @ColumnInfo(defaultValue = "0")
+    val biayaAdmin: Long = 0L,
     val waktu: Long,
     val walletId: String,
     val walletTujuanId: String? = null,
@@ -62,6 +65,7 @@ fun TransactionEntity.toDomain(): Transaction = Transaction(
     id = id,
     jenis = Jenis.valueOf(jenis),
     nominal = nominal,
+    biayaAdmin = biayaAdmin,
     waktu = waktu,
     walletId = walletId,
     walletTujuanId = walletTujuanId,
@@ -90,6 +94,7 @@ fun Transaction.toEntity(): TransactionEntity = TransactionEntity(
     id = id,
     jenis = jenis.name,
     nominal = nominal,
+    biayaAdmin = biayaAdmin,
     waktu = waktu,
     walletId = walletId,
     walletTujuanId = walletTujuanId,

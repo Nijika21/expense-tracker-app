@@ -101,6 +101,7 @@ interface TransactionDao {
         """
         UPDATE `transaction`
         SET nominal = :nominal,
+            biayaAdmin = :biayaAdmin,
             walletId = :walletId,
             waktu = :waktu,
             tanggalTransaksi = :tanggalTransaksi,
@@ -112,6 +113,7 @@ interface TransactionDao {
     suspend fun updateUserEdits(
         id: String,
         nominal: Long,
+        biayaAdmin: Long,
         walletId: String,
         waktu: Long,
         tanggalTransaksi: Long?,

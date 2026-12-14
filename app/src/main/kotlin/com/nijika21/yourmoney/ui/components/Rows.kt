@@ -52,6 +52,8 @@ data class TxRowUi(
     val diedit: Boolean = false,
     /** Relative day when the row is off-day: `kemarin`, `2 hari yang lalu`, `besok`… */
     val dateBadge: String? = null,
+    /** Optional non-cash admin fee / tax chip, e.g. `biaya Rp1.000`. */
+    val biayaBadge: String? = null,
 )
 
 @Composable
@@ -114,6 +116,7 @@ fun TxRow(
                 // Unweighted, so it can never be squeezed by a long note.
                 Text(row.walletAndTime, style = type.rowMeta, color = colors.textMuted)
                 row.dateBadge?.let { MetaChip(it) }
+                row.biayaBadge?.let { MetaChip(it) }
                 if (row.manual) MetaChip("manual")
                 if (row.diedit) MetaChip("diedit")
                 if (row.catatan != null) {

@@ -26,7 +26,7 @@ import com.nijika21.yourmoney.data.db.entity.WalletEntity
         ReconcileEventEntity::class,
         DiscoveredSourceEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class YourMoneyDatabase : RoomDatabase() {

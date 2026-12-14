@@ -44,10 +44,14 @@ data class PeriodTotals(
                 if (tx.isDeleted) continue
                 counted++
                 when {
-                    tx.jenis.countsAsMasuk -> masuk += tx.nominal
-                    tx.jenis.countsAsKeluar -> keluar += tx.nominal
+                    tx.jenis.countsAsMasuk -> {
+                        masuk += tx.nominal
+                        if (tx.biayaAdmin > 0L) keluar += tx.biayaAdmin
+                    }
+                    tx.jenis.countsAsKeluar -> keluar += tx.nominal + tx.biayaAdmin
                     tx.jenis.isKoreksi -> koreksi += tx.jenis.effectOnSource(tx.nominal)
-                    // PINDAH_DOMPET: counted as a row, absent from every total.
+                    // PINDAH_DOMPET: principal stays neutral, admin fee counts as spending.
+                    else -> if (tx.biayaAdmin > 0L) keluar += tx.biayaAdmin
                 }
             }
 

@@ -71,9 +71,9 @@ interface WalletDao {
         SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
-                WHEN 'MASUK' THEN t.nominal
-                WHEN 'KOREKSI_NAIK' THEN t.nominal
-                ELSE -t.nominal END)
+                WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
+                WHEN 'KOREKSI_NAIK' THEN t.nominal - t.biayaAdmin
+                ELSE -(t.nominal + t.biayaAdmin) END)
               FROM `transaction` t
               WHERE t.walletId = w.id AND t.deletedAt IS NULL), 0)
           + IFNULL((SELECT SUM(t.nominal) FROM `transaction` t

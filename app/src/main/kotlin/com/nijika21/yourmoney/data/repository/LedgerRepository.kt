@@ -89,12 +89,16 @@ class LedgerRepository @Inject constructor(
          * set by Catat for back-dated entries; null everywhere else.
          */
         tanggalTransaksi: Long? = null,
+        /** Optional fee/tax for non-cash wallets; always forced to 0 for cash. */
+        biayaAdmin: Long = 0L,
     ): Transaction {
         val now = time.nowMillis()
+        val effectiveBiaya = if (walletId == WalletIds.TUNAI) 0L else biayaAdmin.coerceAtLeast(0L)
         val transaction = Transaction(
             id = UUID.randomUUID().toString(),
             jenis = jenis,
             nominal = nominal,
+            biayaAdmin = effectiveBiaya,
             waktu = waktu,
             walletId = walletId,
             walletTujuanId = walletTujuanId,
@@ -261,6 +265,7 @@ class LedgerRepository @Inject constructor(
         tanggalTransaksi: Long?,
         catatan: String?,
         nominal: Long? = null,
+        biayaAdmin: Long? = null,
     ) {
         val current = transactionDao.byId(id) ?: return
         if (current.deletedAt != null) return
@@ -273,8 +278,14 @@ class LedgerRepository @Inject constructor(
         val effectiveWallet = if (current.sumber == Sumber.MANUAL.name) walletId else current.walletId
         val effectiveWaktu = if (current.sumber == Sumber.MANUAL.name) waktu else current.waktu
         val effectiveTanggal = if (current.sumber == Sumber.MANUAL.name) tanggalTransaksi else current.tanggalTransaksi
+        val effectiveBiaya = if (effectiveWallet == WalletIds.TUNAI) {
+            0L
+        } else {
+            (biayaAdmin ?: current.biayaAdmin).coerceAtLeast(0L)
+        }
         val unchanged = cleaned == current.catatan &&
             effectiveNominal == current.nominal &&
+            effectiveBiaya == current.biayaAdmin &&
             effectiveWallet == current.walletId &&
             effectiveWaktu == current.waktu &&
             effectiveTanggal == current.tanggalTransaksi
@@ -282,6 +293,7 @@ class LedgerRepository @Inject constructor(
         transactionDao.updateUserEdits(
             id = id,
             nominal = effectiveNominal,
+            biayaAdmin = effectiveBiaya,
             walletId = effectiveWallet,
             waktu = effectiveWaktu,
             tanggalTransaksi = effectiveTanggal,

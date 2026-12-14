@@ -126,6 +126,7 @@ fun YourMoneyNavGraph(
                     state = sheetState,
                     catatanDraft = catatanDraft,
                     onSetNominal = sheetViewModel::setNominal,
+                    onSetBiayaAdmin = sheetViewModel::setBiayaAdmin,
                     onCatatan = sheetViewModel::setCatatan,
                     onSetWallet = sheetViewModel::setWalletId,
                     onSetWaktu = sheetViewModel::setWaktu,
@@ -202,6 +203,7 @@ fun YourMoneyNavGraph(
                 CatatScreen(
                     state = state,
                     onNominal = viewModel::setNominal,
+                    onBiayaAdmin = viewModel::setBiayaAdmin,
                     onJenis = viewModel::setJenis,
                     onKeterangan = viewModel::setKeterangan,
                     onCatatan = viewModel::setCatatan,
