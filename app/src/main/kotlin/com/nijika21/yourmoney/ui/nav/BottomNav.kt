@@ -1,9 +1,13 @@
 package com.nijika21.yourmoney.ui.nav
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -89,20 +95,43 @@ fun YourMoneyBottomNav(
             }
         }
 
+        val fabSource = remember { MutableInteractionSource() }
+        val fabPressed by fabSource.collectIsPressedAsState()
+        val fabDepth = 4.dp
+        val fabTravel by animateDpAsState(
+            targetValue = if (fabPressed) fabDepth else 0.dp,
+            animationSpec = tween(durationMillis = 55),
+            label = "fabTravel",
+        )
+
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = -(FAB_SIZE / 2))
-                .size(FAB_SIZE)
-                .pressable(
-                    shape = CircleShape,
-                    fill = colors.accentLime,
-                    press = colors.accentLimeInk,
+                .size(width = FAB_SIZE, height = FAB_SIZE + fabDepth)
+                .clickable(
+                    interactionSource = fabSource,
+                    indication = null,
                     onClick = onCatat,
                 ),
-            contentAlignment = Alignment.Center,
         ) {
-            PlusIcon(tint = colors.accentLimeInk)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .size(FAB_SIZE)
+                    .background(Color(0xFF73A325), CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .size(FAB_SIZE)
+                    .graphicsLayer { translationY = fabTravel.toPx() }
+                    .background(colors.accentLime, CircleShape)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlusIcon(tint = colors.accentLimeInk)
+            }
         }
     }
 }

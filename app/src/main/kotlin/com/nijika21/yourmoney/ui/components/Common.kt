@@ -5,8 +5,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -30,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -37,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
@@ -124,40 +130,96 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+private val TACTILE_DEPTH = 4.dp
+private val PRIMARY_LEDGE = Color(0xFF73A325)
+private val DANGER_LEDGE = Color(0xFFC4524B)
+
+/**
+ * Physical push-down button: a darker bottom ledge sits [depth] below the face.
+ * Pressing pushes the face straight down onto the ledge (no hover wash, no ripple),
+ * and releasing snaps it back up. Total layout height is fixed so siblings never shift.
+ */
+@Composable
+fun TactileSurface(
+    onClick: () -> Unit,
+    shape: Shape,
+    faceColor: Color,
+    ledgeColor: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    borderColor: Color = Color.Unspecified,
+    depth: Dp = TACTILE_DEPTH,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val depressed = pressed && enabled
+    val activeDepth = if (enabled) depth else 0.dp
+    val travel by animateDpAsState(
+        targetValue = if (depressed) activeDepth else 0.dp,
+        animationSpec = tween(durationMillis = 55),
+        label = "tactileTravel",
+    )
+
+    Box(
+        modifier = modifier
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
+    ) {
+        if (activeDepth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(top = activeDepth)
+                    .background(ledgeColor, shape),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = activeDepth)
+                .graphicsLayer { translationY = travel.toPx() }
+                .background(faceColor, shape)
+                .then(
+                    if (borderColor.isSpecified) {
+                        Modifier.border(YourMoneyTheme.dimens.hairline, borderColor, shape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(shape)
+                .heightIn(min = YourMoneyTheme.dimens.touchTarget),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
+}
+
 @Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /**
-     * Design 02's Simpan is an 18r pill (`ctaLime`); every other primary button
-     * keeps the app-wide 16r `button` shape until its own screen redesign lands.
-     */
     shape: Shape = YourMoneyTheme.shapes.button,
 ) {
     val colors = YourMoneyTheme.colors
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = YourMoneyTheme.dimens.touchTarget)
-            // Ink, not lime: the fill is already lime, so the press has to read as
-            // a darkening or it reads as nothing at all.
-            .pressable(
-                enabled = enabled,
-                shape = shape,
-                fill = if (enabled) colors.accentLime else colors.cardElevated,
-                press = colors.accentLimeInk,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    TactileSurface(
+        onClick = onClick,
+        shape = shape,
+        faceColor = if (enabled) colors.accentLime else colors.cardElevated,
+        ledgeColor = PRIMARY_LEDGE,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            // Ink on lime. Greying the label instead of the fill would be
-            // unreadable, so the fill carries the disabled state.
             color = if (enabled) colors.accentLimeInk else colors.textSecondary,
         )
     }
@@ -168,8 +230,6 @@ fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    // Unspecified defaults to the neutral outline every other caller wants;
-    // a destructive trigger like "Hapus transaksi" overrides both to danger red.
     borderColor: Color = Color.Unspecified,
     textColor: Color = Color.Unspecified,
 ) {
@@ -178,17 +238,13 @@ fun SecondaryButton(
     val border = if (borderColor.isSpecified) borderColor else colors.borderStrong
     val text2 = if (textColor.isSpecified) textColor else colors.textPrimary
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = YourMoneyTheme.dimens.touchTarget)
-            .pressable(
-                shape = shape,
-                fill = colors.card,
-                border = border,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    TactileSurface(
+        onClick = onClick,
+        shape = shape,
+        faceColor = colors.card,
+        ledgeColor = border,
+        borderColor = border,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(text, style = YourMoneyTheme.typography.button, color = text2)
     }
@@ -203,22 +259,16 @@ fun DangerButton(
 ) {
     val colors = YourMoneyTheme.colors
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = YourMoneyTheme.dimens.touchTarget)
-            .pressable(
-                shape = YourMoneyTheme.shapes.button,
-                fill = colors.danger,
-                press = colors.accentLimeInk,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    TactileSurface(
+        onClick = onClick,
+        shape = YourMoneyTheme.shapes.button,
+        faceColor = colors.danger,
+        ledgeColor = DANGER_LEDGE,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text,
             style = YourMoneyTheme.typography.button,
-            // The danger red is light, so it takes dark ink like the lime does.
             color = colors.accentLimeInk,
         )
     }

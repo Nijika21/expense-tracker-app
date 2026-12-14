@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -10,17 +11,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
@@ -64,35 +65,34 @@ fun Modifier.pressable(
     val pressed by source.collectIsPressedAsState()
     val active = pressed && enabled
 
-    val tint = if (press.isSpecified) press else colors.accentLime
+    val tint = if (press.isSpecified) press else colors.textPrimary
 
-    // A spring rather than a duration: the release should overshoot back to rest
-    // slightly, which is what makes it feel physical instead of animated.
     val scale by animateFloatAsState(
         targetValue = if (active) scaleDown else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessHigh,
         ),
         label = "pressScale",
     )
 
-    // The ripple on its own is nearly invisible against these near-black fills —
-    // it is a brief travelling edge and then nothing. The wash is what actually
-    // says the key took the press: it holds for as long as the thumb is down.
-    // Crossfaded at 180 ms like every other colour change in the app, so a fast
-    // tap still registers as a flash rather than snapping on and off.
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (active && scaleDown < 1f) 1.5.dp else 0.dp,
+        animationSpec = tween(durationMillis = 65),
+        label = "pressOffsetY",
+    )
+
     val wash by animateColorAsState(
         targetValue = if (active) tint.copy(alpha = washAlpha) else Color.Transparent,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 65),
         label = "pressWash",
     )
 
-    // Order matters and is load-bearing. Fill and border first, each with the real
-    // shape, so the stroke is not half-eaten by the clip that follows. Then the
-    // clip, so the wash and the ripple stop at the same edge. All of it after the
-    // scale, so the whole surface squeezes as one piece.
-    scale(scale)
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        translationY = pressOffsetY.toPx()
+    }
         .background(fill, shape)
         .then(
             if (border.isSpecified) {
@@ -105,7 +105,7 @@ fun Modifier.pressable(
         .background(wash)
         .clickable(
             interactionSource = source,
-            indication = ripple(color = tint),
+            indication = null,
             enabled = enabled,
             onClick = onClick,
         )
@@ -141,7 +141,7 @@ fun Modifier.rowPressable(
  * Strong enough to be unmistakable on `card` at arm's length, low enough that the
  * label on top never loses contrast. Tuned on the device, not on a monitor.
  */
-private const val WASH_ALPHA = 0.18f
+private const val WASH_ALPHA = 0.08f
 
 /** The row equivalent — a neutral lift, not an accent slab. */
 private const val ROW_WASH_ALPHA = 0.06f
