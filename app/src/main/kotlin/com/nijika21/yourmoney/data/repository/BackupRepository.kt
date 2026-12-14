@@ -87,6 +87,7 @@ class BackupRepository @Inject constructor(
                             saldoAwal = it.saldoAwal,
                             urutan = it.urutan,
                             packageHint = it.packageHint,
+                            aktif = it.aktif,
                         )
                     },
                     transactions = transactionDao.all().map {
@@ -204,6 +205,7 @@ class BackupRepository @Inject constructor(
                         saldoAwal = it.saldoAwal,
                         urutan = it.urutan,
                         packageHint = it.packageHint,
+                        aktif = it.aktif,
                     )
                 },
             )

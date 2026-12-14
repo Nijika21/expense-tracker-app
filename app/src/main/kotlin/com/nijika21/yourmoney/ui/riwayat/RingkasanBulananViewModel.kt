@@ -158,7 +158,7 @@ class RingkasanBulananViewModel @Inject constructor(
 
             val txs = ledger.betweenOnce(from, until)
             val prevTxs = ledger.betweenOnce(prevFrom, from)
-            val wallets = ledger.observeWallets().first()
+            val wallets = ledger.observeAllWallets().first()
             val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
             cachedWalletNames = walletNames
 

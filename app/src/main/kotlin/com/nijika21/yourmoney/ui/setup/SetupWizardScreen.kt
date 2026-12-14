@@ -1,6 +1,7 @@
 package com.nijika21.yourmoney.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.nijika21.yourmoney.data.security.RecoveryPair
+import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.ui.components.AddCustomWalletSheet
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
@@ -92,12 +97,17 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Clean 4-page swipeable "Get Started" onboarding obeying `docs/DESIGN.md`. */
+/** Adaptive 4-to-5 page swipeable "Get Started" onboarding obeying `docs/DESIGN.md`. */
 @Composable
 fun SetupWizardScreen(
     state: SetupWizardUiState,
     onRefreshReadiness: () -> Unit,
     onPageChanged: (Int) -> Unit,
+    onToggleBuiltInWallet: (String) -> Unit,
+    onAddCustomWallet: (String, WalletJenis) -> String?,
+    onRemoveCustomWallet: (String) -> Unit,
+    onConfirmWallets: () -> Unit,
+    onChooseCashOnly: () -> Unit,
     onPinAndRecoverySaved: (String, List<RecoveryPair>) -> Unit,
     onClearDraftPin: () -> Unit,
     onUpdateSaldo: (String, String) -> Unit,
@@ -114,7 +124,10 @@ fun SetupWizardScreen(
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = state.pageIndex) { SetupWizardViewModel.PAGE_COUNT }
+    val pages = state.pages
+    val pagerState = rememberPagerState(
+        initialPage = state.pageIndex.coerceIn(0, pages.lastIndex),
+    ) { pages.size }
     var configuringPin by rememberSaveable { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -127,19 +140,21 @@ fun SetupWizardScreen(
         }
     }
 
-    LaunchedEffect(state.pageIndex) {
-        if (state.pageIndex != pagerState.currentPage) {
+    LaunchedEffect(state.pageIndex, pages.size) {
+        val target = state.pageIndex.coerceIn(0, pages.lastIndex)
+        if (target != pagerState.currentPage) {
             pagerState.animateScrollToPage(
-                state.pageIndex,
+                target,
                 animationSpec = YourMoneyMotion.pagerTabSpring,
             )
         }
     }
 
     fun goToPage(page: Int) {
+        val target = page.coerceIn(0, pages.lastIndex)
         scope.launch {
             pagerState.animateScrollToPage(
-                page.coerceIn(0, SetupWizardViewModel.PAGE_COUNT - 1),
+                target,
                 animationSpec = YourMoneyMotion.pagerTabSpring,
             )
         }
@@ -161,8 +176,9 @@ fun SetupWizardScreen(
         goToPage(pagerState.currentPage - 1)
     }
 
-    val showSkip = (pagerState.currentPage == 1 && !state.readiness.notificationListenerGranted) ||
-        (pagerState.currentPage == 2 && !state.draftPinSet)
+    val currentPageType = pages.getOrNull(pagerState.currentPage)
+    val showSkip = (currentPageType == SetupPage.AUTO_CAPTURE && !state.readiness.notificationListenerGranted) ||
+        (currentPageType == SetupPage.PIN && !state.draftPinSet)
 
     Column(
         modifier = modifier
@@ -172,7 +188,7 @@ fun SetupWizardScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        // Balanced 56dp top chrome keeping the 4-dot indicator optically centered across every page.
+        // Balanced 56dp top chrome keeping the morphing indicator optically centered across every page.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -205,7 +221,7 @@ fun SetupWizardScreen(
 
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 MorphingPageIndicator(
-                    pageCount = SetupWizardViewModel.PAGE_COUNT,
+                    pageCount = pages.size,
                     pagerState = pagerState,
                 )
             }
@@ -243,31 +259,40 @@ fun SetupWizardScreen(
             userScrollEnabled = !state.finishing,
             modifier = Modifier.weight(1f),
         ) { page ->
-            when (page) {
-                0 -> PageWelcome(
+            when (pages.getOrNull(page)) {
+                SetupPage.WELCOME -> PageWelcome(
                     pagerState = pagerState,
-                    page = 0,
+                    page = page,
                     restoredFromBackup = state.restoredFromBackup,
-                    onStart = { goToPage(1) },
+                    onStart = { goToPage(page + 1) },
                     onRestoreBackup = onOpenRestoreBackup,
                 )
-                1 -> PageAutoCapture(
+                SetupPage.WALLETS -> PageSelectWallets(
+                    state = state,
+                    onToggleBuiltIn = onToggleBuiltInWallet,
+                    onAddCustom = onAddCustomWallet,
+                    onRemoveCustom = onRemoveCustomWallet,
+                    onNext = onConfirmWallets,
+                    onCashOnly = onChooseCashOnly,
+                )
+                SetupPage.AUTO_CAPTURE -> PageAutoCapture(
                     pagerState = pagerState,
-                    page = 1,
+                    page = page,
+                    previewWalletId = state.firstSelectedAutomatedId,
                     readiness = state.readiness,
                     onOpenListenerSettings = onOpenListenerSettings,
                     onOpenNotificationSettings = onOpenNotificationSettings,
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
-                    onNext = { goToPage(2) },
+                    onNext = { goToPage(page + 1) },
                 )
-                2 -> PageSecurityPin(
+                SetupPage.PIN -> PageSecurityPin(
                     pagerState = pagerState,
-                    page = 2,
+                    page = page,
                     pinConfigured = state.draftPinSet,
                     onConfigurePin = { configuringPin = true },
                     onClearPin = onClearDraftPin,
-                    onNext = { goToPage(3) },
+                    onNext = { goToPage(page + 1) },
                 )
                 else -> PageOpeningBalances(
                     state = state,
@@ -303,7 +328,7 @@ private fun MorphingPageIndicator(
 
     Canvas(
         modifier = Modifier
-            .width(80.dp)
+            .width(104.dp)
             .height(12.dp),
     ) {
         val dotHeight = 8.dp.toPx()
@@ -543,11 +568,239 @@ private fun SampleLedgerRow(
     }
 }
 
+@Composable
+private fun PageSelectWallets(
+    state: SetupWizardUiState,
+    onToggleBuiltIn: (String) -> Unit,
+    onAddCustom: (String, WalletJenis) -> String?,
+    onRemoveCustom: (String) -> Unit,
+    onNext: () -> Unit,
+    onCashOnly: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
+
+    val totalRows = state.builtInOptions.size + state.customWallets.size + 1
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Spacer(Modifier.height(dimens.gapS))
+            Text("Dompet yang dipakai.", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                text = "Tunai selalu aktif. Pilih akun yang ingin kamu catat.",
+                style = type.body,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+
+            CardGroup(bordered = false) {
+                var rowIdx = 0
+                state.builtInOptions.forEach { opt ->
+                    if (rowIdx > 0) RowDivider()
+                    val selected = opt.id in state.selectedBuiltInIds
+                    val meta = if (opt.detected) "Terpasang · Otomatis" else "Otomatis"
+                    WalletSelectRow(
+                        nama = opt.nama,
+                        meta = meta,
+                        metaAccent = opt.detected,
+                        selected = selected,
+                        shape = cardRowShape(rowIdx, totalRows - 1),
+                        onClick = { onToggleBuiltIn(opt.id) },
+                    )
+                    rowIdx++
+                }
+
+                state.customWallets.forEach { custom ->
+                    if (rowIdx > 0) RowDivider()
+                    val jenisLabel = if (custom.jenis == WalletJenis.BANK) "Bank" else "E-wallet"
+                    CustomWalletRow(
+                        nama = custom.nama,
+                        meta = "Manual · $jenisLabel",
+                        onRemove = { onRemoveCustom(custom.id) },
+                    )
+                    rowIdx++
+                }
+
+                if (rowIdx > 0) RowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = dimens.rowMinHeight)
+                        .rowPressable(shape = cardRowShape(rowIdx, totalRows - 1)) {
+                            showAddSheet = true
+                        }
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                ) {
+                    YmIcon(YourMoneyIcons.Plus, tint = colors.accentLime, size = 20.dp)
+                    Text(
+                        text = "Tambah dompet lain",
+                        style = type.rowTitle,
+                        color = colors.accentLime,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(dimens.gapM))
+        PrimaryButton(
+            text = "Lanjut",
+            onClick = onNext,
+        )
+        Spacer(Modifier.height(dimens.gapS))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = dimens.touchTarget)
+                .pressable(shape = shapes.controlCompact, onClick = onCashOnly),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Pakai tunai saja",
+                style = type.label.copy(fontWeight = FontWeight.W600),
+                color = colors.textMuted,
+            )
+        }
+    }
+
+    if (showAddSheet) {
+        AddCustomWalletSheet(
+            onSubmit = onAddCustom,
+            onDismiss = { showAddSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun WalletSelectRow(
+    nama: String,
+    meta: String,
+    metaAccent: Boolean,
+    selected: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val indicatorFill by animateColorAsState(
+        targetValue = if (selected) colors.accentLime else Color.Transparent,
+        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+        label = "walletSelectFill",
+    )
+    val indicatorBorder by animateColorAsState(
+        targetValue = if (selected) colors.accentLime else colors.borderStrong,
+        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+        label = "walletSelectBorder",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = shape, onClick = onClick)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
+            Text(
+                text = nama,
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = meta,
+                style = type.rowMeta,
+                color = if (metaAccent) colors.masuk else colors.textMuted,
+            )
+        }
+        Spacer(Modifier.width(dimens.gapM))
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .background(indicatorFill, CircleShape)
+                .border(dimens.hairline, indicatorBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 14.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomWalletRow(
+    nama: String,
+    meta: String,
+    onRemove: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .padding(start = dimens.cardPadding, end = dimens.gapS, top = dimens.gapXs, bottom = dimens.gapXs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
+            Text(
+                text = nama,
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = meta,
+                style = type.rowMeta,
+                color = colors.textSecondary,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(dimens.touchTarget)
+                .semantics { contentDescription = "Hapus $nama" }
+                .pressable(shape = shapes.controlCompact, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            YmIcon(YourMoneyIcons.Close, tint = colors.textMuted, size = 18.dp)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PageAutoCapture(
     pagerState: PagerState,
     page: Int,
+    previewWalletId: String?,
     readiness: ReadinessStatus,
     onOpenListenerSettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
@@ -577,7 +830,7 @@ private fun PageAutoCapture(
                 .onboardingStageParallax(pagerState, page),
             contentAlignment = Alignment.Center,
         ) {
-            AutoCaptureStage(granted = listenerGranted)
+            AutoCaptureStage(granted = listenerGranted, previewWalletId = previewWalletId)
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -696,13 +949,28 @@ private fun PageAutoCapture(
     }
 }
 
+private data class CapturePreviewSpec(
+    val source: String,
+    val notifTitle: String,
+    val merchant: String,
+    val amount: String,
+)
+
+private fun previewSpecFor(walletId: String?): CapturePreviewSpec = when (walletId) {
+    WalletIds.GOPAY -> CapturePreviewSpec("GoPay · Notifikasi", "Pembayaran berhasil", "GoFood", "\u221232.000")
+    WalletIds.OVO -> CapturePreviewSpec("OVO · Notifikasi", "Pembayaran berhasil", "Alfamart", "\u221218.500")
+    WalletIds.SHOPEEPAY -> CapturePreviewSpec("ShopeePay · Notifikasi", "Pembayaran QRIS", "Bakmi GM", "\u221245.000")
+    else -> CapturePreviewSpec("BCA · Notifikasi", "Pembayaran QRIS", "Kopi Kenangan", "\u221228.000")
+}
+
 /** Minimal two-node capture diagram illustrating local notification-to-ledger parsing. */
 @Composable
-private fun AutoCaptureStage(granted: Boolean) {
+private fun AutoCaptureStage(granted: Boolean, previewWalletId: String?) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    val preview = remember(previewWalletId) { previewSpecFor(previewWalletId) }
     val transition = rememberInfiniteTransition(label = "capturePulse")
     val progress by transition.animateFloat(
         initialValue = 0f,
@@ -744,8 +1012,8 @@ private fun AutoCaptureStage(granted: Boolean) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
             ) {
-                Text("BCA · Notifikasi", style = type.caption, color = colors.textSecondary)
-                Text("Pembayaran QRIS", style = type.rowTitle, color = colors.textPrimary)
+                Text(preview.source, style = type.caption, color = colors.textSecondary)
+                Text(preview.notifTitle, style = type.rowTitle, color = colors.textPrimary)
             }
         }
 
@@ -781,7 +1049,7 @@ private fun AutoCaptureStage(granted: Boolean) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
             ) {
-                Text("Kopi Kenangan", style = type.rowTitle, color = colors.textPrimary)
+                Text(preview.merchant, style = type.rowTitle, color = colors.textPrimary)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
@@ -794,7 +1062,7 @@ private fun AutoCaptureStage(granted: Boolean) {
                     Text("Otomatis", style = type.rowMeta, color = colors.masuk)
                 }
             }
-            Text("\u221228.000", style = type.bodyMoney, color = colors.keluar)
+            Text(preview.amount, style = type.bodyMoney, color = colors.keluar)
         }
     }
 }
@@ -951,8 +1219,9 @@ private fun PageOpeningBalances(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
-    val liveTotal = remember(state.saldoInputs) {
-        state.saldoInputs.values.sumOf { it.toLongOrNull() ?: 0L }
+    val balanceWallets = state.activeBalanceWallets
+    val liveTotal = remember(balanceWallets, state.saldoInputs) {
+        balanceWallets.sumOf { state.saldoInputs[it.id]?.toLongOrNull() ?: 0L }
     }
 
     Column(
@@ -981,7 +1250,7 @@ private fun PageOpeningBalances(
 
             if (state.restoredFromBackup) {
                 CardGroup(bordered = false) {
-                    StatusLine("Dompet dipulihkan (${state.wallets.size})", state.wallets.isNotEmpty())
+                    StatusLine("Dompet dipulihkan (${state.restoredWallets.size})", state.restoredWallets.isNotEmpty())
                     RowDivider()
                     StatusLine("Kunci PIN", state.readiness.pinConfigured)
                 }
@@ -996,25 +1265,25 @@ private fun PageOpeningBalances(
                 Spacer(Modifier.height(dimens.gapM))
 
                 CardGroup(bordered = false) {
-                    state.wallets.forEachIndexed { idx, item ->
+                    balanceWallets.forEachIndexed { idx, item ->
                         if (idx > 0) RowDivider()
-                        val digits = state.saldoInputs[item.wallet.id].orEmpty()
-                        val focusRequester = remember(item.wallet.id) { FocusRequester() }
+                        val digits = state.saldoInputs[item.id].orEmpty()
+                        val focusRequester = remember(item.id) { FocusRequester() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = dimens.rowMinHeight)
-                                .rowPressable(shape = cardRowShape(idx, state.wallets.lastIndex)) {
+                                .rowPressable(shape = cardRowShape(idx, balanceWallets.lastIndex)) {
                                     focusRequester.requestFocus()
                                 }
                                 .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(item.wallet.nama, style = type.rowTitle, color = colors.textPrimary)
+                            Text(item.nama, style = type.rowTitle, color = colors.textPrimary)
                             Spacer(Modifier.width(dimens.gapM))
                             BasicTextField(
                                 value = digits,
-                                onValueChange = { onUpdateSaldo(item.wallet.id, it) },
+                                onValueChange = { onUpdateSaldo(item.id, it) },
                                 singleLine = true,
                                 textStyle = type.bodyMoney.copy(
                                     color = colors.textPrimary,
@@ -1024,7 +1293,7 @@ private fun PageOpeningBalances(
                                 visualTransformation = RupiahGroupingTransformation,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Number,
-                                    imeAction = if (idx < state.wallets.lastIndex) ImeAction.Next else ImeAction.Done,
+                                    imeAction = if (idx < balanceWallets.lastIndex) ImeAction.Next else ImeAction.Done,
                                 ),
                                 decorationBox = { inner ->
                                     Box(

@@ -59,6 +59,7 @@ import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsScreen
 import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsViewModel
 import com.nijika21.yourmoney.ui.dompet.DompetScreen
 import com.nijika21.yourmoney.ui.dompet.DompetViewModel
+import com.nijika21.yourmoney.ui.dompet.ManageWalletsSheetHost
 import com.nijika21.yourmoney.ui.dompet.ReconcileSheetHost
 import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
@@ -173,6 +174,11 @@ fun YourMoneyNavGraph(
                     state = setupState,
                     onRefreshReadiness = setupVm::refreshReadiness,
                     onPageChanged = setupVm::setPage,
+                    onToggleBuiltInWallet = setupVm::toggleBuiltInWallet,
+                    onAddCustomWallet = setupVm::addCustomWallet,
+                    onRemoveCustomWallet = setupVm::removeCustomWallet,
+                    onConfirmWallets = setupVm::confirmWalletSelectionAndAdvance,
+                    onChooseCashOnly = setupVm::chooseCashOnly,
                     onPinAndRecoverySaved = setupVm::setDraftPinWithRecovery,
                     onClearDraftPin = setupVm::clearDraftPin,
                     onUpdateSaldo = setupVm::updateSaldoInput,
@@ -268,6 +274,7 @@ fun YourMoneyNavGraph(
             val dompetState by dompetViewModel.uiState.collectAsStateWithLifecycle()
             val walletSheetState by dompetViewModel.sheet.collectAsStateWithLifecycle()
             val reconcileState by dompetViewModel.reconcile.collectAsStateWithLifecycle()
+            val manageWalletsState by dompetViewModel.manageSheet.collectAsStateWithLifecycle()
 
             val riwayatViewModel: RiwayatViewModel = hiltViewModel()
             val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
@@ -283,6 +290,7 @@ fun YourMoneyNavGraph(
             val spotlightRegistry = remember { SpotlightRegistry() }
 
             val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka ||
+                manageWalletsState.terbuka ||
                 backupState.mode != com.nijika21.yourmoney.ui.backup.BackupSheetMode.CLOSED
 
             LaunchedEffect(pendingTabAfterPop) {
@@ -386,6 +394,7 @@ fun YourMoneyNavGraph(
                             state = dompetState,
                             onOpenWallet = dompetViewModel::openWallet,
                             onSamakanSaldo = dompetViewModel::openReconcile,
+                            onKelolaDompet = dompetViewModel::openManageWallets,
                             focusSpotlightSamakan = tutorialActive && tutorialStep == 5,
                             bottomBarClearance = bottomBarClearance,
                         )
@@ -449,6 +458,7 @@ fun YourMoneyNavGraph(
                     pendingReminderCount = reminderPromptState.pendingCount,
                     fabMenuOpen = fabMenuOpen,
                     suppressScrim = tutorialActive && tutorialStep == 2,
+                    hasNonCashWallets = dompetState.hasNonCashWallets,
                     onSelectTab = { tab ->
                         scope.launch {
                             pagerState.animateScrollToPage(
@@ -503,6 +513,13 @@ fun YourMoneyNavGraph(
                     onSaldoAsliInput = dompetViewModel::setSaldoAsliInputReconcile,
                     onCocokkanSaldo = dompetViewModel::cocokkanSaldo,
                     onDismiss = dompetViewModel::dismissReconcile,
+                )
+
+                ManageWalletsSheetHost(
+                    state = manageWalletsState,
+                    onToggleWallet = dompetViewModel::toggleWalletAktif,
+                    onAddCustomWallet = dompetViewModel::addCustomWallet,
+                    onDismiss = dompetViewModel::dismissManageWallets,
                 )
 
                 if (tutorialActive && !anySheetOpen) {

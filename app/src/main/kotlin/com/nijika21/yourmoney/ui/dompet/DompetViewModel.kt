@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
 import com.nijika21.yourmoney.domain.money.Rupiah
+import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
 import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.formatHero
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,6 +26,24 @@ import javax.inject.Inject
 
 data class DompetUiState(
     val wallets: List<WalletRowUi> = emptyList(),
+) {
+    val hasNonCashWallets: Boolean
+        get() = wallets.any { it.jenis != WalletJenis.CASH }
+}
+
+data class ManageWalletItemUi(
+    val id: String,
+    val nama: String,
+    val jenis: WalletJenis,
+    val terhubung: Boolean,
+    val aktif: Boolean,
+    val detected: Boolean = false,
+)
+
+data class ManageWalletsSheetState(
+    val terbuka: Boolean = false,
+    val automatedWallets: List<ManageWalletItemUi> = emptyList(),
+    val customWallets: List<ManageWalletItemUi> = emptyList(),
 )
 
 data class WalletSheetState(
@@ -53,10 +74,57 @@ data class WalletChoiceUi(val id: String, val nama: String)
 class DompetViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val capture: CaptureRepository,
+    private val installedWalletDetector: InstalledWalletDetector,
 ) : ViewModel() {
 
     private val wallets: StateFlow<List<WalletWithBalance>> = ledger.observeWallets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val allWallets: StateFlow<List<WalletWithBalance>> = ledger.observeAllWallets()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val detectedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val manageOpen = MutableStateFlow(false)
+
+    val manageSheet: StateFlow<ManageWalletsSheetState> = combine(
+        manageOpen,
+        allWallets,
+        detectedIds,
+    ) { open, entries, detected ->
+        if (!open) return@combine ManageWalletsSheetState()
+        val automated = entries
+            .filter { it.wallet.terhubung && it.wallet.jenis != WalletJenis.CASH }
+            .map {
+                ManageWalletItemUi(
+                    id = it.wallet.id,
+                    nama = it.wallet.nama,
+                    jenis = it.wallet.jenis,
+                    terhubung = true,
+                    aktif = it.wallet.aktif,
+                    detected = it.wallet.id in detected,
+                )
+            }
+        val custom = entries
+            .filter { !it.wallet.terhubung && it.wallet.jenis != WalletJenis.CASH }
+            .map {
+                ManageWalletItemUi(
+                    id = it.wallet.id,
+                    nama = it.wallet.nama,
+                    jenis = it.wallet.jenis,
+                    terhubung = false,
+                    aktif = it.wallet.aktif,
+                )
+            }
+        ManageWalletsSheetState(
+            terbuka = true,
+            automatedWallets = automated,
+            customWallets = custom,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ManageWalletsSheetState(),
+    )
 
     val uiState: StateFlow<DompetUiState> = combine(
         wallets,
@@ -129,6 +197,42 @@ class DompetViewModel @Inject constructor(
 
     private val _reconcile = MutableStateFlow(ReconcileSheetState())
     val reconcile: StateFlow<ReconcileSheetState> = _reconcile.asStateFlow()
+
+    fun openManageWallets() {
+        manageOpen.value = true
+        viewModelScope.launch {
+            detectedIds.value = runCatching {
+                installedWalletDetector.detectInstalledWalletIds()
+            }.getOrDefault(emptySet())
+        }
+    }
+
+    fun dismissManageWallets() {
+        manageOpen.value = false
+    }
+
+    fun toggleWalletAktif(walletId: String, aktif: Boolean) {
+        if (walletId == WalletIds.TUNAI && !aktif) return
+        viewModelScope.launch {
+            runCatching { ledger.setWalletAktif(walletId, aktif) }
+                .onFailure { _events.trySend("Gagal memperbarui dompet.") }
+        }
+    }
+
+    fun addCustomWallet(nama: String, jenis: WalletJenis): String? {
+        val cleaned = nama.trim().take(24)
+        if (cleaned.isEmpty()) return "Nama dompet wajib diisi."
+        val duplicateActive = allWallets.value.firstOrNull {
+            it.wallet.nama.equals(cleaned, ignoreCase = true) && it.wallet.aktif
+        }
+        if (duplicateActive != null) return "Dompet \"$cleaned\" sudah aktif."
+        viewModelScope.launch {
+            runCatching { ledger.addCustomWallet(cleaned, jenis) }
+                .onSuccess { _events.trySend("Dompet ${it.nama} ditambahkan.") }
+                .onFailure { _events.trySend(it.message ?: "Gagal menambahkan dompet.") }
+        }
+        return null
+    }
 
     fun openReconcile() {
         _reconcile.value = ReconcileSheetState(

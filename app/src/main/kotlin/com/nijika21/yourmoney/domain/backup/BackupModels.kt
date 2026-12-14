@@ -11,6 +11,7 @@ data class BackupWalletDto(
     val saldoAwal: Long,
     val urutan: Int,
     val packageHint: String? = null,
+    val aktif: Boolean = true,
 )
 
 @Serializable
@@ -77,7 +78,7 @@ data class BackupReminderSettingsDto(
 @Serializable
 data class BackupPayload(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val exportedAtMillis: Long,
     val wallets: List<BackupWalletDto>,
     val transactions: List<BackupTransactionDto>,

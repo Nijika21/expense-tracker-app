@@ -186,45 +186,47 @@ fun CatatScreen(
                 bottom = if (mengetik) dimens.gapXl * 3 else dimens.gapL,
             ),
         ) {
-            item(key = "walletMode") {
-                val modeIndex = when {
-                    pindah -> 2
-                    nonTunai -> 1
-                    else -> 0
+            if (state.wallets.size > 1) {
+                item(key = "walletMode") {
+                    val modeIndex = when {
+                        pindah -> 2
+                        nonTunai -> 1
+                        else -> 0
+                    }
+                    SlidingTrack(
+                        options = listOf("Tunai", "Non-tunai", "Pindah"),
+                        selectedIndex = modeIndex,
+                        onSelect = { index ->
+                            when (index) {
+                                0 -> {
+                                    nonTunai = false
+                                    if (pindah) onJenis(Jenis.KELUAR)
+                                    onWallet(WalletIds.TUNAI)
+                                }
+                                1 -> {
+                                    nonTunai = true
+                                    if (pindah) onJenis(Jenis.KELUAR)
+                                    if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
+                                        state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
+                                            ?.let { onWallet(it.id) }
+                                    }
+                                }
+                                2 -> {
+                                    onJenis(Jenis.PINDAH_DOMPET)
+                                    val srcId = state.walletId ?: state.wallets.firstOrNull()?.id
+                                    if (srcId != null && state.walletId == null) {
+                                        onWallet(srcId)
+                                    }
+                                    if (state.walletTujuanId == null || state.walletTujuanId == srcId) {
+                                        state.wallets.firstOrNull { it.id != srcId }
+                                            ?.let { onWalletTujuan(it.id) }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(dimens.gapL))
                 }
-                SlidingTrack(
-                    options = listOf("Tunai", "Non-tunai", "Pindah"),
-                    selectedIndex = modeIndex,
-                    onSelect = { index ->
-                        when (index) {
-                            0 -> {
-                                nonTunai = false
-                                if (pindah) onJenis(Jenis.KELUAR)
-                                onWallet(WalletIds.TUNAI)
-                            }
-                            1 -> {
-                                nonTunai = true
-                                if (pindah) onJenis(Jenis.KELUAR)
-                                if (state.walletId == null || state.walletId == WalletIds.TUNAI) {
-                                    state.wallets.firstOrNull { it.id != WalletIds.TUNAI }
-                                        ?.let { onWallet(it.id) }
-                                }
-                            }
-                            2 -> {
-                                onJenis(Jenis.PINDAH_DOMPET)
-                                val srcId = state.walletId ?: state.wallets.firstOrNull()?.id
-                                if (srcId != null && state.walletId == null) {
-                                    onWallet(srcId)
-                                }
-                                if (state.walletTujuanId == null || state.walletTujuanId == srcId) {
-                                    state.wallets.firstOrNull { it.id != srcId }
-                                        ?.let { onWalletTujuan(it.id) }
-                                }
-                            }
-                        }
-                    },
-                )
-                Spacer(Modifier.height(dimens.gapL))
             }
 
             item(key = "nominal") {

@@ -190,6 +190,13 @@ class ParsingRepository {
         return when (val outcome = attempt.outcome) {
             is ParseOutcome.Parsed -> {
                 requireNotNull(parser) { "a Parsed outcome must name its parser" }
+                val destId = outcome.tx.walletTujuanId
+                val walletActive = ledger.isWalletActive(outcome.tx.walletId) &&
+                    (destId == null || ledger.isWalletActive(destId))
+                if (!walletActive) {
+                    rawDao.markState(raw.id, ParseState.IGNORED.name, parser.id)
+                    return run.copy(ignored = run.ignored + 1)
+                }
                 val written = inTransaction {
                     val tx = ledger.catatOtomatis(
                         parsed = outcome.tx,

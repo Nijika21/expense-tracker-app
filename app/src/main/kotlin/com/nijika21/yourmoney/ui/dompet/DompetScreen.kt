@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.dompet
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -36,15 +38,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.ui.components.AddCustomWalletSheet
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
@@ -52,6 +62,7 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.WalletRow
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
@@ -69,12 +80,12 @@ fun DompetScreen(
     state: DompetUiState,
     onOpenWallet: (String) -> Unit,
     onSamakanSaldo: () -> Unit,
+    onKelolaDompet: () -> Unit,
     focusSpotlightSamakan: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
 ) {
     val dimens = YourMoneyTheme.dimens
-    val shapes = YourMoneyTheme.shapes
     val scrollState = rememberScrollState()
     val collapseSource = rememberCollapseSource(scrollState)
 
@@ -126,6 +137,188 @@ fun DompetScreen(
                 onClick = onSamakanSaldo,
                 modifier = Modifier.spotlightTarget(SpotlightTarget.DOMPET_SAMAKAN),
             )
+            Spacer(Modifier.height(dimens.gapS))
+            TonalButton(
+                text = "Kelola dompet",
+                onClick = onKelolaDompet,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ManageWalletsSheetHost(
+    state: ManageWalletsSheetState,
+    onToggleWallet: (String, Boolean) -> Unit,
+    onAddCustomWallet: (String, WalletJenis) -> String?,
+    onDismiss: () -> Unit,
+) {
+    if (!state.terbuka) return
+
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = shapes.sheet,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimens.screenPadding)
+                .padding(bottom = dimens.gapL),
+        ) {
+            Text("Kelola dompet", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapM))
+
+            SectionHeader("Otomatis")
+            Spacer(Modifier.height(dimens.gapS))
+            CardGroup(bordered = false) {
+                val lastIdx = state.automatedWallets.lastIndex
+                state.automatedWallets.forEachIndexed { idx, item ->
+                    if (idx > 0) RowDivider()
+                    val meta = if (item.detected) "Terpasang · Otomatis" else "Otomatis"
+                    ManageWalletRow(
+                        nama = item.nama,
+                        meta = meta,
+                        metaAccent = item.detected,
+                        aktif = item.aktif,
+                        shape = cardRowShape(idx, lastIdx),
+                        onClick = { onToggleWallet(item.id, !item.aktif) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapL))
+            SectionHeader("Dompet lain")
+            Spacer(Modifier.height(dimens.gapS))
+            CardGroup(bordered = false) {
+                val totalRows = state.customWallets.size + 1
+                state.customWallets.forEachIndexed { idx, item ->
+                    if (idx > 0) RowDivider()
+                    val jenisLabel = if (item.jenis == WalletJenis.BANK) "Bank" else "E-wallet"
+                    ManageWalletRow(
+                        nama = item.nama,
+                        meta = "Manual · $jenisLabel",
+                        metaAccent = false,
+                        aktif = item.aktif,
+                        shape = cardRowShape(idx, totalRows - 1),
+                        onClick = { onToggleWallet(item.id, !item.aktif) },
+                    )
+                }
+                if (state.customWallets.isNotEmpty()) RowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = dimens.rowMinHeight)
+                        .rowPressable(shape = cardRowShape(state.customWallets.size, totalRows - 1)) {
+                            showAddSheet = true
+                        }
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                ) {
+                    YmIcon(YourMoneyIcons.Plus, tint = colors.accentLime, size = 20.dp)
+                    Text(
+                        text = "Tambah dompet lain",
+                        style = type.rowTitle,
+                        color = colors.accentLime,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapM))
+            Text(
+                text = "Tunai selalu aktif. Dompet nonaktif disembunyikan, riwayat tetap aman.",
+                style = type.caption,
+                color = colors.textMuted,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+            PrimaryButton(
+                text = "Selesai",
+                shape = shapes.controlCompact,
+                onClick = onDismiss,
+            )
+        }
+    }
+
+    if (showAddSheet) {
+        AddCustomWalletSheet(
+            onSubmit = onAddCustomWallet,
+            onDismiss = { showAddSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun ManageWalletRow(
+    nama: String,
+    meta: String,
+    metaAccent: Boolean,
+    aktif: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val indicatorFill by animateColorAsState(
+        targetValue = if (aktif) colors.accentLime else Color.Transparent,
+        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+        label = "manageWalletFill",
+    )
+    val indicatorBorder by animateColorAsState(
+        targetValue = if (aktif) colors.accentLime else colors.borderStrong,
+        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+        label = "manageWalletBorder",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = shape, onClick = onClick)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
+            Text(
+                text = nama,
+                style = type.rowTitle,
+                color = if (aktif) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = meta,
+                style = type.rowMeta,
+                color = if (metaAccent && aktif) colors.masuk else colors.textMuted,
+            )
+        }
+        Spacer(Modifier.width(dimens.gapM))
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .background(indicatorFill, CircleShape)
+                .border(dimens.hairline, indicatorBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (aktif) {
+                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 14.dp)
+            }
         }
     }
 }

@@ -7,12 +7,16 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.CustomWalletSpec
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.security.AppLockManager
 import com.nijika21.yourmoney.data.security.RecoveryPair
 import com.nijika21.yourmoney.data.security.SecurityStore
+import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import com.nijika21.yourmoney.platform.oem.BatteryOptimizationHelper
 import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
@@ -28,7 +32,34 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.inject.Inject
+
+enum class SetupPage {
+    WELCOME,
+    WALLETS,
+    AUTO_CAPTURE,
+    PIN,
+    BALANCES,
+}
+
+data class BuiltInWalletOption(
+    val id: String,
+    val nama: String,
+    val jenis: WalletJenis,
+    val detected: Boolean = false,
+)
+
+data class CustomWalletDraft(
+    val id: String,
+    val nama: String,
+    val jenis: WalletJenis,
+)
+
+data class OpeningBalanceWalletItem(
+    val id: String,
+    val nama: String,
+)
 
 data class ReadinessStatus(
     val dbEncrypted: Boolean = true,
@@ -46,13 +77,59 @@ data class SetupWizardUiState(
     val readiness: ReadinessStatus = ReadinessStatus(),
     val draftPinSet: Boolean = false,
     val restoredFromBackup: Boolean = false,
-    val wallets: List<WalletWithBalance> = emptyList(),
+    val restoredWallets: List<WalletWithBalance> = emptyList(),
+    val builtInOptions: List<BuiltInWalletOption> = defaultBuiltInOptions,
+    val selectedBuiltInIds: Set<String> = emptySet(),
+    val customWallets: List<CustomWalletDraft> = emptyList(),
     val saldoInputs: Map<String, String> = emptyMap(),
     val finishing: Boolean = false,
     val errorText: String? = null,
 ) {
+    val hasAutomatedWallet: Boolean
+        get() = if (restoredFromBackup) {
+            restoredWallets.any { it.wallet.terhubung && it.wallet.aktif }
+        } else {
+            selectedBuiltInIds.isNotEmpty()
+        }
+
+    val firstSelectedAutomatedId: String?
+        get() = builtInOptions.firstOrNull { it.id in selectedBuiltInIds }?.id
+            ?: restoredWallets.firstOrNull { it.wallet.terhubung && it.wallet.aktif }?.wallet?.id
+
+    val pages: List<SetupPage>
+        get() = buildList {
+            add(SetupPage.WELCOME)
+            if (!restoredFromBackup) add(SetupPage.WALLETS)
+            if (hasAutomatedWallet) add(SetupPage.AUTO_CAPTURE)
+            add(SetupPage.PIN)
+            add(SetupPage.BALANCES)
+        }
+
+    /** Wallets displayed on the Opening Balances step: strictly user-selected wallets + Tunai. */
+    val activeBalanceWallets: List<OpeningBalanceWalletItem>
+        get() = buildList {
+            for (opt in builtInOptions) {
+                if (opt.id in selectedBuiltInIds) {
+                    add(OpeningBalanceWalletItem(opt.id, opt.nama))
+                }
+            }
+            for (custom in customWallets) {
+                add(OpeningBalanceWalletItem(custom.id, custom.nama))
+            }
+            add(OpeningBalanceWalletItem(WalletIds.TUNAI, "Tunai"))
+        }
+
     val hasAnyOpeningBalance: Boolean
-        get() = saldoInputs.values.any { (it.toLongOrNull() ?: 0L) > 0L }
+        get() = activeBalanceWallets.any { (saldoInputs[it.id]?.toLongOrNull() ?: 0L) > 0L }
+
+    companion object {
+        val defaultBuiltInOptions: List<BuiltInWalletOption> = listOf(
+            BuiltInWalletOption(WalletIds.BCA, "BCA", WalletJenis.BANK),
+            BuiltInWalletOption(WalletIds.GOPAY, "GoPay", WalletJenis.EWALLET),
+            BuiltInWalletOption(WalletIds.OVO, "OVO", WalletJenis.EWALLET),
+            BuiltInWalletOption(WalletIds.SHOPEEPAY, "ShopeePay", WalletJenis.EWALLET),
+        )
+    }
 }
 
 @HiltViewModel
@@ -64,6 +141,7 @@ class SetupWizardViewModel @Inject constructor(
     private val scheduler: ReminderScheduler,
     private val foregroundMonitor: ForegroundAppMonitor,
     private val batteryHelper: BatteryOptimizationHelper,
+    private val installedWalletDetector: InstalledWalletDetector,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SetupWizardUiState())
@@ -72,15 +150,25 @@ class SetupWizardViewModel @Inject constructor(
     private var draftPin: String = ""
     private var draftRecovery: List<RecoveryPair> = emptyList()
     private var refreshJob: Job? = null
+    private var userModifiedSelection = false
 
     init {
         viewModelScope.launch {
             runCatching { ledger.seedWalletsIfEmpty() }
-            val wallets = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
-            _uiState.update {
-                it.copy(
-                    wallets = wallets,
-                    saldoInputs = wallets.associate { w -> w.wallet.id to "" },
+            val detected = runCatching {
+                installedWalletDetector.detectInstalledWalletIds()
+            }.getOrDefault(emptySet())
+            _uiState.update { state ->
+                val updatedOptions = state.builtInOptions.map { opt ->
+                    opt.copy(detected = opt.id in detected)
+                }
+                state.copy(
+                    builtInOptions = updatedOptions,
+                    selectedBuiltInIds = if (userModifiedSelection) {
+                        state.selectedBuiltInIds
+                    } else {
+                        detected
+                    },
                 )
             }
         }
@@ -114,17 +202,110 @@ class SetupWizardViewModel @Inject constructor(
     }
 
     fun setPage(index: Int) {
-        _uiState.update { it.copy(pageIndex = index.coerceIn(0, PAGE_COUNT - 1), errorText = null) }
+        val current = _uiState.value
+        val previousPage = current.pages.getOrNull(current.pageIndex)
+        val clamped = index.coerceIn(0, current.pages.lastIndex)
+        val nextPage = current.pages.getOrNull(clamped)
+        _uiState.update { it.copy(pageIndex = clamped, errorText = null) }
+        if (previousPage == SetupPage.WALLETS && nextPage != SetupPage.WELCOME && nextPage != SetupPage.WALLETS) {
+            persistWalletSelectionAsync()
+        }
+    }
+
+    fun toggleBuiltInWallet(walletId: String) {
+        userModifiedSelection = true
+        _uiState.update { state ->
+            val next = if (walletId in state.selectedBuiltInIds) {
+                state.selectedBuiltInIds - walletId
+            } else {
+                state.selectedBuiltInIds + walletId
+            }
+            state.copy(selectedBuiltInIds = next, errorText = null)
+        }
+    }
+
+    fun addCustomWallet(nama: String, jenis: WalletJenis): String? {
+        val cleaned = nama.trim().take(24)
+        if (cleaned.isEmpty()) return "Nama dompet wajib diisi."
+        val state = _uiState.value
+        val reservedNames = buildList {
+            add("Tunai")
+            addAll(state.builtInOptions.map { it.nama })
+            addAll(state.customWallets.map { it.nama })
+        }
+        if (reservedNames.any { it.equals(cleaned, ignoreCase = true) }) {
+            return "Dompet \"$cleaned\" sudah ada."
+        }
+        userModifiedSelection = true
+        val draft = CustomWalletDraft(
+            id = "custom_${UUID.randomUUID().toString().take(8)}",
+            nama = cleaned,
+            jenis = jenis,
+        )
+        _uiState.update { it.copy(customWallets = it.customWallets + draft, errorText = null) }
+        return null
+    }
+
+    fun removeCustomWallet(id: String) {
+        userModifiedSelection = true
+        _uiState.update { state ->
+            state.copy(
+                customWallets = state.customWallets.filterNot { it.id == id },
+                saldoInputs = state.saldoInputs - id,
+            )
+        }
+    }
+
+    fun confirmWalletSelectionAndAdvance() {
+        persistWalletSelectionAsync()
+        _uiState.update { state ->
+            val currentIdx = state.pages.indexOf(SetupPage.WALLETS).coerceAtLeast(0)
+            state.copy(
+                pageIndex = (currentIdx + 1).coerceAtMost(state.pages.lastIndex),
+                errorText = null,
+            )
+        }
+    }
+
+    fun chooseCashOnly() {
+        userModifiedSelection = true
+        _uiState.update { state ->
+            val cleared = state.copy(
+                selectedBuiltInIds = emptySet(),
+                customWallets = emptyList(),
+                saldoInputs = state.saldoInputs.filterKeys { it == WalletIds.TUNAI },
+                errorText = null,
+            )
+            val pinIdx = cleared.pages.indexOf(SetupPage.PIN).coerceAtLeast(0)
+            cleared.copy(pageIndex = pinIdx)
+        }
+        persistWalletSelectionAsync()
+    }
+
+    private fun persistWalletSelectionAsync() {
+        val snapshot = _uiState.value
+        if (snapshot.restoredFromBackup) return
+        val builtIns = snapshot.selectedBuiltInIds
+        val customs = snapshot.customWallets.map { CustomWalletSpec(it.id, it.nama, it.jenis) }
+        viewModelScope.launch {
+            runCatching {
+                ledger.applyOnboardingSelection(
+                    selectedBuiltInIds = builtIns,
+                    customWallets = customs,
+                )
+            }
+        }
     }
 
     fun setDraftPinWithRecovery(pin: String, pairs: List<RecoveryPair>) {
         draftPin = pin
         draftRecovery = pairs
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val balanceIdx = state.pages.indexOf(SetupPage.BALANCES).coerceAtLeast(0)
+            state.copy(
                 draftPinSet = true,
-                readiness = it.readiness.copy(pinConfigured = true),
-                pageIndex = 3,
+                readiness = state.readiness.copy(pinConfigured = true),
+                pageIndex = balanceIdx,
                 errorText = null,
             )
         }
@@ -144,12 +325,13 @@ class SetupWizardViewModel @Inject constructor(
     fun markRestoredFromBackup() {
         viewModelScope.launch {
             val wallets = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val updated = state.copy(
                     restoredFromBackup = true,
-                    wallets = wallets,
-                    pageIndex = 1,
+                    restoredWallets = wallets,
                 )
+                val nextIdx = updated.pages.indexOfFirst { it != SetupPage.WELCOME }.coerceAtLeast(0)
+                updated.copy(pageIndex = nextIdx)
             }
         }
     }
@@ -164,7 +346,19 @@ class SetupWizardViewModel @Inject constructor(
         _uiState.update { it.copy(finishing = true, errorText = null) }
         viewModelScope.launch {
             try {
-                val restored = _uiState.value.restoredFromBackup
+                val snapshot = _uiState.value
+                val restored = snapshot.restoredFromBackup
+                if (!restored) {
+                    val activeIds = snapshot.activeBalanceWallets.mapTo(HashSet()) { it.id }
+                    val saldoMap = snapshot.saldoInputs
+                        .filterKeys { it in activeIds }
+                        .mapValues { (_, digits) -> digits.toLongOrNull() ?: 0L }
+                    ledger.applyOnboardingSelection(
+                        selectedBuiltInIds = snapshot.selectedBuiltInIds,
+                        customWallets = snapshot.customWallets.map { CustomWalletSpec(it.id, it.nama, it.jenis) },
+                        saldoAwalById = saldoMap,
+                    )
+                }
                 withContext(Dispatchers.Default) {
                     if (draftPin.length == 6) {
                         require(draftRecovery.size == 3) {
@@ -174,14 +368,6 @@ class SetupWizardViewModel @Inject constructor(
                     }
                     securityStore.setSetupCompleted(true)
                     securityStore.setTutorialPending(!restored)
-                }
-                if (!restored) {
-                    for ((walletId, digits) in _uiState.value.saldoInputs) {
-                        val amount = digits.toLongOrNull() ?: 0L
-                        if (amount > 0L) {
-                            runCatching { ledger.setSaldoAwal(walletId, amount) }
-                        }
-                    }
                 }
                 lockManager.markUnlocked()
             } catch (e: CancellationException) {
@@ -195,9 +381,5 @@ class SetupWizardViewModel @Inject constructor(
                 }
             }
         }
-    }
-
-    companion object {
-        const val PAGE_COUNT = 4
     }
 }

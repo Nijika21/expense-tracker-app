@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.data.repository
 
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.domain.capture.ContentHasher
@@ -23,18 +24,44 @@ enum class CaptureResult {
     STORED,
     DUPLICATE,
     DISCOVERED_ONLY,
+    IGNORED_INACTIVE,
 }
 
-/** Persists raw notifications from whitelisted packages before parsing. */
+/** Persists raw notifications from whitelisted, user-active packages before parsing. */
 @Singleton
-class CaptureRepository @Inject constructor(
-    private val rawDao: RawNotificationDao,
-    private val discoveredDao: DiscoveredSourceDao,
-    private val time: TimeProvider,
-) {
+class CaptureRepository {
+    private val rawDao: RawNotificationDao
+    private val discoveredDao: DiscoveredSourceDao
+    private val walletDao: WalletDao?
+    private val time: TimeProvider
+
+    @Inject
+    constructor(
+        rawDao: RawNotificationDao,
+        discoveredDao: DiscoveredSourceDao,
+        walletDao: WalletDao,
+        time: TimeProvider,
+    ) {
+        this.rawDao = rawDao
+        this.discoveredDao = discoveredDao
+        this.walletDao = walletDao
+        this.time = time
+    }
+
+    constructor(
+        rawDao: RawNotificationDao,
+        discoveredDao: DiscoveredSourceDao,
+        time: TimeProvider,
+    ) {
+        this.rawDao = rawDao
+        this.discoveredDao = discoveredDao
+        this.walletDao = null
+        this.time = time
+    }
+
     private val gate = Mutex()
 
-    /** Captures a notification serially; relies on the `(sbnKey, contentHash)` unique index for dedup. */
+    /** Captures a notification serially; ignores packages for inactive wallets and relies on `(sbnKey, contentHash)` dedup. */
     suspend fun capture(
         packageName: String,
         sbnKey: String,
@@ -46,6 +73,10 @@ class CaptureRepository @Inject constructor(
         if (!SourceRegistry.isCaptured(packageName)) {
             discoveredDao.record(packageName, time.nowMillis())
             return@withLock CaptureResult.DISCOVERED_ONLY
+        }
+        val mappedWalletId = SourceRegistry.walletFor(packageName)
+        if (mappedWalletId != null && walletDao?.isActive(mappedWalletId) == false) {
+            return@withLock CaptureResult.IGNORED_INACTIVE
         }
 
         val contentHash = ContentHasher.hash(packageName, title, text, bigText)

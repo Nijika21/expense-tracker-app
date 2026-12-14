@@ -105,6 +105,7 @@ fun YourMoneyBottomNavOverlay(
     pendingReminderCount: Int,
     fabMenuOpen: Boolean,
     suppressScrim: Boolean = false,
+    hasNonCashWallets: Boolean = true,
     onSelectTab: (NavTab) -> Unit,
     onCatatTap: () -> Unit,
     onFabMenuOpenChange: (Boolean) -> Unit,
@@ -182,7 +183,11 @@ fun YourMoneyBottomNavOverlay(
                     .border(dimens.hairline, colors.borderStrong, shapes.card)
                     .clip(shapes.card),
             ) {
-                val shortcuts = FabShortcut.entries
+                val shortcuts = if (hasNonCashWallets) {
+                    FabShortcut.entries
+                } else {
+                    FabShortcut.entries.filterNot { it == FabShortcut.NON_TUNAI }
+                }
                 shortcuts.forEachIndexed { index, shortcut ->
                     if (index > 0) RowDivider()
                     val highlighted = hoveredShortcut == shortcut

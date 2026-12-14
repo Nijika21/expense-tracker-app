@@ -79,11 +79,12 @@ class HomeViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
-        ledger.observeWallets(),
+        ledger.observeAllWallets(),
         homeTransactions,
         ledger.observeDuplicateQuestions(),
         ledger.observeUnmatched(),
-    ) { wallets, transaksi, duplicates, unmatched ->
+    ) { allWallets, transaksi, duplicates, unmatched ->
+        val wallets = allWallets.filter { it.wallet.aktif }
         val zone = time.zone()
         val today = time.today()
         val now = time.nowMillis()
@@ -93,7 +94,7 @@ class HomeViewModel @Inject constructor(
 
         val totals = PeriodTotals.of(transaksi.filter { !dayOf(it).isAfter(today) })
         val homeIds = transaksi.mapTo(HashSet()) { it.id }
-        val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
+        val walletNames = allWallets.associate { it.wallet.id to it.wallet.nama }
         fun walletName(walletId: String) = walletNames[walletId] ?: walletId
 
         fun txRow(

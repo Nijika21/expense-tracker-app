@@ -126,7 +126,7 @@ class RiwayatViewModel @Inject constructor(
         searchQuery,
     ) { base, q -> base.copy(query = q) }
 
-    private val walletsFlow = ledger.observeWallets()
+    private val walletsFlow = ledger.observeAllWallets()
 
     // Distinct wallet name map so transaction writes never tear down and recreate the active Pager.
     private val walletNamesFlow: Flow<Map<String, String>> = walletsFlow
@@ -187,6 +187,16 @@ class RiwayatViewModel @Inject constructor(
             null
         }
 
+        val txWalletIds = buildSet {
+            for (tx in txs) {
+                add(tx.walletId)
+                tx.walletTujuanId?.let(::add)
+            }
+        }
+        val visibleWallets = wallets
+            .filter { it.wallet.aktif || it.wallet.id in txWalletIds || it.wallet.id == filter.walletId }
+            .map { WalletChoice(it.wallet.id, it.wallet.nama) }
+
         RiwayatUiState(
             period = filter.period,
             periodLabel = bounds.label,
@@ -198,7 +208,7 @@ class RiwayatViewModel @Inject constructor(
             selectedWalletId = filter.walletId,
             selectedJenis = filter.jenis,
             sort = filter.sort,
-            wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
+            wallets = visibleWallets,
             masuk = Rupiah.grouped(totals.masuk),
             keluar = Rupiah.grouped(totals.keluar),
             selisih = formatSignedBare(net),

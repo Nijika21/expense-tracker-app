@@ -9,6 +9,7 @@ import com.nijika21.yourmoney.data.repository.ReminderRepository
 import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
@@ -112,6 +113,8 @@ class CatatViewModel @Inject constructor(
     private val tersimpan = Channel<Unit>(Channel.BUFFERED)
     val saved: Flow<Unit> = tersimpan.receiveAsFlow()
 
+    private val startNonTunaiRequested = MutableStateFlow(false)
+
     init {
         val prefillDay = savedState.get<Long>(KEY_PREFILL_DAY) ?: -1L
         if (prefillDay > 0L) {
@@ -122,7 +125,7 @@ class CatatViewModel @Inject constructor(
         }
         val startNonTunai = savedState.get<Boolean>(KEY_START_NON_TUNAI) ?: false
         if (startNonTunai) {
-            savedState[KEY_WALLET] = WalletIds.BCA
+            startNonTunaiRequested.value = true
             savedState[KEY_START_NON_TUNAI] = false
         }
         val startJenis = savedState.get<String>(KEY_START_JENIS)?.takeIf { it.isNotBlank() }
@@ -196,7 +199,8 @@ class CatatViewModel @Inject constructor(
         draft,
         menyimpan,
         _error,
-    ) { wallets, form, saving, error ->
+        startNonTunaiRequested,
+    ) { wallets, form, saving, error, preferNonTunai ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
         val jenis = Jenis.valueOf(form.jenis)
         val jamHari = if (form.tanggalEpochDay == time.today().toEpochDay()) "Hari ini" else formatDate(tanggal)
@@ -204,14 +208,22 @@ class CatatViewModel @Inject constructor(
         val ringkasMillis = tanggal.atTime(LocalTime.ofSecondOfDay(jamMenit * 60L))
             .atZone(time.zone()).toInstant().toEpochMilli()
         val lagi = waktuLagi(null, ringkasMillis, time.nowMillis(), time.today(), zone = time.zone())
-        val resolvedWalletId = form.walletId
-            ?: wallets.firstOrNull { !it.wallet.terhubung }?.wallet?.id
-            ?: wallets.firstOrNull()?.wallet?.id
+        val activeIds = wallets.mapTo(HashSet()) { it.wallet.id }
+        val validFormWallet = form.walletId?.takeIf { it in activeIds }
+        val resolvedWalletId = validFormWallet
+            ?: if (preferNonTunai) {
+                wallets.firstOrNull { it.wallet.jenis != WalletJenis.CASH }?.wallet?.id
+                    ?: wallets.firstOrNull()?.wallet?.id
+            } else {
+                wallets.firstOrNull { it.wallet.jenis == WalletJenis.CASH }?.wallet?.id
+                    ?: wallets.firstOrNull()?.wallet?.id
+            }
+        val validTujuanId = form.walletTujuanId?.takeIf { it in activeIds && it != resolvedWalletId }
 
         CatatUiState(
             nominalText = form.nominal,
             biayaAdminText = form.biayaAdmin,
-            jenis = jenis,
+            jenis = if (wallets.size < 2 && jenis == Jenis.PINDAH_DOMPET) Jenis.KELUAR else jenis,
             keterangan = form.keterangan,
             catatan = form.catatan,
             tanggalEpochDay = form.tanggalEpochDay,
@@ -219,7 +231,7 @@ class CatatViewModel @Inject constructor(
             jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}" + (lagi?.let { " ($it)" } ?: ""),
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
-            walletTujuanId = form.walletTujuanId,
+            walletTujuanId = validTujuanId,
             menyimpan = saving,
             errorText = error,
         )

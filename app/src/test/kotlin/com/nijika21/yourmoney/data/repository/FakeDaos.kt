@@ -285,24 +285,61 @@ class FakeRawNotificationDao : RawNotificationDao {
     fun statesById(): Map<String, String> = rows.mapValues { it.value.parseState }
 }
 
-/** The ledger needs one; the parse pipeline never reads a wallet. */
+/** Faithful in-memory WalletDao stand-in mirroring active-wallet filtering and soft-archiving. */
 class FakeWalletDao : WalletDao {
     val wallets = mutableListOf<WalletEntity>()
 
     override suspend fun insertAll(wallets: List<WalletEntity>) {
-        this.wallets += wallets
+        for (w in wallets) {
+            if (this.wallets.none { it.id == w.id }) this.wallets += w
+        }
     }
 
-    override suspend fun all(): List<WalletEntity> = wallets.toList()
+    override suspend fun insert(wallet: WalletEntity) {
+        if (wallets.none { it.id == wallet.id }) wallets += wallet
+    }
+
+    private fun sortedWallets(): List<WalletEntity> =
+        wallets.sortedWith(compareBy<WalletEntity> { if (it.jenis == "CASH") 1 else 0 }.thenBy { it.urutan })
+
+    override suspend fun all(): List<WalletEntity> = sortedWallets()
 
     override suspend fun allIds(): List<String> = wallets.map { it.id }
-    override suspend fun deleteAll() = wallets.clear()
-    override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
-        val current = wallets.firstOrNull { it.id == id } ?: return
-        wallets.removeAll { it.id == id }
-        wallets += current.copy(saldoAwal = saldoAwal)
+
+    override suspend fun maxUrutan(): Int? = wallets.maxOfOrNull { it.urutan }
+
+    override suspend fun isActive(id: String): Boolean? = wallets.firstOrNull { it.id == id }?.aktif
+
+    override suspend fun setAktif(id: String, aktif: Boolean) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) wallets[idx] = wallets[idx].copy(aktif = aktif)
     }
-    override fun observeWithBalances(): Flow<List<WalletBalanceRow>> = emptyFlow()
+
+    override suspend fun deleteAll() = wallets.clear()
+
+    override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) wallets[idx] = wallets[idx].copy(saldoAwal = saldoAwal)
+    }
+
+    private fun toBalanceRow(w: WalletEntity) = WalletBalanceRow(
+        id = w.id,
+        nama = w.nama,
+        jenis = w.jenis,
+        terhubung = w.terhubung,
+        saldoAwal = w.saldoAwal,
+        urutan = w.urutan,
+        packageHint = w.packageHint,
+        aktif = w.aktif,
+        saldo = w.saldoAwal,
+        pernahOtomatis = false,
+    )
+
+    override fun observeWithBalances(): Flow<List<WalletBalanceRow>> =
+        flowOf(sortedWallets().filter { it.aktif }.map(::toBalanceRow))
+
+    override fun observeAllWithBalances(): Flow<List<WalletBalanceRow>> =
+        flowOf(sortedWallets().map(::toBalanceRow))
 }
 
 class FakeReconcileDao : ReconcileDao {

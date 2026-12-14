@@ -88,3 +88,10 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE `transaction` ADD COLUMN biayaAdmin INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/** 4 → 5: add `aktif` soft-archive flag to wallets, defaulting existing rows to active. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE wallet ADD COLUMN aktif INTEGER NOT NULL DEFAULT 1")
+    }
+}

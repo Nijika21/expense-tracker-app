@@ -12,6 +12,7 @@ data class Wallet(
     val urutan: Int,
     /** Package name this wallet's notifications arrive from, if any. */
     val packageHint: String? = null,
+    val aktif: Boolean = true,
 )
 
 /** A wallet plus its computed balance. Balance is never stored (TDD §6.3). */

@@ -15,6 +15,7 @@ data class WalletBalanceRow(
     val saldoAwal: Long,
     val urutan: Int,
     val packageHint: String?,
+    val aktif: Boolean,
     val saldo: Long,
     val pernahOtomatis: Boolean,
 )
@@ -25,11 +26,23 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(wallets: List<WalletEntity>)
 
-    @Query("SELECT * FROM wallet ORDER BY urutan ASC")
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(wallet: WalletEntity)
+
+    @Query("SELECT * FROM wallet ORDER BY CASE WHEN jenis = 'CASH' THEN 1 ELSE 0 END ASC, urutan ASC")
     suspend fun all(): List<WalletEntity>
 
     @Query("SELECT id FROM wallet")
     suspend fun allIds(): List<String>
+
+    @Query("SELECT MAX(urutan) FROM wallet")
+    suspend fun maxUrutan(): Int?
+
+    @Query("SELECT aktif FROM wallet WHERE id = :id LIMIT 1")
+    suspend fun isActive(id: String): Boolean?
+
+    @Query("UPDATE wallet SET aktif = :aktif WHERE id = :id")
+    suspend fun setAktif(id: String, aktif: Boolean)
 
     @Query("DELETE FROM wallet")
     suspend fun deleteAll()
@@ -37,10 +50,10 @@ interface WalletDao {
     @Query("UPDATE wallet SET saldoAwal = :saldoAwal WHERE id = :id")
     suspend fun updateSaldoAwal(id: String, saldoAwal: Long)
 
-    /** Computes each wallet's live balance from `saldoAwal` plus non-deleted transactions. */
+    /** Computes each active wallet's live balance from `saldoAwal` plus non-deleted transactions. */
     @Query(
         """
-        SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint,
+        SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
                 WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
@@ -58,8 +71,35 @@ interface WalletDao {
               AND t.sumber = 'OTOMATIS' AND t.deletedAt IS NULL
           ) AS pernahOtomatis
         FROM wallet w
-        ORDER BY w.urutan ASC
+        WHERE w.aktif = 1
+        ORDER BY CASE WHEN w.jenis = 'CASH' THEN 1 ELSE 0 END ASC, w.urutan ASC
         """,
     )
     fun observeWithBalances(): Flow<List<WalletBalanceRow>>
+
+    /** Computes all wallets (including archived ones) for wallet management and historical name lookup. */
+    @Query(
+        """
+        SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
+          w.saldoAwal
+          + IFNULL((SELECT SUM(CASE t.jenis
+                WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
+                WHEN 'KOREKSI_NAIK' THEN t.nominal - t.biayaAdmin
+                ELSE -(t.nominal + t.biayaAdmin) END)
+              FROM `transaction` t
+              WHERE t.walletId = w.id AND t.deletedAt IS NULL), 0)
+          + IFNULL((SELECT SUM(t.nominal) FROM `transaction` t
+              WHERE t.walletTujuanId = w.id
+                AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
+          AS saldo,
+          EXISTS(
+            SELECT 1 FROM `transaction` t
+            WHERE (t.walletId = w.id OR (t.walletTujuanId = w.id AND t.jenis = 'PINDAH_DOMPET'))
+              AND t.sumber = 'OTOMATIS' AND t.deletedAt IS NULL
+          ) AS pernahOtomatis
+        FROM wallet w
+        ORDER BY CASE WHEN w.jenis = 'CASH' THEN 1 ELSE 0 END ASC, w.urutan ASC
+        """,
+    )
+    fun observeAllWithBalances(): Flow<List<WalletBalanceRow>>
 }

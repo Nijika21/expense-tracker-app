@@ -14,6 +14,7 @@ data class WalletEntity(
     val saldoAwal: Long,
     val urutan: Int,
     @ColumnInfo(defaultValue = "NULL") val packageHint: String? = null,
+    @ColumnInfo(defaultValue = "1") val aktif: Boolean = true,
 )
 
 fun Wallet.toEntity(): WalletEntity = WalletEntity(
@@ -24,4 +25,5 @@ fun Wallet.toEntity(): WalletEntity = WalletEntity(
     saldoAwal = saldoAwal,
     urutan = urutan,
     packageHint = packageHint,
+    aktif = aktif,
 )

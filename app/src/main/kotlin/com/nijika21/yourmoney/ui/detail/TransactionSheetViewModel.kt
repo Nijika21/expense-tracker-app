@@ -144,7 +144,7 @@ class TransactionSheetViewModel @Inject constructor(
     private val draftKeterangan = savedState.getStateFlow<String?>(KEY_KETERANGAN, null)
     val draft: StateFlow<String> = savedState.getStateFlow(KEY_DRAFT, "")
 
-    private val walletFlow = ledger.observeWallets()
+    private val walletFlow = ledger.observeAllWallets()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val transaction = openId.flatMapLatest { id ->
@@ -171,6 +171,7 @@ class TransactionSheetViewModel @Inject constructor(
         val zone = time.zone()
         val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
         val options = wallets
+            .filter { it.wallet.aktif || it.wallet.id == tx.walletId }
             .filterNot { it.wallet.id == tx.walletTujuanId }
             .map { WalletChoice(it.wallet.id, it.wallet.nama) }
 
