@@ -54,6 +54,14 @@ class FakeTransactionDao : TransactionDao {
         rows[tx.id] = tx
     }
 
+    override suspend fun insertAll(rows: List<TransactionEntity>) {
+        rows.forEach { this.rows[it.id] = it }
+    }
+
+    override suspend fun all(): List<TransactionEntity> = rows.values.toList()
+
+    override suspend fun deleteAll() = rows.clear()
+
     override suspend fun updateMergedPindah(
         id: String,
         jenis: String,
@@ -278,6 +286,8 @@ class FakeWalletDao : WalletDao {
         this.wallets += wallets
     }
 
+    override suspend fun all(): List<WalletEntity> = wallets.toList()
+
     override suspend fun allIds(): List<String> = wallets.map { it.id }
     override suspend fun deleteAll() = wallets.clear()
     override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
@@ -293,4 +303,12 @@ class FakeReconcileDao : ReconcileDao {
     override suspend fun insert(event: ReconcileEventEntity) {
         events += event
     }
+
+    override suspend fun insertAll(events: List<ReconcileEventEntity>) {
+        this.events += events
+    }
+
+    override suspend fun all(): List<ReconcileEventEntity> = events.toList()
+
+    override suspend fun deleteAll() = events.clear()
 }

@@ -15,6 +15,15 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(tx: TransactionEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rows: List<TransactionEntity>)
+
+    @Query("SELECT * FROM `transaction` ORDER BY waktu ASC, id ASC")
+    suspend fun all(): List<TransactionEntity>
+
+    @Query("DELETE FROM `transaction`")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM `transaction` WHERE id = :id")
     suspend fun byId(id: String): TransactionEntity?
 

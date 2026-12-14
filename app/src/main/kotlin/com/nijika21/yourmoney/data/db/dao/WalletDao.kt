@@ -25,6 +25,9 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(wallets: List<WalletEntity>)
 
+    @Query("SELECT * FROM wallet ORDER BY urutan ASC")
+    suspend fun all(): List<WalletEntity>
+
     @Query("SELECT id FROM wallet")
     suspend fun allIds(): List<String>
 

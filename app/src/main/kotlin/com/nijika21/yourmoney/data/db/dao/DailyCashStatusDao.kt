@@ -23,4 +23,10 @@ interface DailyCashStatusDao {
 
     @Query("SELECT * FROM daily_cash_status ORDER BY date DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<DailyCashStatusEntity>>
+
+    @Query("SELECT * FROM daily_cash_status ORDER BY date ASC")
+    suspend fun all(): List<DailyCashStatusEntity>
+
+    @Query("DELETE FROM daily_cash_status")
+    suspend fun deleteAll()
 }

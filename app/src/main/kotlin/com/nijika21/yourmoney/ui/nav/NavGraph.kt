@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.ui.nav
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -10,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -26,7 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -38,7 +40,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
+import com.nijika21.yourmoney.data.security.AppGateState
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.ui.backup.BackupRestoreSheetHost
+import com.nijika21.yourmoney.ui.backup.BackupViewModel
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
 import com.nijika21.yourmoney.ui.detail.TransactionSheetHost
@@ -62,6 +67,15 @@ import com.nijika21.yourmoney.ui.riwayat.RingkasanBulananScreen
 import com.nijika21.yourmoney.ui.riwayat.RingkasanBulananViewModel
 import com.nijika21.yourmoney.ui.riwayat.RiwayatScreen
 import com.nijika21.yourmoney.ui.riwayat.RiwayatViewModel
+import com.nijika21.yourmoney.ui.security.ChangeOrResetPinScreen
+import com.nijika21.yourmoney.ui.security.EditRecoveryQuestionsScreen
+import com.nijika21.yourmoney.ui.security.PinGateScreen
+import com.nijika21.yourmoney.ui.security.QuickPinMigrationScreen
+import com.nijika21.yourmoney.ui.security.RecoveryVerifyScreen
+import com.nijika21.yourmoney.ui.security.SecurityViewModel
+import com.nijika21.yourmoney.ui.setup.PermissionReadinessScreen
+import com.nijika21.yourmoney.ui.setup.SetupWizardScreen
+import com.nijika21.yourmoney.ui.setup.SetupWizardViewModel
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
@@ -79,6 +93,9 @@ object Destination {
     const val REMINDER_SETTINGS = "reminder_settings"
     private const val RINGKASAN_BASE = "ringkasan_bulanan"
     const val RINGKASAN_BULANAN = "$RINGKASAN_BASE?yearMonth={yearMonth}"
+    const val CHANGE_PIN = "change_pin"
+    const val EDIT_RECOVERY = "edit_recovery"
+    const val PERMISSION_READINESS = "permission_readiness"
 
     fun ringkasanBulanan(yearMonth: String? = null): String =
         if (yearMonth.isNullOrBlank()) RINGKASAN_BASE else "$RINGKASAN_BASE?yearMonth=$yearMonth"
@@ -99,22 +116,133 @@ object Destination {
     }
 }
 
+private enum class LockOverlayScreen { PIN, RECOVERY, RESET_PIN }
+
 @Composable
 fun YourMoneyNavGraph(
     onOpenListenerSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit = {},
     onOpenUsageAccessSettings: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
+    onOpenBatterySettings: () -> Unit = {},
+    onSuppressNextLock: () -> Unit = {},
     openReminderSignal: Int = 0,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
 ) {
+    val securityViewModel: SecurityViewModel = hiltViewModel()
+    val gateState by securityViewModel.gateState.collectAsStateWithLifecycle()
+    val pinGateState by securityViewModel.pinGate.collectAsStateWithLifecycle()
+    val securitySettings by securityViewModel.settings.collectAsStateWithLifecycle()
+    val recoveryState by securityViewModel.recovery.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var lockOverlay by remember { mutableStateOf(LockOverlayScreen.PIN) }
+
+    LaunchedEffect(gateState) {
+        if (gateState is AppGateState.Locked) {
+            lockOverlay = LockOverlayScreen.PIN
+            securityViewModel.refreshAll()
+        }
+    }
+
+    // Single-entry gate: render Setup, Quick Migration, or PIN Gate cleanly above the main graph.
+    when (val gate = gateState) {
+        AppGateState.Loading -> {
+            Box(modifier.fillMaxSize().background(YourMoneyTheme.colors.background))
+            return
+        }
+
+        AppGateState.SetupWizard -> {
+            val setupVm: SetupWizardViewModel = hiltViewModel()
+            val setupState by setupVm.uiState.collectAsStateWithLifecycle()
+            SetupWizardScreen(
+                state = setupState,
+                onRefreshReadiness = setupVm::refreshReadiness,
+                onNext = setupVm::nextStep,
+                onPrev = setupVm::prevStep,
+                onPinCreated = setupVm::setDraftPin,
+                onRecoverySaved = setupVm::setDraftRecovery,
+                onUpdateSaldo = setupVm::updateSaldoInput,
+                onFinish = setupVm::finishSetup,
+                onOpenListenerSettings = onOpenListenerSettings,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                onOpenBatterySettings = onOpenBatterySettings,
+                modifier = modifier,
+            )
+            return
+        }
+
+        AppGateState.QuickPinMigration -> {
+            QuickPinMigrationScreen(
+                onComplete = securityViewModel::completeQuickPinMigration,
+                modifier = modifier,
+            )
+            return
+        }
+
+        is AppGateState.Locked -> {
+            when (lockOverlay) {
+                LockOverlayScreen.PIN -> PinGateScreen(
+                    state = pinGateState,
+                    deepLinkSubtitle = gate.deepLinkSubtitle,
+                    biometricAuth = securityViewModel.biometricAuth,
+                    onDigit = securityViewModel::appendPinDigit,
+                    onBackspace = securityViewModel::backspacePin,
+                    onBiometricSuccess = securityViewModel::onBiometricSuccess,
+                    onForgotPin = {
+                        securityViewModel.refreshAll()
+                        lockOverlay = LockOverlayScreen.RECOVERY
+                    },
+                    modifier = modifier,
+                )
+
+                LockOverlayScreen.RECOVERY -> RecoveryVerifyScreen(
+                    state = recoveryState,
+                    onAnswerChange = securityViewModel::updateRecoveryAnswer,
+                    onSubmit = {
+                        securityViewModel.submitRecoveryAnswers {
+                            lockOverlay = LockOverlayScreen.RESET_PIN
+                        }
+                    },
+                    onEmergencyWipe = {
+                        securityViewModel.emergencyWipe {
+                            lockOverlay = LockOverlayScreen.PIN
+                        }
+                    },
+                    onBack = { lockOverlay = LockOverlayScreen.PIN },
+                    modifier = modifier,
+                )
+
+                LockOverlayScreen.RESET_PIN -> ChangeOrResetPinScreen(
+                    requireCurrentPin = false,
+                    onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
+                    onCommitNewPin = { newPin ->
+                        securityViewModel.resetPinFromRecovery(newPin) {
+                            lockOverlay = LockOverlayScreen.PIN
+                            Toast.makeText(context, "PIN baru tersimpan.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onBack = { lockOverlay = LockOverlayScreen.RECOVERY },
+                    modifier = modifier,
+                )
+            }
+            return
+        }
+
+        AppGateState.Unlocked -> Unit
+    }
+
     val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
     val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
     val dompetViewModel: DompetViewModel = hiltViewModel()
+    val backupViewModel: BackupViewModel = hiltViewModel()
+    val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(openReminderSignal) {
-        if (openReminderSignal > 0) {
+    LaunchedEffect(openReminderSignal, gateState) {
+        if (openReminderSignal > 0 && gateState is AppGateState.Unlocked) {
             navController.navigate(Destination.REMINDER_PROMPT) {
                 launchSingleTop = true
             }
@@ -160,7 +288,8 @@ fun YourMoneyNavGraph(
             val scope = rememberCoroutineScope()
             var fabMenuOpen by remember { mutableStateOf(false) }
 
-            val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka
+            val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka ||
+                backupState.mode != com.nijika21.yourmoney.ui.backup.BackupSheetMode.CLOSED
 
             BackHandler(enabled = fabMenuOpen || pagerState.currentPage != 0) {
                 if (fabMenuOpen) {
@@ -187,10 +316,10 @@ fun YourMoneyNavGraph(
                         NavTab.HOME -> HomeScreen(
                             state = homeState,
                             pendingReminderCount = reminderPromptState.pendingCount,
-                            onOpenReminder = { navController.navigate(Destination.REMINDER_SETTINGS) },
+                            onOpenReminder = { navController.navigate(Destination.REMINDER_SETTINGS) { launchSingleTop = true } },
                             onOpenTransaction = sheetViewModel::open,
                             onAnswerDuplicate = homeViewModel::answerDuplicate,
-                            onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) },
+                            onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
                             bottomBarClearance = bottomBarClearance,
                         )
 
@@ -204,9 +333,7 @@ fun YourMoneyNavGraph(
                             onToggleJenis = riwayatViewModel::toggleJenis,
                             onTransactionClick = sheetViewModel::open,
                             onOpenMonthlySummary = { ym ->
-                                navController.navigate(Destination.ringkasanBulanan(ym)) {
-                                    launchSingleTop = true
-                                }
+                                navController.navigate(Destination.ringkasanBulanan(ym)) { launchSingleTop = true }
                             },
                             onDismissMonthlyBanner = riwayatViewModel::dismissMonthlyBanner,
                             bottomBarClearance = bottomBarClearance,
@@ -222,6 +349,7 @@ fun YourMoneyNavGraph(
                         NavTab.LAINNYA -> LainnyaScreen(
                             reminderTime = reminderPromptState.reminderTime,
                             pendingDaysCount = reminderPromptState.pendingCount,
+                            securityState = securitySettings,
                             onOpenReminderSettings = {
                                 navController.navigate(Destination.REMINDER_SETTINGS) { launchSingleTop = true }
                             },
@@ -230,6 +358,22 @@ fun YourMoneyNavGraph(
                             },
                             onOpenReminderPrompt = {
                                 navController.navigate(Destination.REMINDER_PROMPT) { launchSingleTop = true }
+                            },
+                            onOpenChangePin = {
+                                navController.navigate(Destination.CHANGE_PIN) { launchSingleTop = true }
+                            },
+                            onOpenEditRecovery = {
+                                navController.navigate(Destination.EDIT_RECOVERY) { launchSingleTop = true }
+                            },
+                            onToggleBiometric = securityViewModel::setBiometricEnabled,
+                            onSelectAutoLockSeconds = securityViewModel::setAutoLockSeconds,
+                            onOpenMonthlySummary = {
+                                navController.navigate(Destination.ringkasanBulanan()) { launchSingleTop = true }
+                            },
+                            onOpenExportBackup = backupViewModel::openExport,
+                            onOpenRestoreBackup = backupViewModel::openRestore,
+                            onOpenPermissionReadiness = {
+                                navController.navigate(Destination.PERMISSION_READINESS) { launchSingleTop = true }
                             },
                             onOpenDiagnostics = {
                                 navController.navigate(Destination.DIAGNOSTICS) { launchSingleTop = true }
@@ -268,7 +412,6 @@ fun YourMoneyNavGraph(
                     },
                 )
 
-                // Sheets hosted outside HorizontalPager so background swipes stay disabled cleanly.
                 TransactionSheetHost(
                     state = sheetState,
                     catatanDraft = catatanDraft,
@@ -299,6 +442,23 @@ fun YourMoneyNavGraph(
                     onCocokkanSaldo = dompetViewModel::cocokkanSaldo,
                     onDismiss = dompetViewModel::dismissReconcile,
                 )
+
+                BackupRestoreSheetHost(
+                    state = backupState,
+                    defaultFileName = backupViewModel.defaultBackupFileName(),
+                    onSuppressNextLock = onSuppressNextLock,
+                    onPassphraseChange = backupViewModel::setPassphrase,
+                    onConfirmPassphraseChange = backupViewModel::setConfirmPassphrase,
+                    onExportUriPicked = { uri ->
+                        backupViewModel.onExportUriPicked(uri) { securityViewModel.refreshAll() }
+                    },
+                    onRestoreUriPicked = backupViewModel::onRestoreUriPicked,
+                    onDecryptPreview = backupViewModel::decryptAndPreview,
+                    onConfirmRestore = {
+                        backupViewModel.confirmRestore { securityViewModel.refreshAll() }
+                    },
+                    onDismiss = backupViewModel::dismiss,
+                )
             }
         }
 
@@ -311,24 +471,16 @@ fun YourMoneyNavGraph(
                 state = reminderPromptState,
                 onCatatSekarang = {
                     val epochDay = parseEpochDay(reminderPromptState.activeIsoDate)
-                    navController.navigate(Destination.catat(dateEpochDay = epochDay)) {
-                        launchSingleTop = true
-                    }
+                    navController.navigate(Destination.catat(dateEpochDay = epochDay)) { launchSingleTop = true }
                 },
                 onTidakAdaPengeluaran = {
-                    navController.navigate(Destination.REMINDER_KONFIRMASI_NOL) {
-                        launchSingleTop = true
-                    }
+                    navController.navigate(Destination.REMINDER_KONFIRMASI_NOL) { launchSingleTop = true }
                 },
                 onSnooze = { minutes ->
-                    reminderPromptViewModel.snooze(minutes) {
-                        navController.popBackStack()
-                    }
+                    reminderPromptViewModel.snooze(minutes) { navController.popBackStack() }
                 },
                 onOpenAntrean = {
-                    navController.navigate(Destination.REMINDER_QUEUE) {
-                        launchSingleTop = true
-                    }
+                    navController.navigate(Destination.REMINDER_QUEUE) { launchSingleTop = true }
                 },
                 onTutup = { navController.popBackStack() },
             )
@@ -418,36 +570,24 @@ fun YourMoneyNavGraph(
         composable(
             route = Destination.CATAT,
             arguments = listOf(
-                navArgument("unmatchedId") {
-                    type = NavType.StringType
-                    defaultValue = ""
-                },
-                navArgument("dateEpochDay") {
-                    type = NavType.LongType
-                    defaultValue = -1L
-                },
-                navArgument("nonTunai") {
-                    type = NavType.BoolType
-                    defaultValue = false
-                },
-                navArgument("initialJenis") {
-                    type = NavType.StringType
-                    defaultValue = ""
-                },
+                navArgument("unmatchedId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("dateEpochDay") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("nonTunai") { type = NavType.BoolType; defaultValue = false },
+                navArgument("initialJenis") { type = NavType.StringType; defaultValue = "" },
             ),
             enterTransition = {
-                slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it } +
+                slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 3 } +
                     fadeIn(tween(YourMoneyMotion.COLOR_MS))
             },
             popExitTransition = {
-                slideOutVertically(tween(YourMoneyMotion.MODAL_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it } +
-                    fadeOut(tween(220))
+                slideOutVertically(tween(YourMoneyMotion.MODAL_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it / 3 } +
+                    fadeOut(tween(240))
             },
         ) {
             val viewModel: CatatViewModel = hiltViewModel()
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(viewModel) {
                 viewModel.saved.collect { navController.popBackStack() }
             }
 
@@ -507,11 +647,65 @@ fun YourMoneyNavGraph(
                 state = state,
                 onStepMonth = vm::stepMonth,
                 onExportPdf = vm::exportPdf,
-                onSharePdf = {},
+                onSharePdf = { onSuppressNextLock() },
                 onSamakanSaldo = {
                     dompetViewModel.openReconcile()
                     navController.popBackStack(Destination.MAIN, inclusive = false)
                 },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.CHANGE_PIN,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            ChangeOrResetPinScreen(
+                requireCurrentPin = true,
+                onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
+                onCommitNewPin = { newPin ->
+                    securityViewModel.saveNewPin(newPin) {
+                        Toast.makeText(context, "PIN berhasil diubah.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.EDIT_RECOVERY,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            EditRecoveryQuestionsScreen(
+                initialQuestions = securitySettings.recoveryQuestions,
+                onSave = { pairs ->
+                    securityViewModel.saveRecoveryPairs(pairs) {
+                        Toast.makeText(context, "Pertanyaan pemulihan disimpan.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.PERMISSION_READINESS,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            val setupVm: SetupWizardViewModel = hiltViewModel()
+            val setupState by setupVm.uiState.collectAsStateWithLifecycle()
+            PermissionReadinessScreen(
+                readiness = setupState.readiness,
+                onRefresh = setupVm::refreshReadiness,
+                onOpenListenerSettings = onOpenListenerSettings,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                onOpenBatterySettings = onOpenBatterySettings,
                 onBack = { navController.popBackStack() },
             )
         }

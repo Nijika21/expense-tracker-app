@@ -1,0 +1,246 @@
+package com.nijika21.yourmoney.data.repository
+
+import androidx.room.withTransaction
+import com.nijika21.yourmoney.data.db.YourMoneyDatabase
+import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
+import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
+import com.nijika21.yourmoney.data.db.dao.ReconcileDao
+import com.nijika21.yourmoney.data.db.dao.TransactionDao
+import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.DailyCashStatusEntity
+import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
+import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
+import com.nijika21.yourmoney.data.db.entity.TransactionEntity
+import com.nijika21.yourmoney.data.db.entity.WalletEntity
+import com.nijika21.yourmoney.data.security.SecurityStore
+import com.nijika21.yourmoney.domain.backup.BackupCashStatusDto
+import com.nijika21.yourmoney.domain.backup.BackupCrypto
+import com.nijika21.yourmoney.domain.backup.BackupMonthlySummaryDto
+import com.nijika21.yourmoney.domain.backup.BackupPayload
+import com.nijika21.yourmoney.domain.backup.BackupReconcileDto
+import com.nijika21.yourmoney.domain.backup.BackupReminderSettingsDto
+import com.nijika21.yourmoney.domain.backup.BackupTransactionDto
+import com.nijika21.yourmoney.domain.backup.BackupWalletDto
+import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.InputStream
+import java.io.OutputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class BackupStats(
+    val walletCount: Int,
+    val transactionCount: Int,
+    val exportedAtMillis: Long,
+)
+
+data class BackupPreview(
+    val payload: BackupPayload,
+    val walletCount: Int,
+    val liveTransactionCount: Int,
+    val exportedAtMillis: Long,
+)
+
+/** Handles passphrase-encrypted `.ymbackup` export, inspection, and atomic Room restore. */
+@Singleton
+class BackupRepository @Inject constructor(
+    private val db: YourMoneyDatabase,
+    private val walletDao: WalletDao,
+    private val transactionDao: TransactionDao,
+    private val dailyCashStatusDao: DailyCashStatusDao,
+    private val reconcileDao: ReconcileDao,
+    private val monthlySummaryDao: MonthlySummaryDao,
+    private val reminderSettingsRepository: ReminderSettingsRepository,
+    private val reminderScheduler: ReminderScheduler,
+    private val securityStore: SecurityStore,
+    private val time: TimeProvider,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    suspend fun exportEncrypted(output: OutputStream, passphrase: String): BackupStats =
+        withContext(Dispatchers.IO) {
+            val now = time.nowMillis()
+            val reminder = reminderSettingsRepository.current()
+            val payload = db.withTransaction {
+                BackupPayload(
+                    exportedAtMillis = now,
+                    wallets = walletDao.all().map {
+                        BackupWalletDto(
+                            id = it.id,
+                            nama = it.nama,
+                            jenis = it.jenis,
+                            terhubung = it.terhubung,
+                            saldoAwal = it.saldoAwal,
+                            urutan = it.urutan,
+                            packageHint = it.packageHint,
+                        )
+                    },
+                    transactions = transactionDao.all().map {
+                        BackupTransactionDto(
+                            id = it.id,
+                            jenis = it.jenis,
+                            nominal = it.nominal,
+                            biayaAdmin = it.biayaAdmin,
+                            waktu = it.waktu,
+                            walletId = it.walletId,
+                            walletTujuanId = it.walletTujuanId,
+                            keterangan = it.keterangan,
+                            catatan = it.catatan,
+                            sumber = it.sumber,
+                            parserId = it.parserId,
+                            parserVersion = it.parserVersion,
+                            rawNotificationId = it.rawNotificationId,
+                            matchState = it.matchState,
+                            dupState = it.dupState,
+                            groupId = it.groupId,
+                            tanggalTransaksi = it.tanggalTransaksi,
+                            createdAt = it.createdAt,
+                            editedAt = it.editedAt,
+                            deletedAt = it.deletedAt,
+                        )
+                    },
+                    dailyCashStatuses = dailyCashStatusDao.all().map {
+                        BackupCashStatusDto(it.date, it.status, it.answeredAt)
+                    },
+                    reconcileEvents = reconcileDao.all().map {
+                        BackupReconcileDto(
+                            id = it.id,
+                            walletId = it.walletId,
+                            waktu = it.waktu,
+                            saldoPrediksi = it.saldoPrediksi,
+                            saldoAsli = it.saldoAsli,
+                            selisih = it.selisih,
+                            transactionId = it.transactionId,
+                        )
+                    },
+                    monthlySummaries = monthlySummaryDao.all().map {
+                        BackupMonthlySummaryDto(it.yearMonth, it.payloadJson, it.pdfUri, it.generatedAt)
+                    },
+                    reminderSettings = BackupReminderSettingsDto(
+                        hour = reminder.hour,
+                        minute = reminder.minute,
+                        vibrateMaxMinutes = reminder.vibrateMaxMinutes,
+                        repeatIntervalMinutes = reminder.repeatIntervalMinutes,
+                        snoozePresetsMinutes = reminder.snoozePresetsMinutes,
+                        blacklistedPackages = reminder.blacklistedPackages.sorted(),
+                    ),
+                )
+            }
+
+            val plain = json.encodeToString(payload).encodeToByteArray()
+            val encrypted = BackupCrypto.encrypt(plain, passphrase)
+            output.write(encrypted)
+            output.flush()
+            securityStore.setLastBackupAtMillis(now)
+
+            BackupStats(
+                walletCount = payload.wallets.size,
+                transactionCount = payload.transactions.count { it.deletedAt == null },
+                exportedAtMillis = now,
+            )
+        }
+
+    /** Decrypts and validates a backup file without touching the live database. */
+    suspend fun inspectEncrypted(input: InputStream, passphrase: String): BackupPreview =
+        withContext(Dispatchers.IO) {
+            val blob = input.readBytes()
+            val plain = BackupCrypto.decrypt(blob, passphrase)
+            val payload = runCatching {
+                json.decodeFromString<BackupPayload>(plain.decodeToString())
+            }.getOrElse {
+                throw BackupCrypto.BackupDecryptException("Isi backup tidak valid atau korup.", it)
+            }
+            require(payload.wallets.isNotEmpty()) { "Backup tidak memiliki dompet." }
+            BackupPreview(
+                payload = payload,
+                walletCount = payload.wallets.size,
+                liveTransactionCount = payload.transactions.count { it.deletedAt == null },
+                exportedAtMillis = payload.exportedAtMillis,
+            )
+        }
+
+    /** Atomically replaces ledger tables and reminder settings from a validated [BackupPayload]. */
+    suspend fun restoreFromPayload(payload: BackupPayload) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            transactionDao.deleteAll()
+            reconcileDao.deleteAll()
+            dailyCashStatusDao.deleteAll()
+            monthlySummaryDao.deleteAll()
+            walletDao.deleteAll()
+
+            walletDao.insertAll(
+                payload.wallets.map {
+                    WalletEntity(
+                        id = it.id,
+                        nama = it.nama,
+                        jenis = it.jenis,
+                        terhubung = it.terhubung,
+                        saldoAwal = it.saldoAwal,
+                        urutan = it.urutan,
+                        packageHint = it.packageHint,
+                    )
+                },
+            )
+            transactionDao.insertAll(
+                payload.transactions.map {
+                    TransactionEntity(
+                        id = it.id,
+                        jenis = it.jenis,
+                        nominal = it.nominal,
+                        biayaAdmin = it.biayaAdmin,
+                        waktu = it.waktu,
+                        walletId = it.walletId,
+                        walletTujuanId = it.walletTujuanId,
+                        keterangan = it.keterangan,
+                        catatan = it.catatan,
+                        sumber = it.sumber,
+                        parserId = it.parserId,
+                        parserVersion = it.parserVersion,
+                        rawNotificationId = it.rawNotificationId,
+                        matchState = it.matchState,
+                        dupState = it.dupState,
+                        groupId = it.groupId,
+                        tanggalTransaksi = it.tanggalTransaksi,
+                        createdAt = it.createdAt,
+                        editedAt = it.editedAt,
+                        deletedAt = it.deletedAt,
+                    )
+                },
+            )
+            dailyCashStatusDao.upsertAll(
+                payload.dailyCashStatuses.map { DailyCashStatusEntity(it.date, it.status, it.answeredAt) },
+            )
+            reconcileDao.insertAll(
+                payload.reconcileEvents.map {
+                    ReconcileEventEntity(
+                        id = it.id,
+                        walletId = it.walletId,
+                        waktu = it.waktu,
+                        saldoPrediksi = it.saldoPrediksi,
+                        saldoAsli = it.saldoAsli,
+                        selisih = it.selisih,
+                        transactionId = it.transactionId,
+                    )
+                },
+            )
+            monthlySummaryDao.upsertAll(
+                payload.monthlySummaries.map {
+                    MonthlySummaryEntity(it.yearMonth, it.payloadJson, it.pdfUri, it.generatedAt)
+                },
+            )
+        }
+
+        val r = payload.reminderSettings
+        reminderSettingsRepository.setReminderTime(r.hour, r.minute)
+        reminderSettingsRepository.setVibrateMaxMinutes(r.vibrateMaxMinutes)
+        reminderSettingsRepository.setRepeatIntervalMinutes(r.repeatIntervalMinutes)
+        if (r.snoozePresetsMinutes.size == 3) {
+            reminderSettingsRepository.setSnoozePresets(r.snoozePresetsMinutes)
+        }
+        reminderScheduler.scheduleNextDaily(r.hour, r.minute)
+    }
+}
