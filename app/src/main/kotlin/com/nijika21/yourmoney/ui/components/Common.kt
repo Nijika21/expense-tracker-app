@@ -212,7 +212,7 @@ fun PrimaryButton(
     TactileSurface(
         onClick = onClick,
         shape = shape,
-        faceColor = if (enabled) colors.accentLime else colors.cardElevated,
+        faceColor = if (enabled) colors.accentLime else colors.disabledFace,
         ledgeColor = colors.accentLimeLedge,
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
@@ -220,79 +220,37 @@ fun PrimaryButton(
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            color = if (enabled) colors.accentLimeInk else colors.textSecondary,
+            color = if (enabled) colors.accentLimeInk else colors.disabledInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Solid filled secondary action button (clearly clickable, never hollow/disabled-looking). */
+/** Crisp elevated slate secondary button with clear rim and darker shadow ledge. */
 @Composable
 fun TonalButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accent: Boolean = false,
     shape: Shape = YourMoneyTheme.shapes.control,
 ) {
     val colors = YourMoneyTheme.colors
-    val face = when {
-        !enabled -> colors.card
-        accent -> colors.accentTonalFace
-        else -> colors.tonalFace
-    }
-    val ledge = if (accent) colors.accentTonalLedge else colors.tonalLedge
-    val ink = when {
-        !enabled -> colors.textMuted
-        accent -> colors.accentLime
-        else -> colors.textPrimary
-    }
 
     TactileSurface(
         onClick = onClick,
         shape = shape,
-        faceColor = face,
-        ledgeColor = ledge,
+        faceColor = if (enabled) colors.tonalFace else colors.disabledFace,
+        ledgeColor = if (enabled) colors.tonalLedge else colors.disabledFace,
+        borderColor = if (enabled) colors.tonalBorder else Color.Unspecified,
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            color = ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-fun SecondaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape = YourMoneyTheme.shapes.control,
-    borderColor: Color = Color.Unspecified,
-    textColor: Color = Color.Unspecified,
-) {
-    val colors = YourMoneyTheme.colors
-    val border = if (borderColor.isSpecified) borderColor else colors.borderStrong
-    val text2 = if (textColor.isSpecified) textColor else colors.textPrimary
-
-    TactileSurface(
-        onClick = onClick,
-        shape = shape,
-        faceColor = colors.card,
-        ledgeColor = border,
-        borderColor = border,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = text,
-            style = YourMoneyTheme.typography.button,
-            color = text2,
+            color = if (enabled) colors.textPrimary else colors.disabledInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -314,14 +272,14 @@ fun DangerButton(
         onClick = onClick,
         enabled = enabled,
         shape = shape,
-        faceColor = if (enabled) colors.danger else colors.tonalFace,
-        ledgeColor = if (enabled) colors.dangerLedge else colors.tonalLedge,
+        faceColor = if (enabled) colors.danger else colors.disabledFace,
+        ledgeColor = if (enabled) colors.dangerLedge else colors.disabledFace,
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            color = if (enabled) colors.keluarInk else colors.textMuted,
+            color = if (enabled) colors.keluarInk else colors.disabledInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -363,7 +321,7 @@ fun BuangPerubahanDialog(
                         onBuang()
                     },
                 )
-                SecondaryButton(
+                TonalButton(
                     text = "Lanjut edit",
                     shape = shapes.controlCompact,
                     onClick = onKembali,
@@ -373,8 +331,6 @@ fun BuangPerubahanDialog(
         confirmButton = {},
     )
 }
-
-/** Low-weight text action removed; use SecondaryButton or BottomActionBar. */
 
 /**
  * Unified spring-driven sliding segmented track (`docs/DESIGN.md` Law #5 & #12).

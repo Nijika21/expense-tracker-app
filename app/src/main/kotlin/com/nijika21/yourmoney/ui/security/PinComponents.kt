@@ -2,14 +2,22 @@ package com.nijika21.yourmoney.ui.security
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,16 +36,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -46,12 +67,17 @@ import com.nijika21.yourmoney.domain.security.PinCrypto
 import com.nijika21.yourmoney.domain.security.RecoveryMatcher
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.TactileSurface
 import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
-import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import kotlinx.coroutines.delay
+
+private val DIGIT_ROWS = listOf(
+    listOf('1', '2', '3'),
+    listOf('4', '5', '6'),
+    listOf('7', '8', '9'),
+)
 
 /** App monogram `Y` with twin lime currency bars drawn in Canvas (56dp on 4dp grid). */
 @Composable
@@ -90,7 +116,7 @@ fun YourMoneyMonogram(modifier: Modifier = Modifier) {
     }
 }
 
-/** 6-dot PIN progress indicator with horizontal shake feedback on [shakeTick]. */
+/** 6-dot PIN progress indicator with instant dot response and shake feedback. */
 @Composable
 fun PinDotsRow(
     filledCount: Int,
@@ -107,7 +133,7 @@ fun PinDotsRow(
             haptics.reject()
             val stops = listOf(-8.dp, 8.dp, -4.dp, 4.dp, 0.dp).map { with(density) { it.toPx() } }
             for (target in stops) {
-                offsetX.animateTo(target, tween(42))
+                offsetX.animateTo(target, tween(40))
             }
         }
     }
@@ -121,19 +147,28 @@ fun PinDotsRow(
             val active = i < filledCount
             val dotColor by animateColorAsState(
                 targetValue = if (active) colors.accentLime else colors.borderStrong,
-                animationSpec = tween(YourMoneyMotion.COLOR_MS),
-                label = "pinDot",
+                animationSpec = tween(50),
+                label = "pinDotColor",
+            )
+            val dotScale by animateFloatAsState(
+                targetValue = if (active) 1.15f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 1400f),
+                label = "pinDotScale",
             )
             Box(
                 modifier = Modifier
                     .size(16.dp)
+                    .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
                     .background(dotColor, CircleShape),
             )
         }
     }
 }
 
-/** Tactile 3x4 PIN keypad with optional hardware biometric key in bottom-left slot. */
+/**
+ * Banking-grade fire-on-DOWN 3x4 PIN keypad:
+ * contiguous hitboxes (zero dead gutters), multi-thumb rapid entry, synchronous haptic, and backspace repeat.
+ */
 @Composable
 fun PinKeypad(
     enabled: Boolean,
@@ -145,36 +180,31 @@ fun PinKeypad(
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-    val shapes = YourMoneyTheme.shapes
-    val rows = listOf(
-        listOf('1', '2', '3'),
-        listOf('4', '5', '6'),
-        listOf('7', '8', '9'),
-    )
+    val currentOnDigit by rememberUpdatedState(onDigit)
+    val currentOnBackspace by rememberUpdatedState(onBackspace)
+    val currentOnBiometric by rememberUpdatedState(onBiometric)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapM),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        rows.forEach { row ->
+        DIGIT_ROWS.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 row.forEach { digit ->
-                    TactileSurface(
-                        onClick = { onDigit(digit) },
+                    PinKey(
                         enabled = enabled,
-                        shape = shapes.control,
                         faceColor = colors.card,
                         ledgeColor = colors.borderStrong,
+                        onPress = { currentOnDigit(digit) },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
                             text = digit.toString(),
                             style = type.screenTitle.copy(fontWeight = FontWeight.W600),
-                            color = if (enabled) colors.textPrimary else colors.textMuted,
+                            color = if (enabled) colors.textPrimary else colors.disabledInk,
                         )
                     }
                 }
@@ -183,15 +213,15 @@ fun PinKeypad(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (showBiometric) {
-                TactileSurface(
-                    onClick = onBiometric,
+                PinKey(
                     enabled = enabled,
-                    shape = shapes.control,
-                    faceColor = colors.accentTonalFace,
-                    ledgeColor = colors.accentTonalLedge,
+                    faceColor = colors.tonalFace,
+                    ledgeColor = colors.tonalLedge,
+                    borderColor = colors.tonalBorder,
+                    onPress = { currentOnBiometric() },
                     modifier = Modifier.weight(1f),
                 ) {
                     YmIcon(YourMoneyIcons.Fingerprint, tint = colors.accentLime, size = 24.dp)
@@ -200,32 +230,162 @@ fun PinKeypad(
                 Spacer(Modifier.weight(1f))
             }
 
-            TactileSurface(
-                onClick = { onDigit('0') },
+            PinKey(
                 enabled = enabled,
-                shape = shapes.control,
                 faceColor = colors.card,
                 ledgeColor = colors.borderStrong,
+                onPress = { currentOnDigit('0') },
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
                     text = "0",
                     style = type.screenTitle.copy(fontWeight = FontWeight.W600),
-                    color = if (enabled) colors.textPrimary else colors.textMuted,
+                    color = if (enabled) colors.textPrimary else colors.disabledInk,
                 )
             }
 
-            TactileSurface(
-                onClick = onBackspace,
+            PinKey(
                 enabled = enabled,
-                shape = shapes.control,
                 faceColor = colors.tonalFace,
                 ledgeColor = colors.tonalLedge,
+                borderColor = colors.tonalBorder,
+                repeatWhileHeld = true,
+                onPress = { currentOnBackspace() },
                 modifier = Modifier.weight(1f),
             ) {
-                YmIcon(YourMoneyIcons.Backspace, tint = colors.textPrimary, size = 24.dp)
+                YmIcon(
+                    YourMoneyIcons.Backspace,
+                    tint = if (enabled) colors.textPrimary else colors.disabledInk,
+                    size = 24.dp,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun PinKey(
+    enabled: Boolean,
+    faceColor: Color,
+    ledgeColor: Color,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+    borderColor: Color = Color.Unspecified,
+    repeatWhileHeld: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val haptics = YourMoneyTheme.haptics
+    val shapes = YourMoneyTheme.shapes
+    val dimens = YourMoneyTheme.dimens
+    val currentOnPress by rememberUpdatedState(onPress)
+    var pointerDown by remember { mutableStateOf(false) }
+    var downAtMs by remember { mutableLongStateOf(0L) }
+    var visualPressed by remember { mutableStateOf(false) }
+    val depth = dimens.gapXs
+
+    LaunchedEffect(pointerDown, downAtMs) {
+        if (pointerDown) {
+            visualPressed = true
+            if (repeatWhileHeld) {
+                delay(400L)
+                while (pointerDown) {
+                    haptics.keyTap()
+                    currentOnPress()
+                    delay(100L)
+                }
+            }
+        } else {
+            val elapsed = System.currentTimeMillis() - downAtMs
+            val wait = (45L - elapsed).coerceAtLeast(0L)
+            if (wait > 0L) delay(wait)
+            visualPressed = false
+        }
+    }
+
+    val targetTravel = when {
+        !enabled -> depth
+        visualPressed -> depth
+        else -> 0.dp
+    }
+    val travel by animateDpAsState(
+        targetValue = targetTravel,
+        animationSpec = if (visualPressed) {
+            tween(durationMillis = 20, easing = LinearEasing)
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = 1200f)
+        },
+        label = "pinKeyTravel",
+    )
+
+    // Hitbox fills outer slot with padding inside so neighboring keys leave zero dead gutters.
+    Box(
+        modifier = modifier
+            .height(64.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick {
+                    if (enabled) currentOnPress()
+                    enabled
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) {
+                    pointerDown = false
+                    return@pointerInput
+                }
+                awaitPointerEventScope {
+                    val activePointers = mutableSetOf<PointerId>()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        var triggeredThisFrame = false
+                        for (change in event.changes) {
+                            if (change.changedToDown() && !change.isConsumed) {
+                                change.consume()
+                                activePointers.add(change.id)
+                                if (!triggeredThisFrame) {
+                                    triggeredThisFrame = true
+                                    downAtMs = System.currentTimeMillis()
+                                    pointerDown = true
+                                    haptics.keyTap()
+                                    currentOnPress()
+                                }
+                            } else if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                activePointers.remove(change.id)
+                            }
+                        }
+                        if (activePointers.isEmpty()) {
+                            pointerDown = false
+                        }
+                    }
+                }
+            }
+            .padding(4.dp),
+    ) {
+        if (enabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = depth)
+                    .background(ledgeColor, shapes.control),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = depth)
+                .graphicsLayer { translationY = travel.toPx() }
+                .background(if (enabled) faceColor else YourMoneyTheme.colors.disabledFace, shapes.control)
+                .then(
+                    if (enabled && borderColor != Color.Unspecified) {
+                        Modifier.border(dimens.hairline, borderColor, shapes.control)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(shapes.control),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
     }
 }
 
@@ -241,7 +401,7 @@ fun formatCountdown(totalSeconds: Long): String {
     }
 }
 
-/** Reusable 3-question recovery setup editor used in M7 Pengaturan & M8 Setup Wizard. */
+/** Reusable 3-question recovery setup editor used in Security & Onboarding flows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecoveryQuestionsEditor(
@@ -297,7 +457,7 @@ fun RecoveryQuestionsEditor(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (answers[i].isEmpty()) {
-                                Text("Jawaban (min. 2 huruf)", style = type.body, color = colors.textMuted)
+                                Text("Jawaban (min. 2 karakter)", style = type.body, color = colors.textMuted)
                             }
                             inner()
                         }

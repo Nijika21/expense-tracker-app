@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.ui.security
 import android.os.CancellationSignal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -79,15 +82,22 @@ fun PinGateScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = dimens.screenPadding, vertical = dimens.gapL),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .navigationBarsPadding(),
     ) {
+        val minContentHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = minContentHeight)
+                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapL),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         Spacer(Modifier.height(dimens.gapXl))
         YourMoneyMonogram()
         Spacer(Modifier.height(dimens.gapL))
@@ -142,7 +152,7 @@ fun PinGateScreen(
         Spacer(Modifier.weight(1f))
 
         PinKeypad(
-            enabled = !state.verifying && !lockedOut,
+            enabled = !lockedOut,
             showBiometric = state.biometricEnabled && state.biometricAvailable,
             onDigit = onDigit,
             onBackspace = onBackspace,
@@ -166,6 +176,7 @@ fun PinGateScreen(
                 style = type.label.copy(fontWeight = FontWeight.W600),
                 color = colors.textSecondary,
             )
+        }
         }
     }
 }

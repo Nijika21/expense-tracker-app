@@ -58,7 +58,7 @@ import com.nijika21.yourmoney.ui.components.EditableFieldRow
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
-import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.WalletPickerSheet
 import com.nijika21.yourmoney.ui.components.jenisColor
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -380,7 +380,7 @@ private fun HapusKonfirmasiDialog(
                         onClick = onHapus,
                         modifier = Modifier.weight(1f),
                     )
-                    SecondaryButton(
+                    TonalButton(
                         text = "Batal",
                         shape = shapes.controlCompact,
                         onClick = onDismissRequest,
@@ -510,7 +510,7 @@ private fun SambungkanPindahSheet(
                             onConfirm(selected.id, biayaDigits)
                         },
                     )
-                    SecondaryButton(
+                    TonalButton(
                         text = "Ganti",
                         shape = shapes.controlCompact,
                         onClick = { picked = null },

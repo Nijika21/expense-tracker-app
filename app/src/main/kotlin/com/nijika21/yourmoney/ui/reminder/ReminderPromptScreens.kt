@@ -32,7 +32,6 @@ import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
@@ -295,7 +294,7 @@ fun KonfirmasiNolScreen(
 
             Spacer(Modifier.height(dimens.gapM))
 
-            SecondaryButton(
+            TonalButton(
                 text = "Ya, Rp0",
                 onClick = {
                     haptics.confirm()

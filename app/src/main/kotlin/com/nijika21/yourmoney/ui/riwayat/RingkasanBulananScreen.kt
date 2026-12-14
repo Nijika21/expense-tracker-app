@@ -222,29 +222,38 @@ fun RingkasanBulananScreen(
                     Text(err, style = type.caption, color = colors.danger)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                    TonalButton(
-                        text = if (state.generatingPdf) "Menyimpan…" else "Simpan PDF",
-                        accent = state.savedPdfUri == null,
-                        enabled = !state.generatingPdf,
-                        shape = shapes.pillInner,
-                        onClick = {
-                            haptics.confirm()
-                            onExportPdf()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    state.savedPdfUri?.let { uri ->
-                        TonalButton(
-                            text = "Bagikan",
-                            accent = true,
+                    if (state.savedPdfUri == null) {
+                        PrimaryButton(
+                            text = if (state.generatingPdf) "Menyimpan…" else "Simpan PDF",
+                            enabled = !state.generatingPdf,
                             shape = shapes.pillInner,
                             onClick = {
                                 haptics.confirm()
-                                onSharePdf(uri)
+                                onExportPdf()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        TonalButton(
+                            text = if (state.generatingPdf) "Memperbarui…" else "Perbarui PDF",
+                            enabled = !state.generatingPdf,
+                            shape = shapes.pillInner,
+                            onClick = {
+                                haptics.confirm()
+                                onExportPdf()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrimaryButton(
+                            text = "Bagikan",
+                            shape = shapes.pillInner,
+                            onClick = {
+                                haptics.confirm()
+                                onSharePdf(state.savedPdfUri)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     setType("application/pdf")
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    clipData = ClipData.newRawUri("", uri)
+                                    putExtra(Intent.EXTRA_STREAM, state.savedPdfUri)
+                                    clipData = ClipData.newRawUri("", state.savedPdfUri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 runCatching {

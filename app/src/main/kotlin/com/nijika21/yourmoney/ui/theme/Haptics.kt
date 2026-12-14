@@ -29,6 +29,11 @@ class YourMoneyHaptics(private val view: View?) {
         perform(code)
     }
 
+    /** Instant crisp numeric key tap synced directly with pointer-down on keypads. */
+    fun keyTap() {
+        perform(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
     /** Subtle tactile click synced with physical 4dp button press-down. */
     fun buttonPress() {
         perform(HapticFeedbackConstants.VIRTUAL_KEY)

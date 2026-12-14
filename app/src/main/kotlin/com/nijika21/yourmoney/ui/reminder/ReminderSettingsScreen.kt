@@ -45,7 +45,6 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
-import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
@@ -246,9 +245,8 @@ fun PengaturanPengingatScreen(
 
             Spacer(Modifier.height(dimens.gapL))
 
-            TonalButton(
+            PrimaryButton(
                 text = "Tes pengingat",
-                accent = true,
                 onClick = {
                     haptics.confirm()
                     onTestReminder()

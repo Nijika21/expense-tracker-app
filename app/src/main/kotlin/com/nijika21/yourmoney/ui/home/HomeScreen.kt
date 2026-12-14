@@ -34,8 +34,8 @@ import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.EmptyState
 import com.nijika21.yourmoney.ui.components.RollingMoneyText
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.TxRow
 import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.cardRowShape
@@ -339,7 +339,7 @@ private fun DuplicateRow(row: DuplicateRowUi, onAnswer: (String, Boolean) -> Uni
                 onClick = { onAnswer(row.id, true) },
                 modifier = Modifier.weight(1f),
             )
-            SecondaryButton(
+            TonalButton(
                 text = "Beda",
                 shape = shapes.controlCompact,
                 onClick = { onAnswer(row.id, false) },

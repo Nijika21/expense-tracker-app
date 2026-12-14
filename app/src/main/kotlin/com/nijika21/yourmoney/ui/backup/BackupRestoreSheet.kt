@@ -129,15 +129,25 @@ fun BackupRestoreSheetHost(
                     style = type.body,
                     color = colors.textSecondary,
                 )
-                TonalButton(
-                    text = if (state.selectedRestoreUri == null) "Pilih file .ymbackup" else "Ganti file backup",
-                    accent = state.selectedRestoreUri == null,
-                    shape = shapes.controlCompact,
-                    onClick = {
-                        onSuppressNextLock()
-                        openDocLauncher.launch(arrayOf("*/*"))
-                    },
-                )
+                if (state.selectedRestoreUri == null) {
+                    PrimaryButton(
+                        text = "Pilih file .ymbackup",
+                        shape = shapes.controlCompact,
+                        onClick = {
+                            onSuppressNextLock()
+                            openDocLauncher.launch(arrayOf("*/*"))
+                        },
+                    )
+                } else {
+                    TonalButton(
+                        text = "Ganti file backup",
+                        shape = shapes.controlCompact,
+                        onClick = {
+                            onSuppressNextLock()
+                            openDocLauncher.launch(arrayOf("*/*"))
+                        },
+                    )
+                }
                 if (state.selectedRestoreUri != null) {
                     PassphraseField(
                         value = state.passphrase,

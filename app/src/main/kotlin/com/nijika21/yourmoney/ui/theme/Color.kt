@@ -27,9 +27,12 @@ data class YourMoneyColors(
     val accentLimeInk: Color,
     val accentLimeLedge: Color,
     val tonalFace: Color,
+    val tonalBorder: Color,
     val tonalLedge: Color,
     val accentTonalFace: Color,
     val accentTonalLedge: Color,
+    val disabledFace: Color,
+    val disabledInk: Color,
     val dangerLedge: Color,
 
     // Money semantics — direction is carried by Jenis, never sign.
@@ -71,10 +74,13 @@ val YourMoneyDarkColors = YourMoneyColors(
     accentLime = Color(0xFFADE74E),      // oklch(86% 0.19 128)
     accentLimeInk = Color(0xFF162800),   // oklch(25% 0.07 130)
     accentLimeLedge = Color(0xFF73A325), // tactile 3D bottom ledge for lime
-    tonalFace = Color(0xFF232936),       // solid elevated tonal button face
-    tonalLedge = Color(0xFF343C4D),      // tactile 3D bottom ledge for tonal
-    accentTonalFace = Color(0xFF1F2B11), // soft lime-tinted tonal face
-    accentTonalLedge = Color(0xFF33471B),// tactile 3D bottom ledge for accent tonal
+    tonalFace = Color(0xFF2E3646),       // crisp elevated slate button face
+    tonalBorder = Color(0xFF424C61),     // crisp rim over card & canvas
+    tonalLedge = Color(0xFF191E29),      // darker 3D bottom ledge
+    accentTonalFace = Color(0xFF1E2E14), // crisp active chip fill
+    accentTonalLedge = Color(0xFF4F7222),// active chip border/ledge
+    disabledFace = Color(0xFF1B2029),    // unmistakable inactive state
+    disabledInk = Color(0xFF5A606D),     // muted inactive label
     dangerLedge = Color(0xFFC4524B),     // tactile 3D bottom ledge for danger
 
     masuk = Color(0xFF5EE295),           // oklch(82% 0.16 155)

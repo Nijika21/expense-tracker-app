@@ -255,6 +255,10 @@ class SecurityStore @Inject constructor(
             Arrays.fill(verifier, 0)
         }
 
+        if (matched && rec.pinFailedAttempts == 0 && rec.pinLockoutUntilElapsedMs == 0L) {
+            return VerifyPinResult.Success
+        }
+
         return synchronized(lock) {
             val latest = readLocked()
             if (matched) {
