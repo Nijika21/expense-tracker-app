@@ -30,14 +30,9 @@ data class YourMoneyShapes(
 
     // Semantic aliases mapped onto the 5 concentric radii
     val cardSmall: Shape = RoundedCornerShape(12.dp),
-    val field: Shape = RoundedCornerShape(12.dp),
     val minitrack: Shape = RoundedCornerShape(12.dp),
-    val segmentPill: Shape = RoundedCornerShape(12.dp),
-    val button: Shape = RoundedCornerShape(16.dp),
     val ctaLime: Shape = RoundedCornerShape(16.dp),
     val segmentTrack: Shape = RoundedCornerShape(16.dp),
-    val cardList: Shape = RoundedCornerShape(24.dp),
-    val cardWallet: Shape = RoundedCornerShape(24.dp),
 )
 
 val YourMoneyDefaultShapes = YourMoneyShapes()

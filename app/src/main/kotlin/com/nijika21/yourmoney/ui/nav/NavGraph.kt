@@ -195,10 +195,18 @@ fun YourMoneyNavGraph(
                         NavTab.LAINNYA -> LainnyaScreen(
                             reminderTime = reminderPromptState.reminderTime,
                             pendingDaysCount = reminderPromptState.pendingCount,
-                            onOpenReminderSettings = { navController.navigate(Destination.REMINDER_SETTINGS) },
-                            onOpenReminderQueue = { navController.navigate(Destination.REMINDER_QUEUE) },
-                            onOpenReminderPrompt = { navController.navigate(Destination.REMINDER_PROMPT) },
-                            onOpenDiagnostics = { navController.navigate(Destination.DIAGNOSTICS) },
+                            onOpenReminderSettings = {
+                                navController.navigate(Destination.REMINDER_SETTINGS) { launchSingleTop = true }
+                            },
+                            onOpenReminderQueue = {
+                                navController.navigate(Destination.REMINDER_QUEUE) { launchSingleTop = true }
+                            },
+                            onOpenReminderPrompt = {
+                                navController.navigate(Destination.REMINDER_PROMPT) { launchSingleTop = true }
+                            },
+                            onOpenDiagnostics = {
+                                navController.navigate(Destination.DIAGNOSTICS) { launchSingleTop = true }
+                            },
                             bottomBarClearance = bottomBarClearance,
                         )
                     }
@@ -206,7 +214,7 @@ fun YourMoneyNavGraph(
 
                 YourMoneyBottomNavOverlay(
                     selectedTab = tabs[pagerState.targetPage.coerceIn(0, tabs.lastIndex)],
-                    pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                    pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     pendingReminderCount = reminderPromptState.pendingCount,
                     fabMenuOpen = fabMenuOpen,
                     onSelectTab = { tab ->
@@ -217,18 +225,18 @@ fun YourMoneyNavGraph(
                             )
                         }
                     },
-                    onCatatTap = { navController.navigate(Destination.catat()) },
+                    onCatatTap = { navController.navigate(Destination.catat()) { launchSingleTop = true } },
                     onFabMenuOpenChange = { fabMenuOpen = it },
                     onShortcut = { shortcut ->
                         when (shortcut) {
                             FabShortcut.NON_TUNAI ->
-                                navController.navigate(Destination.catat(nonTunai = true))
+                                navController.navigate(Destination.catat(nonTunai = true)) { launchSingleTop = true }
                             FabShortcut.UANG_MASUK ->
-                                navController.navigate(Destination.catat(initialJenis = Jenis.MASUK))
+                                navController.navigate(Destination.catat(initialJenis = Jenis.MASUK)) { launchSingleTop = true }
                             FabShortcut.SAMAKAN_SALDO ->
                                 dompetViewModel.openReconcile()
                             FabShortcut.JAWAB_PENGINGAT ->
-                                navController.navigate(Destination.REMINDER_PROMPT)
+                                navController.navigate(Destination.REMINDER_PROMPT) { launchSingleTop = true }
                         }
                     },
                 )
@@ -275,13 +283,15 @@ fun YourMoneyNavGraph(
             PengingatMalamScreen(
                 state = reminderPromptState,
                 onCatatSekarang = {
-                    val epochDay = runCatching {
-                        LocalDate.parse(reminderPromptState.activeIsoDate).toEpochDay()
-                    }.getOrNull()
-                    navController.navigate(Destination.catat(dateEpochDay = epochDay))
+                    val epochDay = parseEpochDay(reminderPromptState.activeIsoDate)
+                    navController.navigate(Destination.catat(dateEpochDay = epochDay)) {
+                        launchSingleTop = true
+                    }
                 },
                 onTidakAdaPengeluaran = {
-                    navController.navigate(Destination.REMINDER_KONFIRMASI_NOL)
+                    navController.navigate(Destination.REMINDER_KONFIRMASI_NOL) {
+                        launchSingleTop = true
+                    }
                 },
                 onSnooze = { minutes ->
                     reminderPromptViewModel.snooze(minutes) {
@@ -289,7 +299,9 @@ fun YourMoneyNavGraph(
                     }
                 },
                 onOpenAntrean = {
-                    navController.navigate(Destination.REMINDER_QUEUE)
+                    navController.navigate(Destination.REMINDER_QUEUE) {
+                        launchSingleTop = true
+                    }
                 },
                 onTutup = { navController.popBackStack() },
             )
@@ -303,11 +315,10 @@ fun YourMoneyNavGraph(
             KonfirmasiNolScreen(
                 state = reminderPromptState,
                 onAdaSayaMauCatat = {
-                    val epochDay = runCatching {
-                        LocalDate.parse(reminderPromptState.activeIsoDate).toEpochDay()
-                    }.getOrNull()
+                    val epochDay = parseEpochDay(reminderPromptState.activeIsoDate)
                     navController.navigate(Destination.catat(dateEpochDay = epochDay)) {
                         popUpTo(Destination.REMINDER_KONFIRMASI_NOL) { inclusive = true }
+                        launchSingleTop = true
                     }
                 },
                 onYaTandaiNol = {
@@ -332,13 +343,19 @@ fun YourMoneyNavGraph(
                 state = reminderPromptState,
                 onJawabHari = { isoDate ->
                     reminderPromptViewModel.selectDate(isoDate)
-                    navController.navigate(Destination.REMINDER_PROMPT)
+                    navController.navigate(Destination.REMINDER_PROMPT) {
+                        popUpTo(Destination.REMINDER_PROMPT) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 },
                 onMulaiDariHariIni = {
                     reminderPromptState.queueRows.firstOrNull { it.pending }?.let {
                         reminderPromptViewModel.selectDate(it.isoDate)
                     }
-                    navController.navigate(Destination.REMINDER_PROMPT)
+                    navController.navigate(Destination.REMINDER_PROMPT) {
+                        popUpTo(Destination.REMINDER_PROMPT) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 },
                 onKembali = { navController.popBackStack() },
             )
@@ -446,3 +463,6 @@ fun YourMoneyNavGraph(
         }
     }
 }
+
+private fun parseEpochDay(isoDate: String): Long? =
+    runCatching { LocalDate.parse(isoDate).toEpochDay() }.getOrNull()

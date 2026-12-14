@@ -55,12 +55,6 @@ object YourMoneyMotion {
         stiffness = 220f,
     )
 
-    /** Smooth per-digit rolling odometer spring for balance updates. */
-    val odometerSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.84f,
-        stiffness = 180f,
-    )
-
     /** Smooth horizontal tab switch spring for HorizontalPager tap transitions. */
     val pagerTabSpring: SpringSpec<Float> = spring(
         dampingRatio = 0.88f,

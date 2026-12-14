@@ -142,7 +142,7 @@ fun CollapsingScreenScaffold(
                                 val p = (collapseSource.scrollPx / collapseRangePx).coerceIn(0f, 1f)
                                 val t = (1f - (p / 0.55f)).coerceIn(0f, 1f)
                                 alpha = t
-                                translationY = -(1f - t) * 6.dp.toPx()
+                                translationY = -(1f - t) * 4.dp.toPx()
                             },
                         ) {
                             uncollapsedTitle()

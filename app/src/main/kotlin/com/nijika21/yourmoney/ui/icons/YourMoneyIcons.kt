@@ -103,15 +103,6 @@ object YourMoneyIcons {
         }
     }
 
-    val Minus: ImageVector by lazy {
-        strokeIcon("Minus") {
-            strokePath(strokeWidth = 2.2f) {
-                moveTo(5.5f, 12f)
-                lineTo(18.5f, 12f)
-            }
-        }
-    }
-
     val Bell: ImageVector by lazy {
         strokeIcon("Bell") {
             strokePath {
@@ -140,27 +131,6 @@ object YourMoneyIcons {
                 moveTo(12f, 7.5f)
                 lineTo(12f, 12f)
                 lineTo(15.2f, 13.8f)
-            }
-        }
-    }
-
-    val Wallet: ImageVector by lazy {
-        strokeIcon("Wallet") {
-            strokePath {
-                moveTo(4f, 8.5f)
-                curveTo(4f, 7.1f, 5.1f, 6f, 6.5f, 6f)
-                lineTo(17.5f, 6f)
-                curveTo(18.9f, 6f, 20f, 7.1f, 20f, 8.5f)
-                lineTo(20f, 16.5f)
-                curveTo(20f, 17.9f, 18.9f, 19f, 17.5f, 19f)
-                lineTo(6.5f, 19f)
-                curveTo(5.1f, 19f, 4f, 17.9f, 4f, 16.5f)
-                close()
-                moveTo(20f, 10.5f)
-                lineTo(16f, 10.5f)
-                curveTo(14.9f, 10.5f, 14f, 11.4f, 14f, 12.5f)
-                curveTo(14f, 13.6f, 14.9f, 14.5f, 16f, 14.5f)
-                lineTo(20f, 14.5f)
             }
         }
     }
@@ -197,23 +167,6 @@ object YourMoneyIcons {
         }
     }
 
-    val Swap: ImageVector by lazy {
-        strokeIcon("Swap") {
-            strokePath {
-                moveTo(4.5f, 9f)
-                lineTo(19.5f, 9f)
-                moveTo(15.5f, 5f)
-                lineTo(19.5f, 9f)
-                lineTo(15.5f, 13f)
-                moveTo(19.5f, 15f)
-                lineTo(4.5f, 15f)
-                moveTo(8.5f, 11f)
-                lineTo(4.5f, 15f)
-                lineTo(8.5f, 19f)
-            }
-        }
-    }
-
     val ScaleBalance: ImageVector by lazy {
         strokeIcon("ScaleBalance") {
             strokePath {
@@ -235,27 +188,6 @@ object YourMoneyIcons {
         }
     }
 
-    val Sliders: ImageVector by lazy {
-        strokeIcon("Sliders") {
-            strokePath {
-                moveTo(4f, 8.5f)
-                lineTo(9f, 8.5f)
-                moveTo(13f, 8.5f)
-                lineTo(20f, 8.5f)
-                moveTo(13f, 8.5f)
-                arcTo(2f, 2f, 0f, true, true, 9f, 8.5f)
-                arcTo(2f, 2f, 0f, true, true, 13f, 8.5f)
-                moveTo(4f, 15.5f)
-                lineTo(12f, 15.5f)
-                moveTo(16f, 15.5f)
-                lineTo(20f, 15.5f)
-                moveTo(16f, 15.5f)
-                arcTo(2f, 2f, 0f, true, true, 12f, 15.5f)
-                arcTo(2f, 2f, 0f, true, true, 16f, 15.5f)
-            }
-        }
-    }
-
     val Activity: ImageVector by lazy {
         strokeIcon("Activity") {
             strokePath {
@@ -265,25 +197,6 @@ object YourMoneyIcons {
                 lineTo(14f, 17.5f)
                 lineTo(16.5f, 12.5f)
                 lineTo(20.5f, 12.5f)
-            }
-        }
-    }
-
-    val Trash: ImageVector by lazy {
-        strokeIcon("Trash") {
-            strokePath {
-                moveTo(4.5f, 7f)
-                lineTo(19.5f, 7f)
-                moveTo(9.5f, 7f)
-                lineTo(10f, 4.5f)
-                lineTo(14f, 4.5f)
-                lineTo(14.5f, 7f)
-                moveTo(7f, 7f)
-                lineTo(8f, 19f)
-                curveTo(8.1f, 19.8f, 8.7f, 20.5f, 9.5f, 20.5f)
-                lineTo(14.5f, 20.5f)
-                curveTo(15.3f, 20.5f, 15.9f, 19.8f, 16f, 19f)
-                lineTo(17f, 7f)
             }
         }
     }

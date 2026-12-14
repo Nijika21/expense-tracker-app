@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -96,7 +97,7 @@ enum class FabShortcut(val label: String, val icon: ImageVector) {
 @Composable
 fun YourMoneyBottomNavOverlay(
     selectedTab: NavTab,
-    pagerPosition: Float,
+    pagerPosition: () -> Float,
     pendingReminderCount: Int,
     fabMenuOpen: Boolean,
     onSelectTab: (NavTab) -> Unit,
@@ -263,20 +264,14 @@ fun YourMoneyBottomNavOverlay(
                             tab = NavTab.HOME,
                             selected = selectedTab == NavTab.HOME,
                             showPendingDot = false,
-                            onClick = {
-                                if (selectedTab != NavTab.HOME) haptics.tabTick()
-                                onSelectTab(NavTab.HOME)
-                            },
+                            onClick = { onSelectTab(NavTab.HOME) },
                             modifier = Modifier.weight(1f),
                         )
                         NavIconSlot(
                             tab = NavTab.RIWAYAT,
                             selected = selectedTab == NavTab.RIWAYAT,
                             showPendingDot = false,
-                            onClick = {
-                                if (selectedTab != NavTab.RIWAYAT) haptics.tabTick()
-                                onSelectTab(NavTab.RIWAYAT)
-                            },
+                            onClick = { onSelectTab(NavTab.RIWAYAT) },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.weight(1f))
@@ -284,41 +279,37 @@ fun YourMoneyBottomNavOverlay(
                             tab = NavTab.DOMPET,
                             selected = selectedTab == NavTab.DOMPET,
                             showPendingDot = false,
-                            onClick = {
-                                if (selectedTab != NavTab.DOMPET) haptics.tabTick()
-                                onSelectTab(NavTab.DOMPET)
-                            },
+                            onClick = { onSelectTab(NavTab.DOMPET) },
                             modifier = Modifier.weight(1f),
                         )
                         NavIconSlot(
                             tab = NavTab.LAINNYA,
                             selected = selectedTab == NavTab.LAINNYA,
                             showPendingDot = pendingReminderCount > 0,
-                            onClick = {
-                                if (selectedTab != NavTab.LAINNYA) haptics.tabTick()
-                                onSelectTab(NavTab.LAINNYA)
-                            },
+                            onClick = { onSelectTab(NavTab.LAINNYA) },
                             modifier = Modifier.weight(1f),
                         )
                     }
 
-                    // Continuous pager-tracked lime indicator pill (maps page 0..3 -> 5-slot centers 0,1,3,4)
+                    // Continuous pager-tracked lime indicator pill read inside offset {} (zero recomposition).
                     if (barWidthPx > 0f) {
-                        val slotWidth = barWidthPx / 5f
-                        val clampedPos = pagerPosition.coerceIn(0f, 3f)
-                        val visualSlot = when {
-                            clampedPos <= 1f -> clampedPos
-                            clampedPos < 2f -> 1f + (clampedPos - 1f) * 2f
-                            else -> clampedPos + 1f
-                        }
                         val indicatorWidthPx = with(density) { 20.dp.toPx() }
-                        val xPx = visualSlot * slotWidth + (slotWidth - indicatorWidthPx) / 2f
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(bottom = 6.dp)
-                                .offset { IntOffset(xPx.roundToInt(), 0) }
-                                .size(width = 20.dp, height = 3.dp)
+                                .padding(bottom = 4.dp)
+                                .offset {
+                                    val slotWidth = barWidthPx / 5f
+                                    val clampedPos = pagerPosition().coerceIn(0f, 3f)
+                                    val visualSlot = when {
+                                        clampedPos <= 1f -> clampedPos
+                                        clampedPos < 2f -> 1f + (clampedPos - 1f) * 2f
+                                        else -> clampedPos + 1f
+                                    }
+                                    val xPx = visualSlot * slotWidth + (slotWidth - indicatorWidthPx) / 2f
+                                    IntOffset(xPx.roundToInt(), 0)
+                                }
+                                .size(width = 20.dp, height = 4.dp)
                                 .background(colors.accentLime, CircleShape),
                         )
                     }
@@ -345,74 +336,78 @@ fun YourMoneyBottomNavOverlay(
                             fabPressed = true
                             haptics.buttonPress()
 
-                            var timedOut = false
-                            val up = try {
-                                withTimeout(300L) {
-                                    waitForUpOrCancellation()
-                                }
-                            } catch (_: PointerEventTimeoutCancellationException) {
-                                timedOut = true
-                                null
-                            }
-                            if (!timedOut) {
-                                fabPressed = false
-                                if (up != null) {
-                                    if (latestMenuOpen) {
-                                        hoveredShortcut = null
-                                        latestOnMenuChange(false)
-                                    } else {
-                                        latestOnCatat()
+                            try {
+                                var timedOut = false
+                                val up = try {
+                                    withTimeout(300L) {
+                                        waitForUpOrCancellation()
                                     }
-                                }
-                                return@awaitEachGesture
-                            }
-
-                            // Long press activated
-                            fabPressed = false
-                            haptics.longPress()
-                            latestOnMenuChange(true)
-
-                            var activeHover: FabShortcut? = null
-                            var draggedOutsideFab = false
-                            val fabRect = fabCoords?.boundsInRoot()
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull() ?: break
-                                val rootPos = fabCoords?.localToRoot(change.position) ?: Offset.Zero
-                                val insideFab = fabRect?.contains(rootPos) == true
-                                if (!insideFab) draggedOutsideFab = true
-
-                                val hit = if (draggedOutsideFab && !insideFab) {
-                                    shortcutBounds.entries.firstOrNull { (_, rect) ->
-                                        rect.contains(rootPos)
-                                    }?.key
-                                } else {
+                                } catch (_: PointerEventTimeoutCancellationException) {
+                                    timedOut = true
                                     null
                                 }
-
-                                if (hit != activeHover) {
-                                    activeHover = hit
-                                    hoveredShortcut = hit
-                                    if (hit != null) {
-                                        haptics.tabTick()
+                                if (!timedOut) {
+                                    fabPressed = false
+                                    if (up != null) {
+                                        if (latestMenuOpen) {
+                                            hoveredShortcut = null
+                                            latestOnMenuChange(false)
+                                        } else {
+                                            latestOnCatat()
+                                        }
                                     }
+                                    return@awaitEachGesture
                                 }
 
-                                if (!change.pressed) {
-                                    val chosen = activeHover
-                                    hoveredShortcut = null
-                                    if (chosen != null) {
-                                        haptics.confirm()
-                                        latestOnMenuChange(false)
-                                        latestOnShortcut(chosen)
-                                    } else if (draggedOutsideFab) {
-                                        // Dragged away onto scrim -> dismiss
-                                        latestOnMenuChange(false)
+                                // Long press activated
+                                fabPressed = false
+                                haptics.longPress()
+                                latestOnMenuChange(true)
+
+                                var activeHover: FabShortcut? = null
+                                var draggedOutsideFab = false
+                                val fabRect = fabCoords?.takeIf { it.isAttached }?.boundsInRoot()
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull() ?: break
+                                    val attachedCoords = fabCoords?.takeIf { it.isAttached } ?: break
+                                    val rootPos = attachedCoords.localToRoot(change.position)
+                                    val insideFab = fabRect?.contains(rootPos) == true
+                                    if (!insideFab) draggedOutsideFab = true
+
+                                    val hit = if (draggedOutsideFab && !insideFab) {
+                                        shortcutBounds.entries.firstOrNull { (_, rect) ->
+                                            rect.contains(rootPos)
+                                        }?.key
+                                    } else {
+                                        null
                                     }
-                                    // If released right over the FAB without dragging, keep menu open in tap-to-pick mode.
-                                    break
+
+                                    if (hit != activeHover) {
+                                        activeHover = hit
+                                        hoveredShortcut = hit
+                                        if (hit != null) {
+                                            haptics.tabTick()
+                                        }
+                                    }
+
+                                    if (!change.pressed) {
+                                        val chosen = activeHover
+                                        hoveredShortcut = null
+                                        if (chosen != null && change.changedToUp()) {
+                                            haptics.confirm()
+                                            latestOnMenuChange(false)
+                                            latestOnShortcut(chosen)
+                                        } else if (draggedOutsideFab || !change.changedToUp()) {
+                                            latestOnMenuChange(false)
+                                        }
+                                        break
+                                    }
+                                    change.consume()
                                 }
-                                change.consume()
+                            } finally {
+                                fabPressed = false
+                                hoveredShortcut = null
                             }
                         }
                     },
@@ -447,6 +442,7 @@ private fun NavIconSlot(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = YourMoneyTheme.haptics
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.08f else 1f,
         animationSpec = YourMoneyMotion.snappySpringFloat,
@@ -456,7 +452,10 @@ private fun NavIconSlot(
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .pressable(press = Color.Transparent, scaleDown = 0.92f, onClick = onClick),
+            .pressable(press = Color.Transparent, scaleDown = 0.92f) {
+                if (!selected) haptics.tabTick()
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -476,8 +475,8 @@ private fun NavIconSlot(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 3.dp, y = (-2).dp)
-                        .size(6.dp)
+                        .offset(x = 4.dp, y = (-4).dp)
+                        .size(YourMoneyTheme.dimens.dotSize)
                         .background(YourMoneyTheme.colors.warning, CircleShape),
                 )
             }

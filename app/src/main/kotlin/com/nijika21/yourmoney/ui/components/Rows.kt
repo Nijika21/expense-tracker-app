@@ -44,6 +44,18 @@ data class TxRowUi(
     val biayaBadge: String? = null,
 )
 
+/** Returns the concentric clip shape for a row at [index] inside a [CardGroup] ending at [lastIndex]. */
+@Composable
+fun cardRowShape(index: Int, lastIndex: Int): Shape {
+    val shapes = YourMoneyTheme.shapes
+    return when {
+        lastIndex <= 0 -> shapes.card
+        index == 0 -> shapes.cardTop
+        index == lastIndex -> shapes.cardBottom
+        else -> RectangleShape
+    }
+}
+
 @Composable
 fun jenisColor(jenis: Jenis): Color {
     val colors = YourMoneyTheme.colors
@@ -122,7 +134,7 @@ private fun MetaChip(text: String) {
         maxLines = 1,
         modifier = Modifier
             .background(colors.pillManualBg, YourMoneyTheme.shapes.chip)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }
 
@@ -177,11 +189,23 @@ fun WalletRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
         ) {
-            Text(row.nama, style = type.rowTitle, color = colors.textPrimary)
-            Text(sub, style = type.rowMeta, color = colors.textSecondary)
+            Text(
+                text = row.nama,
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(sub, style = type.rowMeta, color = colors.textSecondary, maxLines = 1)
         }
         Spacer(Modifier.width(dimens.gapS))
-        Text(row.saldo, style = type.bodyMoney, color = colors.textPrimary)
+        Text(
+            text = row.saldo,
+            style = type.bodyMoney,
+            color = colors.textPrimary,
+            maxLines = 1,
+            softWrap = false,
+        )
         if (onClick != null) {
             Spacer(Modifier.width(dimens.gapXs))
             YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)

@@ -10,11 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 
-/**
- * Semantic haptic feedback vocabulary (`docs/DESIGN.md` Law #14).
- * Uses `View.performHapticFeedback` without `FLAG_IGNORE_VIEW_SETTING`, so the
- * user's system touch-feedback toggle is always honored.
- */
+/** Semantic haptic feedback vocabulary (`docs/DESIGN.md` Law #12); respects system touch-feedback settings. */
 @Stable
 class YourMoneyHaptics(private val view: View?) {
 

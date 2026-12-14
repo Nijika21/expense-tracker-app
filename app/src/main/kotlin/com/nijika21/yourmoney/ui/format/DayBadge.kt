@@ -5,17 +5,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** Shared by [dayBadge] and [waktuLagi]: a past-dated row is identified by its
- * `tanggalTransaksi` epoch day (`waktu` was saved as *today* so it counts here);
- * anything without one is dated by its own `waktu`. */
 private fun resolveDay(tanggalTransaksi: Long?, waktu: Long, zone: ZoneId): LocalDate =
     tanggalTransaksi?.let(LocalDate::ofEpochDay)
         ?: LocalDate.ofInstant(Instant.ofEpochMilli(waktu), zone)
 
-/**
- * §8.3's off-day badge. Pure so Home and every later caller share one label
- * set, and so it can be unit-tested.
- */
+/** Relative day badge for past (`kemarin` / `N hari lalu`) or future (`besok` / `N hari lagi`) entries. */
 fun dayBadge(tanggalTransaksi: Long?, waktu: Long, today: LocalDate, zone: ZoneId): String? {
     val day = resolveDay(tanggalTransaksi, waktu, zone)
     val daysAgo = ChronoUnit.DAYS.between(day, today)
@@ -33,15 +27,7 @@ fun dayBadge(tanggalTransaksi: Long?, waktu: Long, today: LocalDate, zone: ZoneI
     }
 }
 
-/**
- * A time-level countdown, meant to be appended alongside the literal clock
- * time rather than replace it — `"14:30 (2 jam lagi)"`. Scoped narrowly: only
- * for an entry whose own day (resolved the same way as [dayBadge]) is
- * *today*, and only while its time is still ahead of `now`. Elapsed time
- * today, or any other day, returns null — a multi-day-future entry keeps only
- * [dayBadge]'s label, never both stacked, since that function is null exactly
- * when the entry's own day is today, which is the one case this one requires.
- */
+/** Time countdown (`N menit lagi` / `N jam lagi`) for future-timed entries on [today]. */
 fun waktuLagi(tanggalTransaksi: Long?, waktu: Long, now: Long, today: LocalDate, zone: ZoneId): String? {
     if (resolveDay(tanggalTransaksi, waktu, zone) != today) return null
     val sisaMenit = ChronoUnit.MINUTES.between(Instant.ofEpochMilli(now), Instant.ofEpochMilli(waktu))

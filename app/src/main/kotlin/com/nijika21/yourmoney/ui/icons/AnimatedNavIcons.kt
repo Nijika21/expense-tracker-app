@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -29,17 +31,16 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlin.math.sin
 
-/**
- * Custom animated Bottom Nav icons (`docs/DESIGN.md` Law #8 & #9).
- *
- * Shared 24u optical grid (`1.9u` stroke, round cap/join). Each icon runs a
- * one-shot spring impulse on selection (zero idle invalidations) paired with a
- * soft duotone fill-morph (`accentLime @ 16%`) so icon-only tabs read clearly.
- */
+/** One-shot spring impulse on tab selection; skips initial cold-start mount. */
 @Composable
-private fun rememberSelectionImpulse(selected: Boolean): Float {
+private fun rememberSelectionImpulse(selected: Boolean): State<Float> {
     val impulse = remember { Animatable(if (selected) 1f else 0f) }
+    val firstRun = remember { booleanArrayOf(true) }
     LaunchedEffect(selected) {
+        if (firstRun[0]) {
+            firstRun[0] = false
+            return@LaunchedEffect
+        }
         if (selected) {
             impulse.snapTo(0f)
             impulse.animateTo(1f, YourMoneyMotion.navIconSpring)
@@ -47,18 +48,18 @@ private fun rememberSelectionImpulse(selected: Boolean): Float {
             impulse.animateTo(0f, tween(YourMoneyMotion.COLOR_MS))
         }
     }
-    return impulse.value
+    return impulse.asState()
 }
 
 @Composable
-private fun rememberTabTint(selected: Boolean): Pair<Color, Float> {
+private fun rememberTabTint(selected: Boolean): Pair<State<Color>, State<Float>> {
     val colors = YourMoneyTheme.colors
-    val tint by animateColorAsState(
+    val tint = animateColorAsState(
         targetValue = if (selected) colors.accentLime else colors.textSecondary,
         animationSpec = tween(YourMoneyMotion.COLOR_MS),
         label = "navTint",
     )
-    val fillAlpha by animateFloatAsState(
+    val fillAlpha = animateFloatAsState(
         targetValue = if (selected) 0.16f else 0f,
         animationSpec = tween(YourMoneyMotion.COLOR_MS),
         label = "navFillAlpha",
@@ -66,24 +67,33 @@ private fun rememberTabTint(selected: Boolean): Pair<Color, Float> {
     return tint to fillAlpha
 }
 
-/**
- * Rounded single-path house (no overlapping floor seam).
- * On select: roof lifts slightly with spring settle + inner door arch pops up.
- */
+@Composable
+private fun rememberIconStroke(size: Dp): Stroke {
+    val density = LocalDensity.current
+    return remember(size, density) {
+        val u = with(density) { size.toPx() } / 24f
+        Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+}
+
+/** Rounded house icon whose roof lifts and door arch pops on selection. */
 @Composable
 fun AnimatedHomeIcon(
     selected: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
-    val (tint, fillAlpha) = rememberTabTint(selected)
-    val impulse = rememberSelectionImpulse(selected)
+    val (tintState, fillAlphaState) = rememberTabTint(selected)
+    val impulseState = rememberSelectionImpulse(selected)
+    val stroke = rememberIconStroke(size)
     val housePath = remember { Path() }
     val doorPath = remember { Path() }
 
     Canvas(modifier.size(size)) {
+        val tint = tintState.value
+        val fillAlpha = fillAlphaState.value
+        val impulse = impulseState.value
         val u = this.size.minDimension / 24f
-        val stroke = Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val peak = sin((impulse * Math.PI).toFloat().coerceIn(0f, Math.PI.toFloat()))
         val roofLift = -1.2f * u * peak
 
@@ -116,24 +126,24 @@ fun AnimatedHomeIcon(
     }
 }
 
-/**
- * Optical `r = 9u` clock circle with asymmetric hour/minute hands.
- * On select: minute hand sweeps 360° while hour hand nudges 30° and settles.
- */
+/** Clock icon whose minute hand sweeps 360° while hour hand nudges on selection. */
 @Composable
 fun AnimatedRiwayatIcon(
     selected: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
-    val (tint, fillAlpha) = rememberTabTint(selected)
-    val impulse = rememberSelectionImpulse(selected)
+    val (tintState, fillAlphaState) = rememberTabTint(selected)
+    val impulseState = rememberSelectionImpulse(selected)
+    val stroke = rememberIconStroke(size)
 
     Canvas(modifier.size(size)) {
+        val tint = tintState.value
+        val fillAlpha = fillAlphaState.value
+        val impulse = impulseState.value
         val u = this.size.minDimension / 24f
         val center = Offset(12f * u, 12f * u)
         val radius = 8.6f * u
-        val stroke = Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         if (fillAlpha > 0.005f) {
             drawCircle(color = tint.copy(alpha = fillAlpha), radius = radius, center = center)
@@ -164,27 +174,26 @@ fun AnimatedRiwayatIcon(
     }
 }
 
-/**
- * True bifold wallet: rounded body, tucked non-overlapping top flap, right clasp pocket.
- * On select: top spine tilts open slightly and a coin arc peeks up and drops back in.
- */
+/** Bifold wallet icon whose top flap tilts and coin peeks on selection. */
 @Composable
 fun AnimatedDompetIcon(
     selected: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
-    val (tint, fillAlpha) = rememberTabTint(selected)
-    val impulse = rememberSelectionImpulse(selected)
+    val (tintState, fillAlphaState) = rememberTabTint(selected)
+    val impulseState = rememberSelectionImpulse(selected)
+    val stroke = rememberIconStroke(size)
     val flapPath = remember { Path() }
     val claspPath = remember { Path() }
 
     Canvas(modifier.size(size)) {
+        val tint = tintState.value
+        val fillAlpha = fillAlphaState.value
+        val impulse = impulseState.value
         val u = this.size.minDimension / 24f
-        val stroke = Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val peak = sin((impulse * Math.PI).toFloat().coerceIn(0f, Math.PI.toFloat()))
 
-        // Peeking coin arc behind the top spine during selection impulse
         if (peak > 0.04f) {
             val coinLift = 2.6f * u * peak
             drawArc(
@@ -198,7 +207,6 @@ fun AnimatedDompetIcon(
             )
         }
 
-        // Tucked top flap cleanly meeting the top edge without crossing into the body
         rotate(degrees = -7f * peak, pivot = Offset(4f * u, 7.8f * u)) {
             flapPath.reset()
             flapPath.moveTo(5.6f * u, 7.8f * u)
@@ -208,7 +216,6 @@ fun AnimatedDompetIcon(
             drawPath(flapPath, tint, style = stroke)
         }
 
-        // Main rounded wallet body
         val bodyTopLeft = Offset(3.5f * u, 7.8f * u)
         val bodySize = Size(17f * u, 11.8f * u)
         val bodyRadius = CornerRadius(2.8f * u, 2.8f * u)
@@ -228,7 +235,6 @@ fun AnimatedDompetIcon(
             style = stroke,
         )
 
-        // Right-side clasp pocket
         claspPath.reset()
         claspPath.moveTo(20.5f * u, 11.7f * u)
         claspPath.lineTo(16.2f * u, 11.7f * u)
@@ -249,26 +255,26 @@ fun AnimatedDompetIcon(
     }
 }
 
-/**
- * Clean 2-track horizontal Sliders (replaces jagged AI sparkle).
- * On select: top & bottom knobs glide opposite directions with bouncy spring.
- */
+/** Two-track sliders icon whose knobs glide in opposite directions on selection. */
 @Composable
 fun AnimatedLainnyaIcon(
     selected: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
-    val (tint, fillAlpha) = rememberTabTint(selected)
-    val slide by animateFloatAsState(
+    val (tintState, fillAlphaState) = rememberTabTint(selected)
+    val slideState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = YourMoneyMotion.navIconSpring,
         label = "slidersKnob",
     )
+    val stroke = rememberIconStroke(size)
 
     Canvas(modifier.size(size)) {
+        val tint = tintState.value
+        val fillAlpha = fillAlphaState.value
+        val slide = slideState.value
         val u = this.size.minDimension / 24f
-        val stroke = Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val knobR = 2.4f * u
 
         val topX = lerp(9.2f, 15.2f, slide) * u
@@ -276,7 +282,6 @@ fun AnimatedLainnyaIcon(
         val topY = 8.4f * u
         val botY = 15.6f * u
 
-        // Track 1 (split cleanly around knob)
         drawLine(tint, Offset(4f * u, topY), Offset(topX - knobR, topY), 1.9f * u, StrokeCap.Round)
         drawLine(tint, Offset(topX + knobR, topY), Offset(20f * u, topY), 1.9f * u, StrokeCap.Round)
         if (fillAlpha > 0.005f) {
@@ -284,7 +289,6 @@ fun AnimatedLainnyaIcon(
         }
         drawCircle(tint, knobR, Offset(topX, topY), style = stroke)
 
-        // Track 2 (split cleanly around knob)
         drawLine(tint, Offset(4f * u, botY), Offset(botX - knobR, botY), 1.9f * u, StrokeCap.Round)
         drawLine(tint, Offset(botX + knobR, botY), Offset(20f * u, botY), 1.9f * u, StrokeCap.Round)
         if (fillAlpha > 0.005f) {
@@ -294,13 +298,13 @@ fun AnimatedLainnyaIcon(
     }
 }
 
-/** Raised center FAB `+` that smoothly rotates 45° into `×` when long-press menu opens. */
+/** Raised center FAB `+` that rotates 45° into `×` when long-press menu opens. */
 @Composable
 fun AnimatedFabPlusIcon(
     menuOpen: Boolean,
     tint: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 26.dp,
+    size: Dp = 24.dp,
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (menuOpen) 45f else 0f,

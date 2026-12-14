@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -51,7 +52,7 @@ fun Modifier.pressable(
         label = "pressFraction",
     )
 
-    val wash by animateColorAsState(
+    val washState = animateColorAsState(
         targetValue = if (active) tint.copy(alpha = washAlpha) else Color.Transparent,
         animationSpec = tween(durationMillis = 140),
         label = "pressWash",
@@ -74,7 +75,7 @@ fun Modifier.pressable(
             },
         )
         .clip(shape)
-        .background(wash)
+        .drawBehind { drawRect(washState.value) }
         .clickable(
             interactionSource = source,
             indication = null,

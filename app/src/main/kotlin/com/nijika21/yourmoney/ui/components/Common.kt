@@ -331,28 +331,7 @@ fun BuangPerubahanDialog(
     )
 }
 
-/** Low-weight text action with guaranteed 48dp touch height and centered baseline. */
-@Composable
-fun TextAction(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    color: Color = YourMoneyTheme.colors.textSecondary,
-) {
-    Box(
-        modifier = modifier
-            .heightIn(min = YourMoneyTheme.dimens.touchTarget)
-            .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onClick)
-            .padding(horizontal = YourMoneyTheme.dimens.gapM),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = YourMoneyTheme.typography.rowTitle,
-            color = color,
-        )
-    }
-}
+/** Low-weight text action removed; use SecondaryButton or BottomActionBar. */
 
 /**
  * Unified spring-driven sliding segmented track (`docs/DESIGN.md` Law #5 & #12).
@@ -381,7 +360,7 @@ fun SlidingTrack(
     val pillBounds = remember(options.size) {
         mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) }
     }
-    var settledOnce by remember { mutableStateOf(false) }
+    var settledOnce by remember(options.size) { mutableStateOf(false) }
 
     val target = pillBounds.getOrNull(selectedIndex)
     LaunchedEffect(target) {
@@ -436,7 +415,10 @@ fun SlidingTrack(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = dimens.touchTarget)
-                        .onGloballyPositioned { pillBounds[index] = it.boundsInParent() }
+                        .onGloballyPositioned { coords ->
+                            val bounds = coords.boundsInParent()
+                            if (pillBounds[index] != bounds) pillBounds[index] = bounds
+                        }
                         .pressable(
                             shape = pillShape,
                             press = if (selected) selectedInk else colors.textPrimary,
@@ -465,22 +447,6 @@ fun SlidingTrack(
     }
 }
 
-/** Neutral 2+ option segmented control (`16dp` outer track, `4dp` pad, `12dp` pill). */
-@Composable
-fun SegmentedControl(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SlidingTrack(
-        options = options,
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        modifier = modifier,
-    )
-}
-
 @Composable
 fun BottomActionBar(
     modifier: Modifier = Modifier,
@@ -499,31 +465,6 @@ fun BottomActionBar(
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
-    }
-}
-
-@Composable
-fun ScreenHeader(
-    title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = type.screenTitle, color = colors.textPrimary)
-            subtitle?.let {
-                Spacer(Modifier.height(YourMoneyTheme.dimens.gapXs))
-                Text(it, style = type.rowMeta, color = colors.textSecondary)
-            }
-        }
-        action?.invoke()
     }
 }
 
@@ -557,13 +498,20 @@ object RupiahGroupingTransformation : VisualTransformation {
             )
         }
         val digitCount = digits.length
+        val formatted = buildString(digitCount + digitCount / 3) {
+            digits.forEachIndexed { idx, ch ->
+                if (idx > 0 && (digitCount - idx) % 3 == 0) append('.')
+                append(ch)
+            }
+        }
         val offsetMapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int) =
                 RupiahOffsets.rawToFormatted(offset, digitCount, prefixLength = 0)
+                    .coerceIn(0, formatted.length)
             override fun transformedToOriginal(offset: Int) =
                 RupiahOffsets.formattedToRaw(offset, digitCount, prefixLength = 0)
+                    .coerceIn(0, digitCount)
         }
-        val parsed = digits.toLongOrNull() ?: 0L
-        return TransformedText(AnnotatedString(Rupiah.grouped(parsed)), offsetMapping)
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
     }
 }

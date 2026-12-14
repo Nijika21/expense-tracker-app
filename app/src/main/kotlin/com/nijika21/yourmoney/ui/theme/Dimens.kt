@@ -24,7 +24,6 @@ data class YourMoneyDimens(
     // Component metrics
     val touchTarget: Dp = 48.dp,
     val rowMinHeight: Dp = 56.dp,
-    val iconSize: Dp = 24.dp,
     val dotSize: Dp = 8.dp,
     val navHeight: Dp = 56.dp,
     val fabSize: Dp = 56.dp,
