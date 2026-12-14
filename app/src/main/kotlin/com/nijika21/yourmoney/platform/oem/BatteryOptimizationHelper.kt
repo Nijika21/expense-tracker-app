@@ -1,0 +1,51 @@
+package com.nijika21.yourmoney.platform.oem
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Checks battery optimization exemption and provides OEM-aware deep links and guidance. */
+@Singleton
+class BatteryOptimizationHelper @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) {
+    fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java) ?: return true
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun batterySettingsIntent(): Intent {
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        return if (direct.resolveActivity(context.packageManager) != null) {
+            direct
+        } else {
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        }
+    }
+
+    fun oemBatteryTip(): String {
+        val brand = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+        return when {
+            "infinix" in brand || "tecno" in brand || "itel" in brand ->
+                "Di XOS/HiOS: aktifkan Mulai Otomatis & pilih Tanpa Batasan di Pengelolaan Baterai."
+            "xiaomi" in brand || "redmi" in brand || "poco" in brand ->
+                "Di MIUI/HyperOS: aktifkan Autostart & ubah Penghemat Baterai ke Tanpa Batasan."
+            "samsung" in brand ->
+                "Di Samsung: ubah Baterai aplikasi ke Tidak Dibatasi agar listener tidak tidur."
+            "oppo" in brand || "realme" in brand || "oneplus" in brand ->
+                "Di ColorOS/Realme UI: izinkan aktivitas latar belakang & mulai otomatis."
+            "vivo" in brand || "iqoo" in brand ->
+                "Di FuntouchOS: aktifkan Konsumsi Daya Latar Belakang Tinggi untuk Your Money."
+            else ->
+                "Pilih 'Tidak dibatasi' di pengaturan baterai agar notifikasi & pengingat tetap tepat waktu."
+        }
+    }
+}
