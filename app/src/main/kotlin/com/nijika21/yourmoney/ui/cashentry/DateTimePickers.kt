@@ -41,9 +41,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.pressable
@@ -53,6 +56,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -173,10 +177,11 @@ fun WaktuTanggalSheet(
                 .padding(horizontal = dimens.screenPadding)
                 .navigationBarsPadding(),
         ) {
-            Text("Waktu transaksi", style = type.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapS))
+            Text("Waktu", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapM))
 
-            WheelLabel("Waktu")
+            WheelLabel("Jam")
+            Spacer(Modifier.height(dimens.gapS))
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                 Wheel(
                     values = (0 until 24).map { "%02d".format(it) },
@@ -202,9 +207,10 @@ fun WaktuTanggalSheet(
                 )
             }
 
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(dimens.gapL))
 
             WheelLabel("Tanggal")
+            Spacer(Modifier.height(dimens.gapS))
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                 Wheel(
                     values = (1..31).map { it.toString() },
@@ -241,21 +247,27 @@ fun WaktuTanggalSheet(
                 )
             }
 
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(dimens.gapL))
 
+            val haptics = YourMoneyTheme.haptics
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                // Stops asking for a clock reading entirely: the date is kept, the
-                // time becomes "whenever it is actually saved" (null).
                 SecondaryButton(
-                    text = "Otomatis",
-                    onClick = { onConfirm(resolvedTanggal(), null) },
+                    text = "Sekarang",
+                    shape = YourMoneyTheme.shapes.controlCompact,
+                    onClick = {
+                        haptics.confirm()
+                        onConfirm(resolvedTanggal(), null)
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 PrimaryButton(
                     text = "Pilih",
-                    onClick = { onConfirm(resolvedTanggal(), jam * 60 + menitPicked) },
+                    shape = YourMoneyTheme.shapes.controlCompact,
+                    onClick = {
+                        haptics.confirm()
+                        onConfirm(resolvedTanggal(), jam * 60 + menitPicked)
+                    },
                     modifier = Modifier.weight(1f),
-                    shape = YourMoneyTheme.shapes.ctaLime,
                 )
             }
 
@@ -308,6 +320,7 @@ private fun Wheel(
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
+    val haptics = YourMoneyTheme.haptics
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val fling = rememberSnapFlingBehavior(
@@ -315,31 +328,18 @@ private fun Wheel(
         snapPosition = SnapPosition.Center,
     )
     val centered by remember { derivedStateOf { centeredIndex(listState) } }
-    // This wheel's own value when the sheet opened — captured once, ignoring
-    // later recompositions where the caller's own `initial` just mirrors
-    // whatever this wheel most recently selected. Only used to seed the mount
-    // scroll and to guard the live-tick effect below from firing redundantly.
     val openingValue = remember { initial }
 
-    // Every scroll here targets the item plainly, with **no** extra offset: the
-    // `contentPadding` below is already exactly one item tall at each end, which
-    // is what centres a targeted item in the viewport. Passing `-centerOffsetPx`
-    // on top of that (as this did) shifted by a second item height and landed
-    // one item short every time — the real cause of the reported "date picker
-    // is stuck on 2025 and won't save what I choose": asking for 2026 centred
-    // 2025, asking for 18:27 centred 17:26, on every wheel at once.
-    //
-    // One effect, not two racing on the same LazyListState: the second used to
-    // start collecting centeredIndex immediately, with no guarantee the first's
-    // corrective scrollToItem had already landed. If its first emission fired
-    // before the scroll settled, onSelect got called with the wheel's default
-    // unscrolled position, silently overwriting the caller's state before the
-    // user touched anything. Sequencing into one effect guarantees the scroll
-    // finishes before anything is collected.
     LaunchedEffect(listState) {
         listState.scrollToItem(initial.coerceIn(0, values.lastIndex))
+        var initialized = false
         snapshotFlow { centeredIndex(listState) }
-            .collect { onSelect(it) }
+            .distinctUntilChanged()
+            .collect { idx ->
+                if (initialized) haptics.wheelTick()
+                initialized = true
+                onSelect(idx)
+            }
     }
 
     // The clock ticking forward, for a wheel whose group still tracks it.
@@ -382,25 +382,39 @@ private fun Wheel(
             modifier = Modifier.fillMaxSize(),
         ) {
             itemsIndexed(values) { index, label ->
-                val faded = index != centered
+                val distance = abs(index - centered).coerceAtMost(2)
+                val faded = distance != 0
                 val itemChanged = !faded && changed
+                val itemAlpha = when (distance) {
+                    0 -> 1f
+                    1 -> 0.42f
+                    else -> 0.2f
+                }
+                val itemScale = lerp(1f, 0.88f, (distance / 2f).coerceIn(0f, 1f))
                 Text(
                     label,
                     textAlign = TextAlign.Center,
-                    style = type.bodyMoney,
-                    color = if (itemChanged) colors.accentLime else colors.textSecondary,
+                    style = type.bodyMoney.copy(
+                        fontWeight = if (faded) FontWeight.W500 else FontWeight.W700,
+                    ),
+                    color = when {
+                        itemChanged -> colors.accentLime
+                        !faded -> colors.textPrimary
+                        else -> colors.textSecondary
+                    },
                     maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(WHEEL_ITEM_HEIGHT)
+                        .graphicsLayer {
+                            alpha = itemAlpha
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        }
                         .wrapContentHeight(Alignment.CenterVertically)
                         .pressable(
                             shape = YourMoneyTheme.shapes.chip,
-                            // The wheel moves as a body; an item that shrank on
-                            // press would make the row jitter.
                             scaleDown = 1f,
-                            // Wheel cells are scroll items being selected, not
-                            // buttons being pressed — no lime wash on tap.
                             press = Color.Transparent,
                             onClick = {
                                 onTouched()
@@ -415,6 +429,27 @@ private fun Wheel(
     }
 }
 
+/** Reusable standalone wheel for simple pickers (e.g. ReminderSettings time picker). */
+@Composable
+fun SimpleWheel(
+    values: List<String>,
+    initial: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Wheel(
+        values = values,
+        initial = initial,
+        liveIndex = initial,
+        tracksLive = false,
+        touched = true,
+        onTouched = {},
+        changed = true,
+        onSelect = onSelect,
+        modifier = modifier,
+    )
+}
+
 /** The index of the item whose centre is nearest the viewport's. */
 private fun centeredIndex(listState: LazyListState): Int {
     val info = listState.layoutInfo
@@ -426,12 +461,9 @@ private fun centeredIndex(listState: LazyListState): Int {
     )?.index ?: listState.firstVisibleItemIndex
 }
 
-// Shrunk from 44/132/44 so the title, both wheel rows and the button row fit
-// one screen outright — the sheet must never require scrolling to reach
-// Otomatis/Pilih.
-private val WHEEL_ITEM_HEIGHT = 38.dp
-private val WHEEL_VIEWPORT_HEIGHT = 114.dp
-private val WHEEL_CENTER_OFFSET = 38.dp
+private val WHEEL_ITEM_HEIGHT = 40.dp
+private val WHEEL_VIEWPORT_HEIGHT = 120.dp
+private val WHEEL_CENTER_OFFSET = 40.dp
 
 /** Fixed, not locale-resolved — id-ID is pinned everywhere else, so the month
  * names are pinned here too (§5 rule: determinism over locale drift). */

@@ -26,33 +26,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
-/**
- * A ledger row, with its money already formatted (§4). Nothing here computes;
- * the ViewModel decides every string so the glyph rules live in one place.
- */
 @Immutable
 data class TxRowUi(
     val id: String,
     val keterangan: String,
-    /** `GoPay 1 · 09:12` — always fully visible. */
     val walletAndTime: String,
-    /** The user's note, or null. Truncates before [walletAndTime] ever does. */
     val catatan: String?,
     val amount: String,
     val jenis: Jenis,
-    /**
-     * §8.3 chips. All derived in the ViewModel and null/false for the common
-     * row, so a normal row renders exactly as before.
-     */
-    /** Hand-logged but not the Tunai wallet — the section no longer flags it. */
     val manual: Boolean = false,
-    /** `editedAt` was ever stamped — the row has been corrected by hand. */
     val diedit: Boolean = false,
-    /** Relative day when the row is off-day: `kemarin`, `2 hari yang lalu`, `besok`… */
     val dateBadge: String? = null,
-    /** Optional non-cash admin fee / tax chip, e.g. `biaya Rp1.000`. */
     val biayaBadge: String? = null,
 )
 
@@ -62,19 +50,11 @@ fun jenisColor(jenis: Jenis): Color {
     return when (jenis) {
         Jenis.MASUK -> colors.masuk
         Jenis.KELUAR -> colors.keluar
-        // Design 01 renders a pindah amount in muted gray (`oklch(58% 0.012 265)`,
-        // "Topup OVO → 100.000"), never a dedicated blue — the retired `pindah`
-        // token can go once no call site references it.
         Jenis.PINDAH_DOMPET -> colors.textMuted
         Jenis.KOREKSI_NAIK, Jenis.KOREKSI_TURUN -> colors.koreksi
     }
 }
 
-/**
- * Two/three lines (§8.3). The meta line wraps — [FlowRow] — so the §8.3 chips
- * (`manual`, `diedit`, an off-day date) always fit; nothing clips, and a chipped
- * row may spill to a third line, which is the point of the whole section.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TxRow(
@@ -90,17 +70,17 @@ fun TxRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            // No shrink: this row sits between fixed hairline dividers, so a
-            // scale transform pulls its content away from lines that don't
-            // move with it. Wash-only feedback stays clean full-bleed.
+            .heightIn(min = dimens.rowMinHeight)
             .rowPressable(shape = shape) { onClick(row.id) }
             .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
             Text(
-                row.keterangan,
+                text = row.keterangan,
                 style = type.rowTitle,
                 color = colors.textPrimary,
                 maxLines = 1,
@@ -108,19 +88,15 @@ fun TxRow(
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
             ) {
-                // Spec'd order: label • dateBadge • manual • diedit • catatan —
-                // the chips that describe *what this row is* come right after
-                // the wallet/time, the user's own free note comes last.
-                // Unweighted, so it can never be squeezed by a long note.
-                Text(row.walletAndTime, style = type.rowMeta, color = colors.textMuted)
+                val metaText = if (row.diedit) "${row.walletAndTime} · diedit" else row.walletAndTime
+                Text(metaText, style = type.rowMeta, color = colors.textMuted)
                 row.dateBadge?.let { MetaChip(it) }
                 row.biayaBadge?.let { MetaChip(it) }
                 if (row.manual) MetaChip("manual")
-                if (row.diedit) MetaChip("diedit")
                 if (row.catatan != null) {
-                    Text(" · ", style = type.rowMeta, color = colors.textMuted)
+                    Text("·", style = type.rowMeta, color = colors.textMuted)
                     Text(
                         row.catatan,
                         style = type.rowMeta,
@@ -131,18 +107,16 @@ fun TxRow(
                 }
             }
         }
-        Spacer(Modifier.size(dimens.gapM))
+        Spacer(Modifier.width(dimens.gapM))
         Text(row.amount, style = type.bodyMoney, color = jenisColor(row.jenis))
     }
 }
 
-/** §8.3's yellow chip — the amber pill tokens, so `manual` on a row reads in
- * the same language as the Tunai section's own pill. */
 @Composable
 private fun MetaChip(text: String) {
     val colors = YourMoneyTheme.colors
     Text(
-        text,
+        text = text,
         style = YourMoneyTheme.typography.pillLabel,
         color = colors.pillManualTeks,
         maxLines = 1,
@@ -152,30 +126,14 @@ private fun MetaChip(text: String) {
     )
 }
 
-/** A wallet plus its predicted balance. The `≈` is the honesty (§6.3). */
 @Immutable
 data class WalletRowUi(
     val id: String,
     val nama: String,
     val saldo: String,
     val terhubung: Boolean,
-    /**
-     * How the wallet captures money, for the design 07 status sublabel: a CASH
-     * wallet reads "selalu manual" regardless, a connected BANK/EWALLET reads
-     * whatever kind of capture it has. Null keeps the plain "dicatat sendiri"
-     * fallback for callers that only carry the terhubung flag.
-     */
     val jenis: WalletJenis? = null,
-    /** Whether this wallet has ever captured a real automatic notification —
-     * distinct from [terhubung], which only says the wallet type is capable
-     * of it. Drives the dot's gray-vs-green split; irrelevant while
-     * [terhubung] is false. */
     val pernahOtomatis: Boolean = false,
-    /**
-     * Notifications from this wallet's apps that no parser could read, recently.
-     * Non-zero means capture is working and *reading* is not — the shape a
-     * platform rewording its notification text takes from in here.
-     */
     val belumTerbaca: Int = 0,
 )
 
@@ -189,10 +147,7 @@ fun WalletRow(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
-    // Unread outranks green on purpose. A wallet mid-drift still parses the
-    // wordings it already knew and misses the new one, so it would otherwise
-    // sit green while quietly dropping transactions — which is the exact
-    // failure worth surfacing.
+
     val dot = when {
         row.jenis == WalletJenis.CASH || !row.terhubung -> colors.tunaiDot
         row.belumTerbaca > 0 -> colors.warning
@@ -200,30 +155,36 @@ fun WalletRow(
         else -> colors.dotBelumAktif
     }
     val sub = when {
-        row.jenis == WalletJenis.CASH -> "selalu manual"
-        !row.terhubung -> "dicatat sendiri"
-        row.belumTerbaca > 0 -> "${row.belumTerbaca} notifikasi belum terbaca"
-        row.pernahOtomatis && row.jenis == WalletJenis.BANK -> "masuk & keluar aktif"
-        row.pernahOtomatis -> "notif transaksi aktif"
-        else -> "belum ada notifikasi masuk"
+        row.jenis == WalletJenis.CASH || !row.terhubung -> "Manual"
+        row.belumTerbaca > 0 -> "${row.belumTerbaca} belum terbaca"
+        row.pernahOtomatis -> "Otomatis"
+        else -> "Belum aktif"
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = dimens.rowMinHeight)
             .let {
                 if (onClick != null) it.rowPressable(shape = shape) { onClick(row.id) } else it
             }
-            .padding(horizontal = dimens.cardPadding),
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).background(dot, CircleShape))
+        Box(Modifier.size(dimens.dotSize).background(dot, CircleShape))
         Spacer(Modifier.width(dimens.gapM))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
             Text(row.nama, style = type.rowTitle, color = colors.textPrimary)
             Text(sub, style = type.rowMeta, color = colors.textSecondary)
         }
+        Spacer(Modifier.width(dimens.gapS))
         Text(row.saldo, style = type.bodyMoney, color = colors.textPrimary)
+        if (onClick != null) {
+            Spacer(Modifier.width(dimens.gapXs))
+            YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,9 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,28 +51,26 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.format.RupiahOffsets
+import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import kotlin.math.roundToInt
 
 /**
- * A card that *contains* a set of related rows, with hairlines between them.
+ * Grouped tonal card (`docs/DESIGN.md` Law #6).
  *
- * Rows left loose on the background read as untidy rather than airy — they never
- * group into a list, and the eye has nothing to follow down the screen. Anything
- * that belongs together goes in one of these.
+ * Defaults to `bordered = false` on the dark canvas (`#161B23` on `#0C0F17` separates
+ * cleanly via luminance without box-in-box borders). Pass `bordered = true` only when
+ * placed on a lighter elevated surface.
  */
 @Composable
 fun CardGroup(
     modifier: Modifier = Modifier,
     shape: Shape = YourMoneyTheme.shapes.card,
-    /**
-     * Design 01's list cards are borderless 22r blocks — the hairline belongs
-     * between rows, never around the card. Other screens still use the bordered
-     * default until their own redesign lands (§5 of `docs/redesign-plan.md`).
-     */
-    bordered: Boolean = true,
+    bordered: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
@@ -77,51 +79,33 @@ fun CardGroup(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.card, shape)
-            .border(YourMoneyTheme.dimens.hairline, colors.border, shape)
-            // Rows inside press full-bleed on all sides — horizontally too, or
-            // an interactive row's wash sits as a smaller pill inset from the
-            // card's true edges instead of reaching them. Each row pads its
-            // own content after its own pressable, not here.
+            .then(
+                if (bordered) {
+                    Modifier.border(YourMoneyTheme.dimens.hairline, colors.border, shape)
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape),
         content = content,
     )
 }
 
-/** Hairline between rows inside a [CardGroup]. Never above the first or below the last. */
+/** 1dp hairline between sibling rows inside a [CardGroup]. */
 @Composable
-fun RowDivider() {
+fun RowDivider(modifier: Modifier = Modifier) {
     Spacer(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(YourMoneyTheme.dimens.hairline)
             .background(YourMoneyTheme.colors.border),
     )
 }
 
-/** A padded card for content that is not a row list — the day's headline figure. */
-@Composable
-fun YmCard(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val shape = YourMoneyTheme.shapes.card
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.card, shape)
-            .border(YourMoneyTheme.dimens.hairline, colors.border, shape)
-            .padding(YourMoneyTheme.dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(YourMoneyTheme.dimens.gapXs),
-        content = content,
-    )
-}
-
 /**
- * Section label. Small text uses `textSecondary`, not `textMuted` — muted on the
- * near-black background is genuinely hard to read at caption size, and these are
- * the strings that say what the numbers mean.
+ * Uppercase tracked section label (`docs/DESIGN.md` Law #3).
+ * Owns zero external vertical margin so callers enforce strict 8dp intra-group
+ * and 24dp inter-section spacing without accidental double spacers.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
@@ -129,21 +113,18 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
         text.uppercase(),
         style = YourMoneyTheme.typography.sectionTitle,
         color = YourMoneyTheme.colors.textSecondary,
-        modifier = modifier.padding(
-            top = YourMoneyTheme.dimens.gapM,
-            bottom = YourMoneyTheme.dimens.gapXs,
-        ),
+        modifier = modifier,
     )
 }
 
 private val TACTILE_DEPTH = 4.dp
-private val PRIMARY_LEDGE = Color(0xFF73A325)
-private val DANGER_LEDGE = Color(0xFFC4524B)
 
 /**
- * Physical push-down button: a darker bottom ledge sits [depth] below the face.
- * Pressing pushes the face straight down onto the ledge (no hover wash, no ripple),
- * and releasing snaps it back up. Total layout height is fixed so siblings never shift.
+ * Physical push-down button (`docs/DESIGN.md` Law #12).
+ *
+ * Asymmetric keycap physics: crisp 40ms bottom-out on press, snappy spring rebound
+ * on release, and fixed outer height whether enabled or disabled (so enabling `Simpan`
+ * rises the face smoothly without shifting siblings). Enforces Big Pad Text (`16h / 12v`).
  */
 @Composable
 fun TactileSurface(
@@ -157,13 +138,25 @@ fun TactileSurface(
     depth: Dp = TACTILE_DEPTH,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val haptics = YourMoneyTheme.haptics
+    val dimens = YourMoneyTheme.dimens
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val depressed = pressed && enabled
-    val activeDepth = if (enabled) depth else 0.dp
+
+    LaunchedEffect(depressed) {
+        if (depressed) haptics.buttonPress()
+    }
+
+    // Disabled buttons rest flush at the bottom (depth); enabling rises them up to 0.dp.
+    val targetTravel = when {
+        !enabled -> depth
+        depressed -> depth
+        else -> 0.dp
+    }
     val travel by animateDpAsState(
-        targetValue = if (depressed) activeDepth else 0.dp,
-        animationSpec = tween(durationMillis = 55),
+        targetValue = targetTravel,
+        animationSpec = if (depressed) YourMoneyMotion.pressDownDp else YourMoneyMotion.keycapReboundDp,
         label = "tactileTravel",
     )
 
@@ -176,29 +169,30 @@ fun TactileSurface(
                 onClick = onClick,
             ),
     ) {
-        if (activeDepth > 0.dp) {
+        if (enabled) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(top = activeDepth)
+                    .padding(top = depth)
                     .background(ledgeColor, shape),
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = activeDepth)
+                .padding(bottom = depth)
                 .graphicsLayer { translationY = travel.toPx() }
                 .background(faceColor, shape)
                 .then(
                     if (borderColor.isSpecified) {
-                        Modifier.border(YourMoneyTheme.dimens.hairline, borderColor, shape)
+                        Modifier.border(dimens.hairline, borderColor, shape)
                     } else {
                         Modifier
                     },
                 )
                 .clip(shape)
-                .heightIn(min = YourMoneyTheme.dimens.touchTarget),
+                .heightIn(min = dimens.touchTarget)
+                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
             contentAlignment = Alignment.Center,
             content = content,
         )
@@ -211,7 +205,7 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = YourMoneyTheme.shapes.button,
+    shape: Shape = YourMoneyTheme.shapes.control,
 ) {
     val colors = YourMoneyTheme.colors
 
@@ -219,7 +213,7 @@ fun PrimaryButton(
         onClick = onClick,
         shape = shape,
         faceColor = if (enabled) colors.accentLime else colors.cardElevated,
-        ledgeColor = PRIMARY_LEDGE,
+        ledgeColor = colors.accentLimeLedge,
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -227,6 +221,8 @@ fun PrimaryButton(
             text = text,
             style = YourMoneyTheme.typography.button,
             color = if (enabled) colors.accentLimeInk else colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -236,11 +232,11 @@ fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shape: Shape = YourMoneyTheme.shapes.control,
     borderColor: Color = Color.Unspecified,
     textColor: Color = Color.Unspecified,
 ) {
     val colors = YourMoneyTheme.colors
-    val shape = YourMoneyTheme.shapes.button
     val border = if (borderColor.isSpecified) borderColor else colors.borderStrong
     val text2 = if (textColor.isSpecified) textColor else colors.textPrimary
 
@@ -252,42 +248,46 @@ fun SecondaryButton(
         borderColor = border,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Text(text, style = YourMoneyTheme.typography.button, color = text2)
+        Text(
+            text = text,
+            style = YourMoneyTheme.typography.button,
+            color = text2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-/** Confirms something destructive. Never the lime button — that one means "save". */
+/** Confirms something destructive. Never the lime button. */
 @Composable
 fun DangerButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shape: Shape = YourMoneyTheme.shapes.control,
 ) {
     val colors = YourMoneyTheme.colors
 
     TactileSurface(
         onClick = onClick,
-        shape = YourMoneyTheme.shapes.button,
+        shape = shape,
         faceColor = colors.danger,
-        ledgeColor = DANGER_LEDGE,
+        ledgeColor = colors.dangerLedge,
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
-            text,
+            text = text,
             style = YourMoneyTheme.typography.button,
             color = colors.accentLimeInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 /**
- * The one "you have unsaved work" prompt, shared by Catat and the transaction
- * edit sheet so leaving either screen asks the same question the same way.
- *
- * Deliberately offers no "save" branch. Both callers already carry a visible
- * save button of their own, so a dialog that also saved would be a second,
- * differently-worded route to the same thing — the prompt's only job is to
- * stop an accidental exit from throwing work away.
+ * Shared unsaved-edits dialog (`docs/DESIGN.md` Law #5: 4-corner 28dp `dialog` shape,
+ * concentric 12dp inner buttons, quiet copy).
  */
 @Composable
 fun BuangPerubahanDialog(
@@ -296,127 +296,162 @@ fun BuangPerubahanDialog(
 ) {
     val colors = YourMoneyTheme.colors
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val haptics = YourMoneyTheme.haptics
 
     AlertDialog(
-        // A scrim tap or a back press is an accident, not a decision — both
-        // return to editing rather than discarding.
         onDismissRequest = onKembali,
         containerColor = colors.surface,
-        shape = YourMoneyTheme.shapes.sheet,
+        shape = shapes.dialog,
         title = {
             Text(
-                "Buang perubahan ini?",
+                "Buang perubahan?",
                 style = YourMoneyTheme.typography.screenTitle,
                 color = colors.textPrimary,
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                DangerButton(text = "Ya, buang", onClick = onBuang)
-                SecondaryButton(text = "Edit kembali", onClick = onKembali)
+                DangerButton(
+                    text = "Buang",
+                    shape = shapes.controlCompact,
+                    onClick = {
+                        haptics.reject()
+                        onBuang()
+                    },
+                )
+                SecondaryButton(
+                    text = "Lanjut edit",
+                    shape = shapes.controlCompact,
+                    onClick = onKembali,
+                )
             }
         },
         confirmButton = {},
     )
 }
 
-/** Low-weight text action. For things that must be reachable but not prominent. */
+/** Low-weight text action with guaranteed 48dp touch height and centered baseline. */
 @Composable
 fun TextAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    color: Color = YourMoneyTheme.colors.textSecondary,
 ) {
-    Text(
-        text = text,
-        style = YourMoneyTheme.typography.label,
-        color = YourMoneyTheme.colors.textSecondary,
+    Box(
         modifier = modifier
             .heightIn(min = YourMoneyTheme.dimens.touchTarget)
-            // No background of its own, so the wash *is* the affordance — it needs
-            // a rounded shape or it flashes as a bare rectangle behind the label.
-            .pressable(shape = YourMoneyTheme.shapes.cardSmall, onClick = onClick)
-            .padding(
-                horizontal = YourMoneyTheme.dimens.gapS,
-                vertical = YourMoneyTheme.dimens.gapM,
-            ),
-    )
+            .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onClick)
+            .padding(horizontal = YourMoneyTheme.dimens.gapM),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = YourMoneyTheme.typography.rowTitle,
+            color = color,
+        )
+    }
 }
 
 /**
- * Two-or-more mutually exclusive options inside one track.
+ * Unified spring-driven sliding segmented track (`docs/DESIGN.md` Law #5 & #12).
  *
- * A shared track is what makes them read as *one choice with two answers*. Free
- * standing pills with a 999dp radius collapse into circles as soon as the label
- * is short, which is exactly what "Keluar" and "Masuk" did.
- *
- * Screen 02's Tunai/Non-Tunai track, styled after design 02/02b: the track is
- * plain `card` behind a neutral `cardElevated` pill on the chosen side — a
- * selection, not an accent. Where a control needs per-option money colors
- * (Keluar/Masuk), Catat owns a private `Minitrack` of its own instead; this
- * stays accent-neutral.
+ * Uses `Modifier.offset { IntOffset(...) }` so thumb animation skips composition and
+ * measurement, snaps directly on initial layout without sliding from 0, enforces
+ * `48dp` touch targets, and fires `haptics.tabTick()` on option change.
  */
 @Composable
-fun SegmentedControl(
+fun SlidingTrack(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    trackColor: Color = YourMoneyTheme.colors.card,
+    trackShape: Shape = YourMoneyTheme.shapes.control,
+    pillShape: Shape = YourMoneyTheme.shapes.controlCompact,
+    thumbColorFor: ((Int) -> Color)? = null,
+    selectedInkFor: ((Int) -> Color)? = null,
 ) {
     val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+    val haptics = YourMoneyTheme.haptics
     val density = LocalDensity.current
-    // Each pill's own measured bounds, in the track's coordinate space — real
-    // positions rather than assumed equal widths, so the thumb slides to
-    // wherever a pill actually landed even if labels aren't the same length.
-    val pillBounds = remember(options.size) { mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) } }
+
+    val pillBounds = remember(options.size) {
+        mutableStateListOf<Rect?>().apply { addAll(List(options.size) { null }) }
+    }
+    var settledOnce by remember { mutableStateOf(false) }
+
+    val target = pillBounds.getOrNull(selectedIndex)
+    LaunchedEffect(target) {
+        if (target != null && !settledOnce) settledOnce = true
+    }
+
+    val xPx by animateFloatAsState(
+        targetValue = target?.left ?: 0f,
+        animationSpec = if (settledOnce) YourMoneyMotion.trackSpringFloat else tween(0),
+        label = "slidingTrackX",
+    )
+    val widthPx by animateFloatAsState(
+        targetValue = target?.width ?: 0f,
+        animationSpec = if (settledOnce) YourMoneyMotion.trackSpringFloat else tween(0),
+        label = "slidingTrackW",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = thumbColorFor?.invoke(selectedIndex) ?: colors.cardElevated,
+        animationSpec = tween(YourMoneyMotion.COLOR_MS),
+        label = "slidingTrackFill",
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.card, YourMoneyTheme.shapes.segmentTrack)
-            .padding(5.dp),
+            .background(trackColor, trackShape)
+            .padding(dimens.gapXs),
     ) {
-        // The one surface that moves — before, each pill crossfaded its own
-        // background in place, which read as recolouring rather than sliding.
-        pillBounds.getOrNull(selectedIndex)?.let { target ->
-            val x by animateDpAsState(with(density) { target.left.toDp() }, tween(220), label = "segmentThumbX")
-            val width by animateDpAsState(with(density) { target.width.toDp() }, tween(220), label = "segmentThumbWidth")
-            val height by animateDpAsState(with(density) { target.height.toDp() }, tween(220), label = "segmentThumbHeight")
+        if (target != null && widthPx > 0f) {
             Box(
                 Modifier
-                    .offset(x = x)
-                    .size(width = width, height = height)
-                    .background(colors.cardElevated, YourMoneyTheme.shapes.segmentPill),
+                    .offset { IntOffset(xPx.roundToInt(), 0) }
+                    .size(
+                        width = with(density) { widthPx.toDp() },
+                        height = with(density) { target.height.toDp() },
+                    )
+                    .background(thumbColor, pillShape),
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
             options.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
-                // Crossfaded rather than snapped, so the eye can follow which side
-                // took the selection instead of just noticing the colour is elsewhere.
+                val selectedInk = selectedInkFor?.invoke(index) ?: colors.textPrimary
                 val ink by animateColorAsState(
-                    targetValue = if (selected) colors.textPrimary else colors.textSecondary,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "segmentInk",
+                    targetValue = if (selected) selectedInk else colors.textSecondary,
+                    animationSpec = tween(YourMoneyMotion.COLOR_MS),
+                    label = "slidingTrackInk",
                 )
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = dimens.touchTarget)
                         .onGloballyPositioned { pillBounds[index] = it.boundsInParent() }
                         .pressable(
-                            shape = YourMoneyTheme.shapes.segmentPill,
-                            // The thumb already shows the selected side; a tap only
-                            // needs its own light flash on top, never a fill of its
-                            // own — that would double up with the thumb underneath.
-                            press = if (selected) colors.textPrimary else colors.cardElevated,
-                        ) { onSelect(index) },
+                            shape = pillShape,
+                            press = if (selected) selectedInk else colors.textPrimary,
+                            scaleDown = 0.98f,
+                        ) {
+                            if (!selected) {
+                                haptics.tabTick()
+                                onSelect(index)
+                            }
+                        }
+                        .padding(horizontal = dimens.gapM),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label,
+                        text = label,
                         style = YourMoneyTheme.typography.segment.copy(
                             fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
                         ),
@@ -430,12 +465,22 @@ fun SegmentedControl(
     }
 }
 
-/**
- * A bottom bar holding the screen's primary action, pinned above the navigation
- * bar. Primary actions live here rather than mid-screen: on a 6.7" phone the top
- * two thirds are out of thumb reach one-handed, and this app gets used standing
- * up at a counter.
- */
+/** Neutral 2+ option segmented control (`16dp` outer track, `4dp` pad, `12dp` pill). */
+@Composable
+fun SegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SlidingTrack(
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        modifier = modifier,
+    )
+}
+
 @Composable
 fun BottomActionBar(
     modifier: Modifier = Modifier,
@@ -457,7 +502,6 @@ fun BottomActionBar(
     }
 }
 
-/** Screen title with an optional low-weight action on the right. */
 @Composable
 fun ScreenHeader(
     title: String,
@@ -475,6 +519,7 @@ fun ScreenHeader(
         Column(Modifier.weight(1f)) {
             Text(title, style = type.screenTitle, color = colors.textPrimary)
             subtitle?.let {
+                Spacer(Modifier.height(YourMoneyTheme.dimens.gapXs))
                 Text(it, style = type.rowMeta, color = colors.textSecondary)
             }
         }
@@ -482,7 +527,6 @@ fun ScreenHeader(
     }
 }
 
-/** Centred, quiet, and short. An empty day is normal, not an error. */
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -497,7 +541,7 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Formats raw rupiah digits (`205000` → `205.000`, empty → `0`) while keeping
+ * Formats raw rupiah digits (`205000` -> `205.000`, empty -> `0`) while keeping
  * Android's native IME cursor synchronized via [RupiahOffsets].
  */
 object RupiahGroupingTransformation : VisualTransformation {
