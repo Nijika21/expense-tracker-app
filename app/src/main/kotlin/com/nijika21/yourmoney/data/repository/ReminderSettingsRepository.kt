@@ -106,14 +106,6 @@ class ReminderSettingsRepository @Inject constructor(
         }
     }
 
-    suspend fun addBlacklist(packageName: String) {
-        store.edit { prefs ->
-            val current = (prefs[KEY_BLACKLIST] ?: ReminderSettings.DEFAULT_BLACKLIST).toMutableSet()
-            current.add(packageName)
-            prefs[KEY_BLACKLIST] = current
-        }
-    }
-
     suspend fun setSnoozedUntil(epochMillis: Long) {
         store.edit { prefs ->
             prefs[KEY_SNOOZED_UNTIL] = epochMillis

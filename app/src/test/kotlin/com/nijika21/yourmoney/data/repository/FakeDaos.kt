@@ -52,8 +52,52 @@ class FakeTransactionDao : TransactionDao {
         rows[tx.id] = tx
     }
 
-    override suspend fun update(tx: TransactionEntity) {
-        if (rows.containsKey(tx.id)) rows[tx.id] = tx
+    override suspend fun updateMergedPindah(
+        id: String,
+        jenis: String,
+        nominal: Long,
+        biayaAdmin: Long,
+        walletId: String,
+        walletTujuanId: String?,
+        keterangan: String,
+        catatan: String?,
+        matchState: String?,
+        groupId: String?,
+        editedAt: Long?,
+    ): Int {
+        val row = rows[id] ?: return 0
+        if (row.deletedAt != null) return 0
+        rows[id] = row.copy(
+            jenis = jenis,
+            nominal = nominal,
+            biayaAdmin = biayaAdmin,
+            walletId = walletId,
+            walletTujuanId = walletTujuanId,
+            keterangan = keterangan,
+            catatan = catatan ?: row.catatan,
+            matchState = matchState,
+            groupId = row.groupId ?: groupId,
+            editedAt = editedAt,
+        )
+        return 1
+    }
+
+    override suspend fun markMergedAbsorbed(
+        id: String,
+        matchState: String?,
+        groupId: String?,
+        deletedAt: Long,
+        editedAt: Long?,
+    ): Int {
+        val row = rows[id] ?: return 0
+        if (row.deletedAt != null) return 0
+        rows[id] = row.copy(
+            matchState = matchState,
+            groupId = row.groupId ?: groupId,
+            deletedAt = deletedAt,
+            editedAt = editedAt,
+        )
+        return 1
     }
 
     override suspend fun byId(id: String): TransactionEntity? = rows[id]
@@ -114,13 +158,10 @@ class FakeTransactionDao : TransactionDao {
         rows[id]?.let { rows[id] = it.copy(deletedAt = now) }
     }
 
-    override suspend fun updateCatatan(id: String, catatan: String?, now: Long) {
-        rows[id]?.let { rows[id] = it.copy(catatan = catatan, editedAt = now) }
-    }
-
-    // §8.4 — mirrors the query exactly: only live rows, only the user's columns.
     override suspend fun updateUserEdits(
         id: String,
+        nominal: Long,
+        biayaAdmin: Long,
         walletId: String,
         waktu: Long,
         tanggalTransaksi: Long?,
@@ -130,6 +171,8 @@ class FakeTransactionDao : TransactionDao {
         val row = rows[id] ?: return
         if (row.deletedAt != null) return
         rows[id] = row.copy(
+            nominal = nominal,
+            biayaAdmin = biayaAdmin,
             walletId = walletId,
             waktu = waktu,
             tanggalTransaksi = tanggalTransaksi,
@@ -141,7 +184,6 @@ class FakeTransactionDao : TransactionDao {
     override suspend fun count(): Long = rows.size.toLong()
 
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
-    override fun observeCount(): Flow<Long> = emptyFlow()
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>> =
         flowOf(
@@ -173,26 +215,17 @@ class FakeRawNotificationDao : RawNotificationDao {
     val rows = linkedMapOf<String, RawNotificationEntity>()
 
     override suspend fun insert(raw: RawNotificationEntity): Long {
-        if (rows.containsKey(raw.id)) return -1L
+        if (rows.containsKey(raw.id) || rows.values.any { it.sbnKey == raw.sbnKey && it.contentHash == raw.contentHash }) return -1L
         rows[raw.id] = raw
         return rows.size.toLong()
     }
 
-    override suspend fun existsBySbnKeyAndHash(sbnKey: String, contentHash: String): Boolean =
-        rows.values.any { it.sbnKey == sbnKey && it.contentHash == contentHash }
-
-    /** Oldest first and limited, exactly like the parse queue. */
     override suspend fun byState(state: String, limit: Int): List<RawNotificationEntity> =
         rows.values.filter { it.parseState == state }.sortedBy { it.postTime }.take(limit)
-
-    override suspend fun byId(id: String): RawNotificationEntity? = rows[id]
 
     override suspend fun markState(id: String, state: String, parserId: String?) {
         rows[id]?.let { rows[id] = it.copy(parseState = state, parserId = parserId) }
     }
-
-    override suspend fun countForPackage(packageName: String): Long =
-        rows.values.count { it.packageName == packageName }.toLong()
 
     override fun observeCountByPackage(state: String, since: Long): Flow<List<PackageCount>> =
         flowOf(
@@ -226,13 +259,6 @@ class FakeWalletDao : WalletDao {
         this.wallets += wallets
     }
 
-    override suspend fun upsert(wallet: WalletEntity) {
-        wallets.removeAll { it.id == wallet.id }
-        wallets += wallet
-    }
-
-    override suspend fun byId(id: String): WalletEntity? = wallets.firstOrNull { it.id == id }
-    override suspend fun count(): Long = wallets.size.toLong()
     override suspend fun allIds(): List<String> = wallets.map { it.id }
     override suspend fun deleteAll() = wallets.clear()
     override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
@@ -240,7 +266,6 @@ class FakeWalletDao : WalletDao {
         wallets.removeAll { it.id == id }
         wallets += current.copy(saldoAwal = saldoAwal)
     }
-    override fun observeAll(): Flow<List<WalletEntity>> = flowOf(wallets.toList())
     override fun observeWithBalances(): Flow<List<WalletBalanceRow>> = emptyFlow()
 }
 

@@ -2,6 +2,7 @@ package com.nijika21.yourmoney.data.repository
 
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
+import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.data.db.entity.toEntity
 import com.nijika21.yourmoney.domain.model.CashDayStatus
@@ -13,8 +14,11 @@ import com.nijika21.yourmoney.domain.time.TimeProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,6 +28,8 @@ class ReminderRepository @Inject constructor(
     private val transactionDao: TransactionDao,
     private val time: TimeProvider,
 ) {
+    private val rollGate = Mutex()
+
     fun observePendingDays(): Flow<List<DailyCashStatus>> =
         dailyCashStatusDao.observeByStatus(CashDayStatus.MENUNGGU.name)
             .map { rows -> rows.map { it.toDomain() }.sortedByDescending { it.date } }
@@ -34,27 +40,20 @@ class ReminderRepository @Inject constructor(
 
     suspend fun pendingDays(): List<DailyCashStatus> = observePendingDays().first()
 
-    /**
-     * Rolls `daily_cash_status` up to today, auto-closes rows older than 7 days,
-     * and marks any day that already has a cash expense as `TERCATAT`.
-     * Returns all remaining `MENUNGGU` days (newest first).
-     */
-    suspend fun rollAndSync(includeToday: Boolean = true): List<DailyCashStatus> {
+    /** Rolls daily cash status up to today, auto-closes >7d pending rows, and syncs cash expenses. */
+    suspend fun rollAndSync(includeToday: Boolean = true): List<DailyCashStatus> = rollGate.withLock {
         val today = time.today()
         val zone = time.zone()
         val now = time.nowMillis()
-        val existing = dailyCashStatusDao.observeRecent(30).first().map { it.toDomain() }
+        val recent = dailyCashStatusDao.observeRecent(30).first().map { it.toDomain() }
+        val allPending = dailyCashStatusDao.byStatus(CashDayStatus.MENUNGGU.name).map { it.toDomain() }
+        val existing = (recent + allPending).distinctBy { it.date }
 
         val windowStart = today.minusDays(DayRoller.MAX_PENDING_DAYS + 1)
             .atStartOfDay(zone).toInstant().toEpochMilli()
-        val windowEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val cashDays = transactionDao.liveBetween(windowStart, windowEnd)
-            .asSequence()
-            .filter { it.walletId == WalletIds.TUNAI && it.jenis == Jenis.KELUAR.name }
-            .map { tx ->
-                tx.tanggalTransaksi?.let { LocalDate.ofEpochDay(it) }
-                    ?: LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
-            }
+        val windowEndExclusive = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val cashDays = cashKeluarBetween(windowStart, windowEndExclusive - 1L, zone)
+            .map { it.first }
             .toSet()
 
         val updates = DayRoller.computeUpdates(
@@ -64,27 +63,21 @@ class ReminderRepository @Inject constructor(
             cashDaysWithTx = cashDays,
             includeToday = includeToday,
         )
-        for (row in updates) {
-            dailyCashStatusDao.upsert(row.toEntity())
+        if (updates.isNotEmpty()) {
+            dailyCashStatusDao.upsertAll(updates.map { it.toEntity() })
         }
-        return pendingDays()
+        pendingDays()
     }
 
-    suspend fun markNol(date: LocalDate) {
+    suspend fun markNol(date: LocalDate) = markStatus(date, CashDayStatus.NOL)
+
+    suspend fun markTercatat(date: LocalDate) = markStatus(date, CashDayStatus.TERCATAT)
+
+    private suspend fun markStatus(date: LocalDate, status: CashDayStatus) {
         dailyCashStatusDao.upsert(
             DailyCashStatus(
                 date = date.toString(),
-                status = CashDayStatus.NOL,
-                answeredAt = time.nowMillis(),
-            ).toEntity(),
-        )
-    }
-
-    suspend fun markTercatat(date: LocalDate) {
-        dailyCashStatusDao.upsert(
-            DailyCashStatus(
-                date = date.toString(),
-                status = CashDayStatus.TERCATAT,
+                status = status,
                 answeredAt = time.nowMillis(),
             ).toEntity(),
         )
@@ -94,18 +87,24 @@ class ReminderRepository @Inject constructor(
         val zone = time.zone()
         val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
         val until = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val epochDay = date.toEpochDay()
-        // Include both direct `waktu` on that day and back-dated rows pointing to `epochDay`.
         val todayEnd = time.today().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val searchUntil = maxOf(until, todayEnd)
-        return transactionDao.liveBetween(from, searchUntil)
+        val searchUntil = maxOf(until, todayEnd) - 1L
+        return cashKeluarBetween(from, searchUntil, zone)
+            .filter { (txDate, _) -> txDate == date }
+            .sumOf { (_, tx) -> tx.nominal }
+    }
+
+    private suspend fun cashKeluarBetween(
+        from: Long,
+        untilInclusive: Long,
+        zone: ZoneId,
+    ): Sequence<Pair<LocalDate, TransactionEntity>> =
+        transactionDao.liveBetween(from, untilInclusive)
             .asSequence()
             .filter { it.walletId == WalletIds.TUNAI && it.jenis == Jenis.KELUAR.name }
-            .filter { tx ->
-                val txDay = tx.tanggalTransaksi
-                    ?: LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone).toEpochDay()
-                txDay == epochDay
+            .map { tx ->
+                val txDate = tx.tanggalTransaksi?.let { LocalDate.ofEpochDay(it) }
+                    ?: LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
+                txDate to tx
             }
-            .sumOf { it.nominal }
-    }
 }

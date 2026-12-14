@@ -12,11 +12,14 @@ interface DailyCashStatusDao {
     @Upsert
     suspend fun upsert(row: DailyCashStatusEntity)
 
-    @Query("SELECT * FROM daily_cash_status WHERE date = :date")
-    suspend fun byDate(date: String): DailyCashStatusEntity?
+    @Upsert
+    suspend fun upsertAll(rows: List<DailyCashStatusEntity>)
 
     @Query("SELECT * FROM daily_cash_status WHERE status = :status ORDER BY date ASC")
     fun observeByStatus(status: String): Flow<List<DailyCashStatusEntity>>
+
+    @Query("SELECT * FROM daily_cash_status WHERE status = :status ORDER BY date ASC")
+    suspend fun byStatus(status: String): List<DailyCashStatusEntity>
 
     @Query("SELECT * FROM daily_cash_status ORDER BY date DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<DailyCashStatusEntity>>

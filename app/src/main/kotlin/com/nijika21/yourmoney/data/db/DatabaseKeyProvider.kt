@@ -10,41 +10,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Supplies the SQLCipher passphrase (TDD §6.1).
- *
- * The passphrase is a random 256-bit value. It is **not** derived from the
- * PIN — deriving it would make the whole database offline-brute-forceable
- * against a 10^6 keyspace, which is strictly worse than what we do here.
- * The PIN is a UI gate only.
- *
- * Keystore keys are non-extractable, so the passphrase cannot *be* the
- * Keystore key. Instead: generate the passphrase once, wrap it with a
- * hardware-backed AES-GCM Keystore key, and keep only the wrapped blob.
- * Unwrapping requires the device's Keystore, so a copied `.db` plus a copied
- * prefs file is still useless off-device.
- *
- * Deliberately **no** `setUserAuthenticationRequired(true)`: per §6.5 the
- * adversary already knows the device lock credential, so binding to it would
- * add no protection while making the app unopenable whenever the lock is
- * changed. Nothing in this app may depend on the Android device lock.
- *
- * Consequence, stated in §6.1: because the key never leaves the device, backup
- * must be a logical export (§9), never a copy of the encrypted file.
- */
+/** Supplies the 256-bit SQLCipher passphrase, wrapped by an Android Keystore AES-GCM key. */
 class DatabaseKeyProvider(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /**
-     * Thrown when the wrapped passphrase is still on disk but the Keystore key
-     * that would open it is gone.
-     *
-     * This is unrecoverable — the ledger cannot be decrypted — but it must be
-     * *diagnosable*, and above all it must not be confused with a first run. It
-     * is deliberately its own type so a caller can show a real explanation rather
-     * than a crash.
-     */
+    /** Thrown when a wrapped passphrase exists on disk but cannot be unwrapped by the Keystore. */
     class KeyLost(cause: Throwable?) : IllegalStateException(
         "The database key is missing from the Keystore but a wrapped passphrase " +
             "exists. The ledger cannot be opened on this device.",
@@ -54,17 +25,11 @@ class DatabaseKeyProvider(context: Context) {
     /** Returns the raw passphrase bytes, creating and wrapping them on first run. */
     fun passphrase(): ByteArray {
         prefs.getString(KEY_WRAPPED, null)?.let { stored ->
-            // A wrapped blob exists, so this is NOT a first run and nothing here
-            // may create a key. The first version called one keystoreKey() for
-            // both jobs: when the alias had gone missing it quietly minted a
-            // fresh random key, doFinal threw AEADBadTagException, and that
-            // escaped provideDatabase into Hilt — an unexplained crash on every
-            // single launch. Worse, the new key had by then taken the alias, so
-            // even telling the two situations apart afterwards was impossible.
+            // Existing wrapped blob means not first run; never mint a replacement key.
             val key = existingKeyOrNull() ?: throw KeyLost(null)
             return try {
                 unwrap(stored, key)
-            } catch (failure: java.security.GeneralSecurityException) {
+            } catch (failure: Exception) {
                 throw KeyLost(failure)
             }
         }
@@ -78,8 +43,6 @@ class DatabaseKeyProvider(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, existingKeyOrNull() ?: createKey())
         val iv = cipher.iv
         val ct = cipher.doFinal(plain)
-        // iv length is fixed at 12 for GCM, but prefix it anyway so a future
-        // provider change cannot silently misparse an old blob.
         val out = ByteArray(1 + iv.size + ct.size)
         out[0] = iv.size.toByte()
         iv.copyInto(out, 1)
@@ -89,7 +52,9 @@ class DatabaseKeyProvider(context: Context) {
 
     private fun unwrap(stored: String, key: SecretKey): ByteArray {
         val blob = Base64.decode(stored, Base64.NO_WRAP)
-        val ivLen = blob[0].toInt()
+        require(blob.size > 1) { "Corrupt wrapped passphrase blob" }
+        val ivLen = blob[0].toInt() and 0xFF
+        require(ivLen > 0 && 1 + ivLen < blob.size) { "Invalid IV length in wrapped passphrase" }
         val iv = blob.copyOfRange(1, 1 + ivLen)
         val ct = blob.copyOfRange(1 + ivLen, blob.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -97,13 +62,13 @@ class DatabaseKeyProvider(context: Context) {
         return cipher.doFinal(ct)
     }
 
-    /** Looks the key up. **Never** creates one — see [passphrase]. */
+    /** Looks up the existing Keystore key without creating one. */
     private fun existingKeyOrNull(): SecretKey? {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         return (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
     }
 
-    /** Only ever called on a genuine first run, when no wrapped blob exists. */
+    /** Creates the non-extractable AES-256-GCM wrapping key on first run. */
     private fun createKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
