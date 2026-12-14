@@ -1,6 +1,5 @@
 package com.nijika21.yourmoney.ui.reminder
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -29,21 +29,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
+import com.nijika21.yourmoney.ui.cashentry.SimpleWheel
 import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
+import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
-import com.nijika21.yourmoney.ui.components.TextAction
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
- * Screen 14 — Pengaturan Pengingat (`docs/design-handoff/14-pengaturan-pengingat.html`).
+ * Screen 14 — Pengaturan Pengingat.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +61,6 @@ fun PengaturanPengingatScreen(
     onSetRepeatInterval: (Int) -> Unit,
     onSetSnoozePreset: (Int, Int) -> Unit,
     onToggleBlacklist: (String) -> Unit,
-    onOpenAntrean: () -> Unit,
     onTestReminder: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
@@ -65,6 +71,8 @@ fun PengaturanPengingatScreen(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val haptics = YourMoneyTheme.haptics
     val settings = state.settings
 
     var pickTime by remember { mutableStateOf(false) }
@@ -73,73 +81,61 @@ fun PengaturanPengingatScreen(
     var editSnoozeIndex by remember { mutableStateOf<Int?>(null) }
     var pickBlacklistApp by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapS),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextAction("\u2190", onClick = onKembali)
-            Text(
-                "Pengingat tunai",
-                style = type.screenTitle,
-                color = colors.textPrimary,
-                modifier = Modifier.padding(start = dimens.gapXs),
-            )
-        }
+    val scrollState = rememberScrollState()
+    val collapseSource = rememberCollapseSource(scrollState)
 
+    val missingPermissions = buildList {
+        if (!state.notificationsGranted) add("Notifikasi" to onOpenNotificationSettings)
+        if (!state.exactAlarmGranted) add("Alarm tepat waktu" to onOpenExactAlarmSettings)
+        if (!state.usageAccessGranted) add("Akses penggunaan" to onOpenUsageAccessSettings)
+    }
+
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Pengingat tunai",
+        onBack = onKembali,
+        modifier = modifier,
+    ) { topInset ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = dimens.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(dimens.gapM),
         ) {
-            CardGroup {
+            Spacer(Modifier.height(topInset))
+            CollapsingLargeTitle("Pengingat tunai", collapseSource)
+            Spacer(Modifier.height(dimens.gapL))
+
+            CardGroup(bordered = false) {
                 SettingRow(
-                    title = "Ditagih setiap hari jam",
-                    subtitle = "Tidak bisa dimatikan, hanya diubah jamnya",
+                    title = "Jam pengingat",
                     value = settings.formattedTime,
                     valueAccent = true,
+                    shape = shapes.cardTop,
                     onClick = { pickTime = true },
                 )
                 RowDivider()
                 SettingRow(
-                    title = "Lama getar",
-                    subtitle = "sampai dijawab, maksimal",
+                    title = "Maksimal getar",
                     value = "${settings.vibrateMaxMinutes} menit",
+                    shape = RectangleShape,
                     onClick = { pickVibrate = true },
                 )
                 RowDivider()
                 SettingRow(
-                    title = "Suara",
-                    subtitle = "Channel senyap permanen",
-                    value = "selalu senyap",
-                    onClick = null,
-                )
-                RowDivider()
-                SettingRow(
-                    title = "Ulangi tiap ${settings.repeatIntervalMinutes} menit",
-                    subtitle = "sampai dijawab",
-                    value = "${settings.repeatIntervalMinutes} mnt",
+                    title = "Ulangi tiap",
+                    value = "${settings.repeatIntervalMinutes} menit",
+                    shape = shapes.cardBottom,
                     onClick = { pickRepeat = true },
                 )
             }
 
+            Spacer(Modifier.height(dimens.gapL))
+
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 SectionHeader("Pilihan tunda")
-                Text(
-                    "Tiga durasi yang muncul di notifikasi. Atur sesuai kebiasaanmu.",
-                    style = type.caption,
-                    color = colors.textSecondary,
-                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
                     verticalArrangement = Arrangement.spacedBy(dimens.gapS),
@@ -151,112 +147,115 @@ fun PengaturanPengingatScreen(
                             color = colors.textPrimary,
                             modifier = Modifier
                                 .pressable(
-                                    shape = YourMoneyTheme.shapes.chip,
+                                    shape = shapes.chip,
                                     fill = colors.card,
                                     border = colors.borderStrong,
                                     onClick = { editSnoozeIndex = idx },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
                         )
                     }
                 }
-                Text(
-                    "Menunda tidak menghapus pertanyaan \u2014 ia kembali setelah waktunya habis.",
-                    style = type.caption,
-                    color = colors.textMuted,
-                )
             }
 
+            Spacer(Modifier.height(dimens.gapL))
+
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                SectionHeader("Tahan getar saat di aplikasi ini")
-                Text(
-                    "Pertanyaannya tetap menunggu, cuma tidak mengganggu di tengah-tengah.",
-                    style = type.caption,
-                    color = colors.textSecondary,
-                )
+                SectionHeader("Tahan getar di aplikasi")
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
                     verticalArrangement = Arrangement.spacedBy(dimens.gapS),
                 ) {
                     state.blacklistItems.forEach { item ->
-                        Text(
-                            "${item.label} \u2713",
-                            style = type.caption,
-                            color = colors.pillOtomatisTeks,
+                        Row(
                             modifier = Modifier
                                 .pressable(
-                                    shape = YourMoneyTheme.shapes.chip,
+                                    shape = shapes.chip,
                                     fill = colors.pillOtomatisBg,
-                                    onClick = { onToggleBlacklist(item.packageName) },
+                                    onClick = {
+                                        haptics.tabTick()
+                                        onToggleBlacklist(item.packageName)
+                                    },
                                 )
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                                .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                        ) {
+                            Text(
+                                item.label,
+                                style = type.caption.copy(fontWeight = FontWeight.W600),
+                                color = colors.pillOtomatisTeks,
+                            )
+                            YmIcon(
+                                icon = YourMoneyIcons.Close,
+                                tint = colors.pillOtomatisTeks,
+                                size = 14.dp,
+                            )
+                        }
                     }
-                    Text(
-                        "+ Tambah",
-                        style = type.caption.copy(fontWeight = FontWeight.W600),
-                        color = colors.accentLime,
+                    Row(
                         modifier = Modifier
                             .pressable(
-                                shape = YourMoneyTheme.shapes.chip,
+                                shape = shapes.chip,
                                 fill = colors.card,
                                 border = colors.borderStrong,
                                 onClick = { pickBlacklistApp = true },
                             )
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                            .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                    ) {
+                        YmIcon(
+                            icon = YourMoneyIcons.Plus,
+                            tint = colors.accentLime,
+                            size = 14.dp,
+                        )
+                        Text(
+                            "Tambah",
+                            style = type.caption.copy(fontWeight = FontWeight.W600),
+                            color = colors.accentLime,
+                        )
+                    }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                SectionHeader("Izin sistem")
-                CardGroup {
-                    SettingRow(
-                        title = "Notifikasi",
-                        subtitle = "Wajib agar pengingat bisa tampil",
-                        value = if (state.notificationsGranted) "Aktif" else "Atur",
-                        valueAccent = !state.notificationsGranted,
-                        onClick = onOpenNotificationSettings,
-                    )
-                    RowDivider()
-                    SettingRow(
-                        title = "Alarm tepat waktu",
-                        subtitle = "Agar pengingat tidak meleset saat doze",
-                        value = if (state.exactAlarmGranted) "Aktif" else "Atur",
-                        valueAccent = !state.exactAlarmGranted,
-                        onClick = onOpenExactAlarmSettings,
-                    )
-                    RowDivider()
-                    SettingRow(
-                        title = "Akses penggunaan aplikasi",
-                        subtitle = "Untuk menahan getar saat di aplikasi blacklist",
-                        value = if (state.usageAccessGranted) "Aktif" else "Atur",
-                        valueAccent = !state.usageAccessGranted,
-                        onClick = onOpenUsageAccessSettings,
-                    )
+            if (missingPermissions.isNotEmpty()) {
+                Spacer(Modifier.height(dimens.gapL))
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                    SectionHeader("Izin")
+                    CardGroup(bordered = false) {
+                        val last = missingPermissions.lastIndex
+                        missingPermissions.forEachIndexed { idx, (label, action) ->
+                            if (idx > 0) RowDivider()
+                            val rowShape = when {
+                                last == 0 -> shapes.card
+                                idx == 0 -> shapes.cardTop
+                                idx == last -> shapes.cardBottom
+                                else -> RectangleShape
+                            }
+                            SettingRow(
+                                title = label,
+                                value = "Aktifkan",
+                                valueAccent = true,
+                                shape = rowShape,
+                                onClick = action,
+                            )
+                        }
+                    }
                 }
             }
-
-            CardGroup {
-                SettingRow(
-                    title = "Antrean tertunggak",
-                    subtitle = if (state.pendingCount > 0) {
-                        "${state.pendingCount} hari menunggu"
-                    } else {
-                        "Tidak ada antrean"
-                    },
-                    value = "Buka",
-                    valueAccent = state.pendingCount > 0,
-                    onClick = onOpenAntrean,
-                )
-            }
-
-            SecondaryButton(
-                text = "Tes pengingat sekarang",
-                onClick = onTestReminder,
-            )
 
             Spacer(Modifier.height(dimens.gapL))
+
+            SecondaryButton(
+                text = "Tes pengingat",
+                onClick = {
+                    haptics.confirm()
+                    onTestReminder()
+                },
+            )
+
+            Spacer(Modifier.height(dimens.gapXl))
         }
     }
 
@@ -265,6 +264,7 @@ fun PengaturanPengingatScreen(
             initialHour = settings.hour,
             initialMinute = settings.minute,
             onConfirm = { h, m ->
+                haptics.confirm()
                 onSetTime(h, m)
                 pickTime = false
             },
@@ -274,10 +274,11 @@ fun PengaturanPengingatScreen(
 
     if (pickVibrate) {
         OptionPickerSheet(
-            title = "Lama getar maksimal",
+            title = "Maksimal getar",
             options = listOf(1, 2, 3, 5).map { it to "$it menit" },
             selected = settings.vibrateMaxMinutes,
             onPick = {
+                haptics.tabTick()
                 onSetVibrateMax(it)
                 pickVibrate = false
             },
@@ -287,10 +288,11 @@ fun PengaturanPengingatScreen(
 
     if (pickRepeat) {
         OptionPickerSheet(
-            title = "Ulangi pengingat tiap",
+            title = "Ulangi tiap",
             options = listOf(5, 10, 15, 30).map { it to "$it menit" },
             selected = settings.repeatIntervalMinutes,
             onPick = {
+                haptics.tabTick()
                 onSetRepeatInterval(it)
                 pickRepeat = false
             },
@@ -300,12 +302,13 @@ fun PengaturanPengingatScreen(
 
     editSnoozeIndex?.let { idx ->
         OptionPickerSheet(
-            title = "Durasi tunda #${idx + 1}",
+            title = "Durasi tunda",
             options = listOf(15, 30, 45, 60, 90, 120, 180).map {
                 it to ReminderNotifier.formatSnoozeShort(it)
             },
             selected = settings.snoozePresetsMinutes.getOrNull(idx) ?: 30,
             onPick = {
+                haptics.tabTick()
                 onSetSnoozePreset(idx, it)
                 editSnoozeIndex = null
             },
@@ -316,7 +319,10 @@ fun PengaturanPengingatScreen(
     if (pickBlacklistApp) {
         BlacklistPickerSheet(
             apps = state.installedApps,
-            onToggle = onToggleBlacklist,
+            onToggle = { pkg ->
+                haptics.tabTick()
+                onToggleBlacklist(pkg)
+            },
             onDismiss = { pickBlacklistApp = false },
         )
     }
@@ -325,30 +331,38 @@ fun PengaturanPengingatScreen(
 @Composable
 private fun SettingRow(
     title: String,
-    subtitle: String,
     value: String,
+    shape: Shape,
     valueAccent: Boolean = false,
-    onClick: (() -> Unit)?,
+    onClick: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .let { if (onClick != null) it.rowPressable(onClick = onClick) else it }
-            .padding(horizontal = YourMoneyTheme.dimens.cardPadding, vertical = YourMoneyTheme.dimens.gapM),
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = shape, onClick = onClick)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = type.rowTitle, color = colors.textPrimary)
-            Text(subtitle, style = type.rowMeta, color = colors.textMuted)
-        }
+        Text(
+            title,
+            style = type.rowTitle,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
         Text(
             value,
             style = type.label.copy(fontWeight = FontWeight.W700),
             color = if (valueAccent) colors.accentLime else colors.textSecondary,
-            modifier = Modifier.padding(start = YourMoneyTheme.dimens.gapS),
+        )
+        Spacer(Modifier.width(dimens.gapS))
+        YmIcon(
+            icon = YourMoneyIcons.ChevronRight,
+            tint = colors.textMuted,
+            size = 18.dp,
         )
     }
 }
@@ -364,74 +378,60 @@ private fun TimePickerSheet(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
-    var hour by remember { mutableIntStateOf(initialHour) }
-    var minute by remember { mutableIntStateOf(initialMinute) }
+    val shapes = YourMoneyTheme.shapes
+    var hour by remember { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
+    var minute by remember { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
+
+    val hours = remember { (0..23).map { "%02d".format(it) } }
+    val minutes = remember { (0..59).map { "%02d".format(it) } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = YourMoneyTheme.shapes.sheet,
+        shape = shapes.sheet,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = dimens.screenPadding)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(dimens.gapM),
         ) {
-            Text("Jam pengingat harian", style = type.screenTitle, color = colors.textPrimary)
+            Text("Jam pengingat", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapL))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StepperBox(
-                    label = "Jam",
-                    value = "%02d".format(hour),
-                    onMinus = { hour = (hour + 23) % 24 },
-                    onPlus = { hour = (hour + 1) % 24 },
+                SimpleWheel(
+                    values = hours,
+                    initial = hour,
+                    onSelect = { hour = it },
                     modifier = Modifier.weight(1f),
                 )
-                StepperBox(
-                    label = "Menit",
-                    value = "%02d".format(minute),
-                    onMinus = { minute = (minute + 55) % 60 },
-                    onPlus = { minute = (minute + 5) % 60 },
+                Text(
+                    ":",
+                    style = type.screenTitle,
+                    color = colors.textSecondary,
+                )
+                SimpleWheel(
+                    values = minutes,
+                    initial = minute,
+                    onSelect = { minute = it },
                     modifier = Modifier.weight(1f),
                 )
             }
-            PrimaryButton(
-                text = "Simpan jam ${"%02d:%02d".format(hour, minute)}",
-                onClick = { onConfirm(hour, minute) },
-                shape = YourMoneyTheme.shapes.ctaLime,
-            )
-            Spacer(Modifier.height(dimens.gapL))
-        }
-    }
-}
 
-@Composable
-private fun StepperBox(
-    label: String,
-    value: String,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    Column(
-        modifier = modifier
-            .background(colors.card, YourMoneyTheme.shapes.card)
-            .padding(YourMoneyTheme.dimens.cardPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(YourMoneyTheme.dimens.gapS),
-    ) {
-        Text(label, style = type.caption, color = colors.textSecondary)
-        Text(value, style = type.titleMoney, color = colors.textPrimary)
-        Row(horizontalArrangement = Arrangement.spacedBy(YourMoneyTheme.dimens.gapS)) {
-            SecondaryButton("\u2212", onClick = onMinus, modifier = Modifier.weight(1f))
-            SecondaryButton("+", onClick = onPlus, modifier = Modifier.weight(1f))
+            Spacer(Modifier.height(dimens.gapL))
+
+            PrimaryButton(
+                text = "Simpan",
+                onClick = { onConfirm(hour, minute) },
+                shape = shapes.controlCompact,
+            )
+
+            Spacer(Modifier.height(dimens.gapL))
         }
     }
 }
@@ -447,11 +447,12 @@ private fun OptionPickerSheet(
 ) {
     val colors = YourMoneyTheme.colors
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = YourMoneyTheme.shapes.sheet,
+        shape = shapes.sheet,
     ) {
         Column(
             modifier = Modifier
@@ -466,8 +467,9 @@ private fun OptionPickerSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) { onPick(value) },
+                        .heightIn(min = dimens.touchTarget)
+                        .rowPressable(shape = shapes.controlCompact) { onPick(value) }
+                        .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -477,11 +479,15 @@ private fun OptionPickerSheet(
                         modifier = Modifier.weight(1f),
                     )
                     if (active) {
-                        Text("\u2713", style = YourMoneyTheme.typography.rowTitle, color = colors.accentLime)
+                        YmIcon(
+                            icon = YourMoneyIcons.Check,
+                            tint = colors.accentLime,
+                            size = 18.dp,
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(dimens.gapXl))
+            Spacer(Modifier.height(dimens.gapL))
         }
     }
 }
@@ -495,11 +501,12 @@ private fun BlacklistPickerSheet(
 ) {
     val colors = YourMoneyTheme.colors
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = YourMoneyTheme.shapes.sheet,
+        shape = shapes.sheet,
     ) {
         Column(
             modifier = Modifier
@@ -508,39 +515,34 @@ private fun BlacklistPickerSheet(
                 .navigationBarsPadding(),
         ) {
             Text(
-                "Pilih aplikasi blacklist",
+                "Pilih aplikasi",
                 style = YourMoneyTheme.typography.screenTitle,
                 color = colors.textPrimary,
             )
-            Spacer(Modifier.height(dimens.gapS))
+            Spacer(Modifier.height(dimens.gapM))
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                 items(apps, key = { it.packageName }) { app ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .rowPressable(shape = YourMoneyTheme.shapes.cardSmall) {
+                            .heightIn(min = dimens.touchTarget)
+                            .rowPressable(shape = shapes.controlCompact) {
                                 onToggle(app.packageName)
-                            },
+                            }
+                            .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                app.label,
-                                style = YourMoneyTheme.typography.rowTitle,
-                                color = if (app.selected) colors.accentLime else colors.textPrimary,
-                            )
-                            Text(
-                                app.packageName,
-                                style = YourMoneyTheme.typography.rowMeta,
-                                color = colors.textMuted,
-                            )
-                        }
+                        Text(
+                            app.label,
+                            style = YourMoneyTheme.typography.rowTitle,
+                            color = if (app.selected) colors.accentLime else colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
                         if (app.selected) {
-                            Text(
-                                "\u2713",
-                                style = YourMoneyTheme.typography.rowTitle,
-                                color = colors.accentLime,
+                            YmIcon(
+                                icon = YourMoneyIcons.Check,
+                                tint = colors.accentLime,
+                                size = 18.dp,
                             )
                         }
                     }

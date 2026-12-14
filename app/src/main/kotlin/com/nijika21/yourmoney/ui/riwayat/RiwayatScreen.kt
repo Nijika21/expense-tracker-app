@@ -1,37 +1,52 @@
 package com.nijika21.yourmoney.ui.riwayat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
+import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.EmptyState
-import com.nijika21.yourmoney.ui.components.ScreenHeader
+import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
- * Full transaction history, its own tab as of #5's nav shell (`handoff.md`
- * §6 item 10). Home only ever shows "hari ini" — this is where the rest of
- * the ledger will live once M5 builds it for real.
+ * Full transaction history tab — placeholder until M5 populates the multi-day ledger.
  */
 @Composable
-fun RiwayatScreen(modifier: Modifier = Modifier) {
-    val colors = YourMoneyTheme.colors
+fun RiwayatScreen(
+    modifier: Modifier = Modifier,
+    bottomBarClearance: Dp = 88.dp,
+) {
     val dimens = YourMoneyTheme.dimens
+    val scrollState = rememberScrollState()
+    val collapseSource = rememberCollapseSource(scrollState)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .padding(horizontal = dimens.screenPadding),
-    ) {
-        Spacer(Modifier.height(dimens.gapM))
-        ScreenHeader(title = "Riwayat")
-        EmptyState("Riwayat lengkap segera hadir.")
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Riwayat",
+        modifier = modifier,
+    ) { topInset ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = dimens.screenPadding),
+        ) {
+            Spacer(Modifier.height(topInset))
+            CollapsingLargeTitle("Riwayat", collapseSource)
+            Spacer(Modifier.height(dimens.gapM))
+            EmptyState("Segera hadir.")
+            Spacer(Modifier.height(bottomBarClearance))
+        }
     }
 }

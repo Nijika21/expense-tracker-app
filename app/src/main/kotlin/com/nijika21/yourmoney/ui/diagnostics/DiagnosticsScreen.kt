@@ -1,33 +1,55 @@
 package com.nijika21.yourmoney.ui.diagnostics
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Text
 import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.model.RawNotification
+import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
+import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
+import com.nijika21.yourmoney.ui.components.RowDivider
+import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rememberCollapseSource
+import com.nijika21.yourmoney.ui.components.rowPressable
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
+import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -35,214 +57,236 @@ import java.time.format.DateTimeFormatter
 
 private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM HH:mm:ss")
 
-/**
- * M1's only screen. Its job is not to look like the product — it is to answer
- * three questions while the corpus accumulates:
- *
- *  1. Is capture actually running? (the listener silently dies on OEM skins)
- *  2. Are the guessed package names in `SourceRegistry` the real ones?
- *  3. What do the notification strings actually say, verbatim?
- *
- * Question 3 is the whole reason M1 ships before M3: parsers written against
- * guessed formats are wasted work.
- */
 @Composable
 fun DiagnosticsScreen(
     state: DiagnosticsUiState,
     onOpenListenerSettings: () -> Unit,
     onClearDiscovered: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val listState = rememberLazyListState()
+    val collapseSource = rememberCollapseSource(listState)
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .systemBarsPadding()
-            .padding(horizontal = dimens.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapM),
-    ) {
-        item {
-            Spacer(Modifier.height(dimens.gapL))
-            Text("Diagnostik tangkapan", style = type.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapXs))
-            Text(
-                "M3 — parser jalan. Notifikasi yang belum dikenali muncul di sini.",
-                style = type.rowMeta,
-                color = colors.textMuted,
-            )
-        }
+    var showOtherApps by remember { mutableStateOf(false) }
+    var showIgnored by remember { mutableStateOf(false) }
 
-        item {
-            ListenerStatusCard(
-                enabled = state.listenerEnabled,
-                capturedCount = state.capturedCount,
-                onOpenListenerSettings = onOpenListenerSettings,
-            )
-        }
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Diagnostik",
+        onBack = onBack,
+        modifier = modifier,
+    ) { topInset ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = dimens.screenPadding,
+                end = dimens.screenPadding,
+                top = topInset,
+                bottom = dimens.gapXl,
+            ),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapM),
+        ) {
+            item(key = "title") {
+                CollapsingLargeTitle("Diagnostik", collapseSource)
+            }
 
-        item { LastRunCard(state.lastRun) }
-
-        item { SectionTitle("Sumber yang dipantau") }
-
-        items(SourceRegistry.candidates, key = { it.packageName }) { candidate ->
-            val confirmed = candidate.packageName in state.confirmedCandidates
-            CandidateRow(
-                packageName = candidate.packageName,
-                label = candidate.label,
-                confirmed = confirmed,
-            )
-        }
-
-        if (state.discoveryLeaderboard.isNotEmpty()) {
-            item {
-                SectionTitle("Paket lain yang terlihat")
-                Text(
-                    "Hanya nama paket dan jumlahnya yang disimpan — isi notifikasinya " +
-                        "tidak pernah dibaca atau ditulis. Daftar ini ada untuk " +
-                        "memastikan nama paket di atas benar.",
-                    style = type.caption,
-                    color = colors.textMuted,
+            item(key = "listener_status") {
+                ListenerStatusCard(
+                    enabled = state.listenerEnabled,
+                    capturedCount = state.capturedCount,
+                    onOpenListenerSettings = onOpenListenerSettings,
                 )
             }
-            items(state.discoveryLeaderboard, key = { it.packageName }) { source ->
-                DiscoveredRow(source)
+
+            item(key = "last_run") {
+                LastRunCard(state.lastRun)
             }
-            item {
-                Text(
-                    "Kosongkan daftar",
-                    style = type.label,
-                    color = colors.accentLime,
-                    modifier = Modifier
-                        .clickable(onClick = onClearDiscovered)
-                        .padding(vertical = dimens.gapS),
-                )
+
+            item(key = "sources_header") {
+                Spacer(Modifier.height(dimens.gapS))
+                SectionHeader("Sumber dipantau")
+            }
+
+            item(key = "sources_card") {
+                CardGroup(bordered = false) {
+                    SourceRegistry.candidates.forEachIndexed { idx, candidate ->
+                        if (idx > 0) RowDivider()
+                        val confirmed = candidate.packageName in state.confirmedCandidates
+                        CandidateRow(
+                            packageName = candidate.packageName,
+                            label = candidate.label,
+                            confirmed = confirmed,
+                        )
+                    }
+                }
+            }
+
+            if (state.discoveryLeaderboard.isNotEmpty()) {
+                item(key = "other_apps_toggle") {
+                    Spacer(Modifier.height(dimens.gapS))
+                    CollapsibleHeader(
+                        title = "Aplikasi lain (${state.discoveryLeaderboard.size})",
+                        expanded = showOtherApps,
+                        onToggle = { showOtherApps = !showOtherApps },
+                    )
+                }
+                if (showOtherApps) {
+                    items(state.discoveryLeaderboard, key = { "disc_${it.packageName}" }) { source ->
+                        DiscoveredRow(source)
+                    }
+                    item(key = "clear_discovered") {
+                        Text(
+                            "Kosongkan daftar",
+                            style = type.label.copy(fontWeight = FontWeight.W600),
+                            color = colors.accentLime,
+                            modifier = Modifier
+                                .pressable(shape = shapes.pillInner, onClick = onClearDiscovered)
+                                .padding(horizontal = dimens.gapS, vertical = dimens.gapS),
+                        )
+                    }
+                }
+            }
+
+            item(key = "transaksi_header") {
+                Spacer(Modifier.height(dimens.gapS))
+                SectionHeader("Transaksi (${state.transaksi.size})")
+            }
+
+            if (state.transaksi.isEmpty()) {
+                item(key = "transaksi_empty") {
+                    Text(
+                        "Belum ada transaksi tertangkap.",
+                        style = type.body,
+                        color = colors.textMuted,
+                    )
+                }
+            } else {
+                items(state.transaksi, key = { "tx_${it.raw.id}" }) { row -> RawRow(row.raw, row.signal) }
+            }
+
+            if (state.mungkin.isNotEmpty()) {
+                item(key = "mungkin_header") {
+                    Spacer(Modifier.height(dimens.gapS))
+                    SectionHeader("Mungkin transaksi (${state.mungkin.size})")
+                }
+                items(state.mungkin, key = { "maybe_${it.raw.id}" }) { row -> RawRow(row.raw, row.signal) }
+            }
+
+            if (state.unrecognizedRows.isNotEmpty()) {
+                item(key = "unrec_header") {
+                    Spacer(Modifier.height(dimens.gapS))
+                    SectionHeader("Belum dikenali (${state.unrecognizedRows.size})")
+                }
+                items(state.unrecognizedRows, key = { "unrec_${it.raw.id}" }) { row ->
+                    RawRow(row.raw, row.signal)
+                }
+            }
+
+            if (state.bukan.isNotEmpty()) {
+                item(key = "ignored_toggle") {
+                    Spacer(Modifier.height(dimens.gapS))
+                    CollapsibleHeader(
+                        title = "Diabaikan (${state.bukan.size})",
+                        expanded = showIgnored,
+                        onToggle = { showIgnored = !showIgnored },
+                    )
+                }
+                if (showIgnored) {
+                    items(state.bukan, key = { "ign_${it.raw.id}" }) { row -> RawRow(row.raw, row.signal) }
+                }
             }
         }
-
-        item { SectionTitle("Transaksi (${state.transaksi.size})") }
-
-        if (state.transaksi.isEmpty()) {
-            item {
-                Text(
-                    "Belum ada. Setelah izin aktif, transaksi berikutnya akan muncul di sini.",
-                    style = type.body,
-                    color = colors.textMuted,
-                )
-            }
-        } else {
-            items(state.transaksi, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
-        }
-
-        if (state.mungkin.isNotEmpty()) {
-            item {
-                SectionTitle("Mungkin transaksi (${state.mungkin.size})")
-                Text(
-                    "Ada nominalnya, tapi tidak ada kata yang bilang transaksinya selesai. " +
-                        "Perlu dilihat sendiri.",
-                    style = type.caption,
-                    color = colors.textMuted,
-                )
-            }
-            items(state.mungkin, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
-        }
-
-        if (state.bukan.isNotEmpty()) {
-            item {
-                SectionTitle("Bukan transaksi (${state.bukan.size})")
-                Text(
-                    "Iklan dan notifikasi biasa. Tetap disimpan — filternya cuma perkiraan, " +
-                        "jadi kalau ada yang salah masuk sini, masih bisa dibaca.",
-                    style = type.caption,
-                    color = colors.textMuted,
-                )
-            }
-            items(state.bukan, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
-        }
-
-        if (state.unrecognizedRows.isNotEmpty()) {
-            item {
-                SectionTitle("Belum dikenali (${state.unrecognizedRows.size})")
-                Text(
-                    "Tidak ada parser yang mengenali kata-katanya. Perlu parser baru, atau " +
-                        "notifikasi ini memang bukan transaksi.",
-                    style = type.caption,
-                    color = colors.textMuted,
-                )
-            }
-            items(state.unrecognizedRows, key = { it.raw.id }) { row -> RawRow(row.raw, row.signal) }
-        }
-
-        item {
-            Spacer(Modifier.height(dimens.gapM))
-            Text(
-                "${state.capturedCount} notifikasi tersimpan seluruhnya.",
-                style = type.caption,
-                color = colors.textMuted,
-            )
-        }
-
-        item { Spacer(Modifier.height(dimens.gapXl)) }
     }
 }
 
-/** What the most recent parse sweep did — parser-health only, nothing ledger-facing here. */
+@Composable
+private fun CollapsibleHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = YourMoneyMotion.snappySpringFloat,
+        label = "chevronRot",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.touchTarget)
+            .rowPressable(shape = shapes.controlCompact, onClick = onToggle)
+            .padding(horizontal = dimens.gapXs, vertical = dimens.gapS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title.uppercase(),
+            style = YourMoneyTheme.typography.sectionTitle,
+            color = colors.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        YmIcon(
+            icon = YourMoneyIcons.ChevronRight,
+            tint = colors.textMuted,
+            size = 18.dp,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        )
+    }
+}
+
 @Composable
 private fun LastRunCard(run: ParseRun) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
 
+    val metrics = listOf(
+        "Diproses" to run.parsed,
+        "Digabung transfer" to run.merged,
+        "Dobel otomatis" to run.autoDeduped,
+        "Perlu tinjau" to run.flaggedForReview,
+        "Belum dikenali" to run.unrecognized,
+        "Diabaikan" to run.ignored,
+        "Kedaluwarsa" to run.expired,
+        "Gagal" to run.failed,
+    ).filter { it.second > 0 }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.card, YourMoneyTheme.shapes.card)
-            .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.card)
             .padding(dimens.cardPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.gapS),
     ) {
         Text("Proses terakhir", style = type.rowTitle, color = colors.textPrimary)
-        LastRunLine("Diproses", run.parsed)
-        LastRunLine("Diabaikan", run.ignored)
-        LastRunLine("Belum dikenali", run.unrecognized)
-        LastRunLine("Digabung jadi transfer", run.merged)
-        LastRunLine("Dobel otomatis", run.autoDeduped)
-        LastRunLine("Ditandai untuk ditinjau", run.flaggedForReview)
-        LastRunLine("Kedaluwarsa", run.expired)
-        LastRunLine("Gagal", run.failed)
+        if (metrics.isEmpty() && run.lastError == null) {
+            Text("Belum ada aktivitas.", style = type.rowMeta, color = colors.textMuted)
+        } else {
+            metrics.forEach { (label, value) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(label, style = type.rowMeta, color = colors.textSecondary)
+                    Text("$value", style = type.rowMeta, color = colors.textPrimary)
+                }
+            }
+        }
         run.lastError?.let {
             Text(it, style = type.caption, color = colors.danger)
         }
-    }
-}
-
-@Composable
-private fun LastRunLine(label: String, value: Int) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = type.rowMeta, color = colors.textSecondary)
-        Text("$value", style = type.rowMeta, color = colors.textPrimary)
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Column {
-        Spacer(Modifier.height(YourMoneyTheme.dimens.gapM))
-        Text(
-            text.uppercase(),
-            style = YourMoneyTheme.typography.sectionTitle,
-            color = YourMoneyTheme.colors.textSecondary,
-        )
-        Spacer(Modifier.height(YourMoneyTheme.dimens.gapXs))
     }
 }
 
@@ -255,41 +299,63 @@ private fun ListenerStatusCard(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.card, YourMoneyTheme.shapes.card)
-            .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.card)
+            .background(colors.card, shapes.card)
             .padding(dimens.cardPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.gapS),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(if (enabled) colors.success else colors.danger)
-            Spacer(Modifier.size(dimens.gapS))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                if (enabled) "Akses notifikasi aktif" else "Akses notifikasi MATI",
+                "Akses notifikasi",
                 style = type.rowTitle,
                 color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
             )
+            Box(
+                modifier = Modifier
+                    .background(
+                        if (enabled) colors.pillOtomatisBg else colors.danger.copy(alpha = 0.16f),
+                        shapes.chip,
+                    )
+                    .padding(horizontal = dimens.gapS, vertical = dimens.gapXs),
+            ) {
+                Text(
+                    if (enabled) "Aktif" else "Mati",
+                    style = type.caption.copy(fontWeight = FontWeight.W700),
+                    color = if (enabled) colors.pillOtomatisTeks else colors.danger,
+                )
+            }
         }
         Text(
-            if (enabled) {
-                "$capturedCount notifikasi tersimpan."
-            } else {
-                "Tanpa izin ini aplikasi tidak menangkap apa pun."
-            },
+            if (enabled) "$capturedCount tersimpan" else "Izin belum aktif",
             style = type.rowMeta,
             color = colors.textSecondary,
         )
-        Text(
-            if (enabled) "Buka pengaturan" else "Aktifkan sekarang",
-            style = type.button,
-            color = colors.accentLime,
+        Row(
             modifier = Modifier
-                .clickable(onClick = onOpenListenerSettings)
+                .pressable(shape = shapes.pillInner, onClick = onOpenListenerSettings)
                 .padding(vertical = dimens.gapXs),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (enabled) "Pengaturan" else "Aktifkan",
+                style = type.label.copy(fontWeight = FontWeight.W700),
+                color = colors.accentLime,
+            )
+            Spacer(Modifier.width(dimens.gapXs))
+            YmIcon(
+                icon = YourMoneyIcons.ChevronRight,
+                tint = colors.accentLime,
+                size = 16.dp,
+            )
+        }
     }
 }
 
@@ -302,11 +368,12 @@ private fun CandidateRow(packageName: String, label: String, confirmed: Boolean)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = dimens.gapS),
+            .heightIn(min = dimens.rowMinHeight)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Dot(if (confirmed) colors.success else colors.textMuted)
-        Spacer(Modifier.size(dimens.gapM))
+        Spacer(Modifier.width(dimens.gapM))
         Column(Modifier.weight(1f)) {
             Text(label, style = type.rowTitle, color = colors.textPrimary)
             Text(
@@ -317,9 +384,10 @@ private fun CandidateRow(packageName: String, label: String, confirmed: Boolean)
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(dimens.gapS))
         Text(
-            if (confirmed) "terbukti" else "belum",
-            style = type.caption,
+            if (confirmed) "Aktif" else "Belum",
+            style = type.caption.copy(fontWeight = FontWeight.W600),
             color = if (confirmed) colors.success else colors.textMuted,
         )
     }
@@ -334,7 +402,7 @@ private fun DiscoveredRow(source: DiscoveredSource) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = dimens.gapXs),
+            .padding(horizontal = dimens.gapXs, vertical = dimens.gapXs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -345,7 +413,7 @@ private fun DiscoveredRow(source: DiscoveredSource) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.size(dimens.gapS))
+        Spacer(Modifier.width(dimens.gapS))
         Text("${source.count}", style = type.bodyMoney, color = colors.textMuted)
     }
 }
@@ -356,8 +424,6 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
 
-    // Noise is dimmed rather than hidden, so a misclassified receipt is still
-    // findable — the whole corpus stays readable either way.
     val headerColor = when (signal) {
         CaptureSignal.TRANSAKSI -> colors.accentLime
         CaptureSignal.MUNGKIN -> colors.warning
@@ -367,8 +433,7 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface, YourMoneyTheme.shapes.cardSmall)
-            .border(dimens.hairline, colors.border, YourMoneyTheme.shapes.cardSmall)
+            .background(colors.card, YourMoneyTheme.shapes.controlCompact)
             .padding(dimens.cardPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
     ) {
@@ -393,8 +458,6 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
         raw.text?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = type.body, color = colors.textSecondary)
         }
-        // bigText is where BCA puts the amount often enough that hiding it
-        // would defeat the point of the corpus. Shown verbatim, never trimmed.
         raw.bigText?.takeIf { it.isNotBlank() && it != raw.text }?.let {
             Text(it, style = type.rowMeta, color = colors.textMuted)
         }

@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,20 +25,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
+import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SecondaryButton
-import com.nijika21.yourmoney.ui.components.TextAction
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
 /**
- * Screen 03 — Pengingat Malam (`docs/design-handoff/03-pengingat-malam.html`).
+ * Screen 03 — Pengingat Malam.
  * Shown when the user taps the ongoing silent notification or opens a pending day.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,6 +58,8 @@ fun PengingatMalamScreen(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val haptics = YourMoneyTheme.haptics
 
     Column(
         modifier = modifier
@@ -65,15 +70,24 @@ fun PengingatMalamScreen(
             .padding(horizontal = dimens.screenPadding),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = dimens.gapS),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = dimens.gapS),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextAction("Tutup", onClick = onTutup)
+            Box(
+                modifier = Modifier
+                    .size(dimens.touchTarget)
+                    .pressable(shape = shapes.controlCompact, onClick = onTutup),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(YourMoneyIcons.Close, tint = colors.textPrimary)
+            }
             Spacer(Modifier.weight(1f))
             if (!state.isToday) {
                 Text(
                     state.activeDateLabel,
-                    style = type.caption,
+                    style = type.label,
                     color = colors.accentLime,
                 )
             }
@@ -89,13 +103,13 @@ fun PengingatMalamScreen(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .background(colors.accentLime, RoundedCornerShape(14.dp)),
+                    .background(colors.accentLime, shapes.segmentTrack),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "Y",
-                    style = type.titleMoney.copy(fontWeight = FontWeight.W800),
-                    color = colors.accentLimeInk,
+                YmIcon(
+                    icon = YourMoneyIcons.Bell,
+                    tint = colors.accentLimeInk,
+                    size = 24.dp,
                 )
             }
 
@@ -105,18 +119,10 @@ fun PengingatMalamScreen(
                 if (state.isToday) {
                     "Ada pengeluaran tunai hari ini?"
                 } else {
-                    "Ada pengeluaran tunai pada ${state.activeDateLabel}?"
+                    "Ada pengeluaran tunai ${state.activeDateLabel}?"
                 },
                 style = type.screenTitle,
                 color = colors.textPrimary,
-            )
-
-            Spacer(Modifier.height(dimens.gapS))
-
-            Text(
-                "Yang online sudah tercatat sendiri. Tinggal yang tunai.",
-                style = type.body,
-                color = colors.textSecondary,
             )
 
             state.overdueBanner?.let { banner ->
@@ -125,7 +131,7 @@ fun PengingatMalamScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressable(
-                            shape = YourMoneyTheme.shapes.cardSmall,
+                            shape = shapes.controlCompact,
                             fill = colors.hintNonTunaiBg,
                             onClick = onOpenAntrean,
                         )
@@ -138,10 +144,11 @@ fun PengingatMalamScreen(
                         color = colors.hintNonTunaiTeks,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        "Lihat \u2192",
-                        style = type.caption,
-                        color = colors.hintNonTunaiTeks,
+                    Spacer(Modifier.width(dimens.gapS))
+                    YmIcon(
+                        icon = YourMoneyIcons.ChevronRight,
+                        tint = colors.hintNonTunaiTeks,
+                        size = 18.dp,
                     )
                 }
             }
@@ -149,26 +156,22 @@ fun PengingatMalamScreen(
             Spacer(Modifier.height(dimens.gapXl))
 
             PrimaryButton(
-                text = "Catat sekarang",
+                text = "Catat",
                 onClick = onCatatSekarang,
-                shape = YourMoneyTheme.shapes.ctaLime,
+                shape = shapes.ctaLime,
             )
 
             Spacer(Modifier.height(dimens.gapM))
 
             SecondaryButton(
-                text = if (state.isToday) {
-                    "Tidak ada pengeluaran tunai hari ini"
-                } else {
-                    "Tidak ada pengeluaran tunai"
-                },
+                text = "Tidak ada",
                 onClick = onTidakAdaPengeluaran,
             )
 
             Spacer(Modifier.height(dimens.gapL))
 
             Text(
-                "Ingatkan lagi nanti",
+                "Tunda",
                 style = type.caption,
                 color = colors.textSecondary,
             )
@@ -184,33 +187,26 @@ fun PengingatMalamScreen(
                         color = colors.textPrimary,
                         modifier = Modifier
                             .pressable(
-                                shape = YourMoneyTheme.shapes.chip,
+                                shape = shapes.chip,
                                 fill = colors.card,
                                 border = colors.borderStrong,
-                                onClick = { onSnooze(minutes) },
+                                onClick = {
+                                    haptics.confirm()
+                                    onSnooze(minutes)
+                                },
                             )
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
                     )
                 }
             }
 
             Spacer(Modifier.height(dimens.gapL))
         }
-
-        Text(
-            "HP bergetar tanpa suara sampai pertanyaan ini dijawab. Notifikasinya tidak bisa digeser.",
-            style = type.caption,
-            color = colors.textMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = dimens.gapL),
-        )
     }
 }
 
 /**
- * Screen 11 — Konfirmasi Nol (`docs/design-handoff/11-konfirmasi-nol.html`).
+ * Screen 11 — Konfirmasi Nol.
  */
 @Composable
 fun KonfirmasiNolScreen(
@@ -223,6 +219,8 @@ fun KonfirmasiNolScreen(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val haptics = YourMoneyTheme.haptics
 
     Column(
         modifier = modifier
@@ -233,10 +231,19 @@ fun KonfirmasiNolScreen(
             .padding(horizontal = dimens.screenPadding),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = dimens.gapS),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = dimens.gapS),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextAction("\u2190 Kembali", onClick = onKembali)
+            Box(
+                modifier = Modifier
+                    .size(dimens.touchTarget)
+                    .pressable(shape = shapes.controlCompact, onClick = onKembali),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(YourMoneyIcons.ArrowBack, tint = colors.textPrimary)
+            }
         }
 
         Column(
@@ -247,9 +254,9 @@ fun KonfirmasiNolScreen(
         ) {
             Text(
                 if (state.isToday) {
-                    "Hari ini benar-benar nol pengeluaran tunai?"
+                    "Yakin Rp0 tunai hari ini?"
                 } else {
-                    "${state.activeDateLabel} benar-benar nol pengeluaran tunai?"
+                    "Yakin Rp0 tunai ${state.activeDateLabel}?"
                 },
                 style = type.screenTitle,
                 color = colors.textPrimary,
@@ -258,21 +265,21 @@ fun KonfirmasiNolScreen(
             Spacer(Modifier.height(dimens.gapS))
 
             Text(
-                "Coba ingat sebentar \u2014 parkir, jajan, ongkos, kembalian yang kepakai.",
+                "Parkir, jajan, ongkos?",
                 style = type.body,
                 color = colors.textSecondary,
             )
 
             Spacer(Modifier.height(dimens.gapL))
 
-            CardGroup {
+            CardGroup(bordered = false) {
                 SummaryLine(
-                    label = if (state.isToday) "Tunai keluar hari ini" else "Tunai keluar",
+                    label = "Tunai keluar",
                     value = state.cashKeluarActiveDay,
                 )
                 RowDivider()
                 SummaryLine(
-                    label = "Saldo Tunai tetap",
+                    label = "Saldo tunai",
                     value = state.saldoTunai,
                 )
             }
@@ -280,33 +287,28 @@ fun KonfirmasiNolScreen(
             Spacer(Modifier.height(dimens.gapXl))
 
             PrimaryButton(
-                text = "Ada, saya mau catat",
+                text = "Ada, catat",
                 onClick = onAdaSayaMauCatat,
-                shape = YourMoneyTheme.shapes.ctaLime,
+                shape = shapes.ctaLime,
             )
 
             Spacer(Modifier.height(dimens.gapM))
 
             SecondaryButton(
-                text = "Ya, tandai nol",
-                onClick = onYaTandaiNol,
+                text = "Ya, Rp0",
+                onClick = {
+                    haptics.confirm()
+                    onYaTandaiNol()
+                },
             )
-        }
 
-        Text(
-            "Hari yang ditandai nol tetap terlihat di riwayat, jadi bisa diperbaiki kalau ternyata salah.",
-            style = type.caption,
-            color = colors.textMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = dimens.gapL),
-        )
+            Spacer(Modifier.height(dimens.gapL))
+        }
     }
 }
 
 /**
- * Screen 12 — Antrean Hari Tertunggak (`docs/design-handoff/12-antrean-tertunggak.html`).
+ * Screen 12 — Antrean Hari Tertunggak.
  */
 @Composable
 fun AntreanTertunggakScreen(
@@ -320,50 +322,40 @@ fun AntreanTertunggakScreen(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    val scrollState = rememberScrollState()
+    val collapseSource = rememberCollapseSource(scrollState)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = dimens.screenPadding),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = dimens.gapS),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextAction("\u2190 Kembali", onClick = onKembali)
-        }
-
+    CollapsingScreenScaffold(
+        collapseSource = collapseSource,
+        title = "Belum dijawab",
+        onBack = onKembali,
+        modifier = modifier,
+    ) { topInset ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = dimens.screenPadding),
         ) {
-            Spacer(Modifier.height(dimens.gapS))
-            Text("Belum dijawab", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(topInset))
+            CollapsingLargeTitle("Belum dijawab", collapseSource)
             Spacer(Modifier.height(dimens.gapXs))
             Text(
                 if (state.pendingCount == 0) {
-                    "Semua hari sudah beres dijawab."
+                    "Semua beres."
                 } else {
-                    "${state.pendingCount} hari menunggu jawaban"
+                    "${state.pendingCount} hari menunggu"
                 },
                 style = type.rowTitle,
                 color = if (state.pendingCount > 0) colors.warning else colors.success,
-            )
-            Spacer(Modifier.height(dimens.gapXs))
-            Text(
-                "Antrean ini ditagih tiap hari jam ${state.reminderTime} sampai habis. Boleh dijawab satu-satu.",
-                style = type.caption,
-                color = colors.textSecondary,
             )
 
             Spacer(Modifier.height(dimens.gapL))
 
             if (state.queueRows.isNotEmpty()) {
-                CardGroup(shape = shapes.cardList) {
+                CardGroup(bordered = false) {
                     val last = state.queueRows.lastIndex
                     state.queueRows.forEachIndexed { index, row ->
                         if (index > 0) RowDivider()
@@ -376,7 +368,7 @@ fun AntreanTertunggakScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 60.dp)
+                                .heightIn(min = dimens.rowMinHeight)
                                 .let {
                                     if (row.pending) {
                                         it.rowPressable(shape = rowShape) { onJawabHari(row.isoDate) }
@@ -393,23 +385,31 @@ fun AntreanTertunggakScreen(
                                     style = type.rowTitle,
                                     color = if (row.pending) colors.textPrimary else colors.textSecondary,
                                 )
-                                Text(
-                                    row.subtitle,
-                                    style = type.rowMeta,
-                                    color = if (row.pending) colors.warning else colors.textMuted,
-                                )
+                                if (row.subtitle.isNotBlank()) {
+                                    Text(
+                                        row.subtitle,
+                                        style = type.rowMeta,
+                                        color = if (row.pending) colors.warning else colors.textMuted,
+                                    )
+                                }
                             }
                             if (row.pending) {
                                 Text(
-                                    "Jawab \u2192",
+                                    "Jawab",
                                     style = type.label.copy(fontWeight = FontWeight.W600),
                                     color = colors.accentLime,
                                 )
+                                Spacer(Modifier.width(dimens.gapXs))
+                                YmIcon(
+                                    icon = YourMoneyIcons.ChevronRight,
+                                    tint = colors.accentLime,
+                                    size = 16.dp,
+                                )
                             } else {
-                                Text(
-                                    "\u2713",
-                                    style = type.rowTitle,
-                                    color = colors.success,
+                                YmIcon(
+                                    icon = YourMoneyIcons.Check,
+                                    tint = colors.success,
+                                    size = 18.dp,
                                 )
                             }
                         }
@@ -417,25 +417,16 @@ fun AntreanTertunggakScreen(
                 }
             }
 
-            Spacer(Modifier.height(dimens.gapL))
-
             if (state.pendingCount > 0) {
+                Spacer(Modifier.height(dimens.gapL))
                 PrimaryButton(
-                    text = "Mulai dari hari ini",
+                    text = "Jawab sekarang",
                     onClick = onMulaiDariHariIni,
                     shape = shapes.ctaLime,
                 )
             }
 
-            Spacer(Modifier.height(dimens.gapM))
-            Text(
-                "Hari yang sudah lewat 7 hari ditutup otomatis dan ditandai tidak tercatat.",
-                style = type.caption,
-                color = colors.textMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(dimens.gapL))
+            Spacer(Modifier.height(dimens.gapXl))
         }
     }
 }
@@ -444,10 +435,12 @@ fun AntreanTertunggakScreen(
 private fun SummaryLine(label: String, value: String) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = YourMoneyTheme.dimens.cardPadding, vertical = YourMoneyTheme.dimens.gapM),
+            .heightIn(min = dimens.rowMinHeight)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = type.label, color = colors.textSecondary, modifier = Modifier.weight(1f))
