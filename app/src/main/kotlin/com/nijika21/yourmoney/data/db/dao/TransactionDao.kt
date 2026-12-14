@@ -60,7 +60,7 @@ interface TransactionDao {
     )
     suspend fun betweenOnce(from: Long, until: Long): List<TransactionEntity>
 
-    /** Filtered Paging 3 source for multi-day Riwayat with optional wallet, jenis, and text search. */
+    /** Filtered Paging 3 source for multi-day Riwayat with optional wallet, jenis, text search, and sort. */
     @Query(
         """
         SELECT * FROM `transaction`
@@ -69,7 +69,13 @@ interface TransactionDao {
           AND (:walletId IS NULL OR walletId = :walletId OR walletTujuanId = :walletId)
           AND (:jenis IS NULL OR jenis = :jenis)
           AND (:query IS NULL OR keterangan LIKE '%' || :query || '%' ESCAPE '\' OR catatan LIKE '%' || :query || '%' ESCAPE '\')
-        ORDER BY waktu DESC, id ASC
+        ORDER BY
+          CASE WHEN :sortBy = 'TERBARU'  THEN waktu END DESC,
+          CASE WHEN :sortBy = 'TERLAMA'  THEN waktu END ASC,
+          CASE WHEN :sortBy = 'TERBESAR' THEN nominal END DESC,
+          CASE WHEN :sortBy = 'TERKECIL' THEN nominal END ASC,
+          waktu DESC,
+          id ASC
         """,
     )
     fun pagingFiltered(
@@ -78,6 +84,7 @@ interface TransactionDao {
         walletId: String?,
         jenis: String?,
         query: String?,
+        sortBy: String = "TERBARU",
     ): PagingSource<Int, TransactionEntity>
 
     /** Today's `[from, until)` rows plus future-dated MANUAL entries. */

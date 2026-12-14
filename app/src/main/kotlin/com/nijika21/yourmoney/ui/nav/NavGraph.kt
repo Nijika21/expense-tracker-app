@@ -300,8 +300,10 @@ fun YourMoneyNavGraph(
                             onSelectPeriod = riwayatViewModel::setPeriod,
                             onStepPeriod = riwayatViewModel::stepPeriod,
                             onQueryChange = riwayatViewModel::setQuery,
-                            onToggleWallet = riwayatViewModel::toggleWallet,
-                            onToggleJenis = riwayatViewModel::toggleJenis,
+                            onSelectWallet = riwayatViewModel::selectWallet,
+                            onSelectJenis = riwayatViewModel::selectJenis,
+                            onSelectSort = riwayatViewModel::setSort,
+                            onResetFilters = riwayatViewModel::resetFilters,
                             onTransactionClick = sheetViewModel::open,
                             onOpenMonthlySummary = { ym ->
                                 navController.navigate(Destination.ringkasanBulanan(ym)) { launchSingleTop = true }
@@ -687,7 +689,7 @@ fun YourMoneyNavGraph(
 
     // Full-screen lock overlay above the kept-alive NavHost so tab/scroll/SAF state is preserved across locks.
     if (lockedGate != null) {
-        BackHandler(enabled = true) {
+        BackHandler(enabled = lockOverlay != LockOverlayScreen.PIN) {
             if (lockOverlay == LockOverlayScreen.RESET_PIN) {
                 lockOverlay = LockOverlayScreen.RECOVERY
             } else if (lockOverlay == LockOverlayScreen.RECOVERY) {

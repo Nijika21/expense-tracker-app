@@ -11,6 +11,7 @@ import com.nijika21.yourmoney.data.security.SecurityStore
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.TransactionSort
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
@@ -68,6 +69,7 @@ data class RiwayatUiState(
     val query: String = "",
     val selectedWalletId: String? = null,
     val selectedJenis: Jenis? = null,
+    val sort: TransactionSort = TransactionSort.TERBARU,
     val wallets: List<WalletChoice> = emptyList(),
     val masuk: String = Rupiah.grouped(0),
     val keluar: String = Rupiah.grouped(0),
@@ -75,13 +77,17 @@ data class RiwayatUiState(
     val selisihPositive: Boolean = true,
     val keluarNonTunai: String = Rupiah.grouped(0),
     val keluarTunai: String = Rupiah.grouped(0),
-)
+) {
+    val hasActiveFilterOrSort: Boolean
+        get() = selectedWalletId != null || selectedJenis != null || sort != TransactionSort.TERBARU
+}
 
 private data class RiwayatQuery(
     val period: RiwayatPeriod,
     val offset: Int,
     val walletId: String?,
     val jenis: Jenis?,
+    val sort: TransactionSort,
     val query: String,
 )
 
@@ -96,18 +102,29 @@ class RiwayatViewModel @Inject constructor(
     private val periodOffset = MutableStateFlow(0)
     private val selectedWalletId = MutableStateFlow<String?>(null)
     private val selectedJenis = MutableStateFlow<Jenis?>(null)
+    private val sort = MutableStateFlow(TransactionSort.TERBARU)
     private val searchQuery = MutableStateFlow("")
 
     @OptIn(FlowPreview::class)
     private val debouncedQuery = searchQuery.debounce(180)
 
-    private val filterFlow: Flow<RiwayatQuery> = combine(
+    private val baseFilterFlow: Flow<RiwayatQuery> = combine(
         period,
         periodOffset,
         selectedWalletId,
         selectedJenis,
+        sort,
+    ) { p, off, w, j, s -> RiwayatQuery(p, off, w, j, s, "") }
+
+    private val filterFlow: Flow<RiwayatQuery> = combine(
+        baseFilterFlow,
         debouncedQuery,
-    ) { p, off, w, j, q -> RiwayatQuery(p, off, w, j, q) }
+    ) { base, q -> base.copy(query = q) }
+
+    private val uiFilterFlow: Flow<RiwayatQuery> = combine(
+        baseFilterFlow,
+        searchQuery,
+    ) { base, q -> base.copy(query = q) }
 
     private val walletsFlow = ledger.observeWallets()
 
@@ -124,9 +141,7 @@ class RiwayatViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<RiwayatUiState> = combine(
-        combine(period, periodOffset, selectedWalletId, selectedJenis, searchQuery) { p, off, w, j, q ->
-            RiwayatQuery(p, off, w, j, q)
-        },
+        uiFilterFlow,
         walletsFlow,
         periodTransactions,
         securityStore.dismissedBannerMonth,
@@ -167,7 +182,7 @@ class RiwayatViewModel @Inject constructor(
         val showBanner = today.dayOfMonth <= 7 && dismissedMonth != prevIso
         val prevLabel = if (showBanner) {
             val name = prevMonth.format(MONTH_ONLY).replaceFirstChar { it.uppercase(ID_LOCALE) }
-            "Ringkasan $name siap"
+            "Ringkasan $name tersedia"
         } else {
             null
         }
@@ -182,6 +197,7 @@ class RiwayatViewModel @Inject constructor(
             query = filter.query,
             selectedWalletId = filter.walletId,
             selectedJenis = filter.jenis,
+            sort = filter.sort,
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             masuk = Rupiah.grouped(totals.masuk),
             keluar = Rupiah.grouped(totals.keluar),
@@ -206,37 +222,46 @@ class RiwayatViewModel @Inject constructor(
         val today = time.today()
         val zone = time.zone()
         val bounds = resolveBounds(filter.period, filter.offset, today, zone)
+        val byDate = filter.sort == TransactionSort.TERBARU || filter.sort == TransactionSort.TERLAMA
+
         ledger.observePagedFiltered(
             from = bounds.fromMillis,
             until = bounds.untilMillis,
             walletId = filter.walletId,
             jenis = filter.jenis,
             query = filter.query,
+            sort = filter.sort,
         ).map { pagingData ->
-            pagingData
-                .map { tx ->
-                    val txDate = LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
-                    val wLabel = if (tx.jenis == Jenis.PINDAH_DOMPET && tx.walletTujuanId != null) {
-                        "${walletNames[tx.walletId] ?: tx.walletId} \u2192 ${walletNames[tx.walletTujuanId] ?: tx.walletTujuanId}"
-                    } else {
-                        walletNames[tx.walletId] ?: tx.walletId
-                    }
-                    RiwayatListItem.Row(
-                        tx = TxRowUi(
-                            id = tx.id,
-                            keterangan = displayKeterangan(tx.keterangan, tx.jenis),
-                            walletAndTime = "$wLabel · ${formatClock(tx.waktu, zone)}",
-                            catatan = tx.catatan,
-                            amount = formatRowAmount(tx.jenis, tx.nominal),
-                            jenis = tx.jenis,
-                            diedit = tx.editedAt != null,
-                            dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone),
-                            biayaBadge = tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.grouped(it)}" },
-                        ),
-                        dayKey = txDate.toString(),
-                    )
+            val mapped = pagingData.map { tx ->
+                val txDate = LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
+                val wLabel = if (tx.jenis == Jenis.PINDAH_DOMPET && tx.walletTujuanId != null) {
+                    "${walletNames[tx.walletId] ?: tx.walletId} \u2192 ${walletNames[tx.walletTujuanId] ?: tx.walletTujuanId}"
+                } else {
+                    walletNames[tx.walletId] ?: tx.walletId
                 }
-                .insertSeparators { before, after ->
+                val timePart = if (byDate) {
+                    formatClock(tx.waktu, zone)
+                } else {
+                    "${txDate.format(DAY_NUM)}, ${formatClock(tx.waktu, zone)}"
+                }
+                RiwayatListItem.Row(
+                    tx = TxRowUi(
+                        id = tx.id,
+                        keterangan = displayKeterangan(tx.keterangan, tx.jenis),
+                        walletAndTime = "$wLabel · $timePart",
+                        catatan = tx.catatan,
+                        amount = formatRowAmount(tx.jenis, tx.nominal),
+                        jenis = tx.jenis,
+                        diedit = tx.editedAt != null,
+                        dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone),
+                        biayaBadge = tx.biayaAdmin.takeIf { it > 0L }?.let { "Biaya ${Rupiah.grouped(it)}" },
+                    ),
+                    dayKey = txDate.toString(),
+                )
+            }
+            // Day headers are only inserted for chronological sorts to prevent duplicate LazyColumn keys.
+            if (byDate) {
+                mapped.insertSeparators { before, after ->
                     if (after == null) return@insertSeparators null
                     if (before == null || before.dayKey != after.dayKey) {
                         val date = LocalDate.parse(after.dayKey)
@@ -247,6 +272,9 @@ class RiwayatViewModel @Inject constructor(
                         null
                     }
                 }
+            } else {
+                mapped.map<RiwayatListItem.Row, RiwayatListItem> { it }
+            }
         }
     }.cachedIn(viewModelScope)
 
@@ -265,12 +293,23 @@ class RiwayatViewModel @Inject constructor(
         searchQuery.value = value
     }
 
-    fun toggleWallet(walletId: String?) {
-        selectedWalletId.value = if (selectedWalletId.value == walletId) null else walletId
+    fun selectWallet(walletId: String?) {
+        selectedWalletId.value = if (walletId != null && selectedWalletId.value == walletId) null else walletId
     }
 
-    fun toggleJenis(jenis: Jenis?) {
-        selectedJenis.value = if (selectedJenis.value == jenis) null else jenis
+    fun selectJenis(jenis: Jenis?) {
+        selectedJenis.value = if (jenis != null && selectedJenis.value == jenis) null else jenis
+    }
+
+    fun setSort(newSort: TransactionSort) {
+        sort.value = newSort
+    }
+
+    fun resetFilters(clearQuery: Boolean = false) {
+        selectedWalletId.value = null
+        selectedJenis.value = null
+        sort.value = TransactionSort.TERBARU
+        if (clearQuery) searchQuery.value = ""
     }
 
     fun dismissMonthlyBanner(yearMonthIso: String) {

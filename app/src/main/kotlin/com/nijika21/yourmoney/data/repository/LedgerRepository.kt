@@ -18,6 +18,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.TransactionSort
 import com.nijika21.yourmoney.domain.model.Wallet
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
@@ -102,6 +103,7 @@ class LedgerRepository {
         walletId: String?,
         jenis: Jenis?,
         query: String?,
+        sort: TransactionSort = TransactionSort.TERBARU,
     ): Flow<PagingData<Transaction>> = Pager(
         config = PagingConfig(pageSize = 30, enablePlaceholders = false),
         pagingSourceFactory = {
@@ -115,6 +117,7 @@ class LedgerRepository {
                 walletId = walletId,
                 jenis = jenis?.name,
                 query = escapedQuery,
+                sortBy = sort.name,
             )
         },
     ).flow.map { page -> page.map { it.toDomain() } }
