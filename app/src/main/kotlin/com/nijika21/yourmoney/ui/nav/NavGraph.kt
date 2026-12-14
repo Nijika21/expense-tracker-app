@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -142,6 +143,7 @@ fun YourMoneyNavGraph(
     val context = LocalContext.current
 
     var lockOverlay by rememberSaveable { mutableStateOf(LockOverlayScreen.PIN) }
+    var hasUnlockedOnce by rememberSaveable { mutableStateOf(false) }
 
     // Pre-onboarding gates render exclusively before any ledger UI exists.
     when (gateState) {
@@ -190,7 +192,9 @@ fun YourMoneyNavGraph(
     val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(gateState) {
-        if (gateState is AppGateState.Locked) {
+        if (gateState is AppGateState.Unlocked) {
+            hasUnlockedOnce = true
+        } else if (gateState is AppGateState.Locked) {
             lockOverlay = LockOverlayScreen.PIN
             backupViewModel.clearSensitiveState()
             securityViewModel.refreshAll()
@@ -215,8 +219,17 @@ fun YourMoneyNavGraph(
             fadeOut(tween(240))
     }
 
+    val lockedGate = gateState as? AppGateState.Locked
+
     Box(modifier.fillMaxSize()) {
-    NavHost(
+        // Defer NavHost creation until first unlock; clear semantics when re-locked so no ledger data leaks.
+        if (hasUnlockedOnce) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (lockedGate != null) Modifier.clearAndSetSemantics {} else Modifier),
+            ) {
+                NavHost(
         navController = navController,
         startDestination = Destination.MAIN,
         enterTransition = { EnterTransition.None },
@@ -669,9 +682,10 @@ fun YourMoneyNavGraph(
             )
         }
     }
+            }
+        }
 
     // Full-screen lock overlay above the kept-alive NavHost so tab/scroll/SAF state is preserved across locks.
-    val lockedGate = gateState as? AppGateState.Locked
     if (lockedGate != null) {
         BackHandler(enabled = true) {
             if (lockOverlay == LockOverlayScreen.RESET_PIN) {
