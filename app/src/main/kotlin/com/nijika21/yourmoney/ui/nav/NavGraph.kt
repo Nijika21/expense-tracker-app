@@ -37,7 +37,14 @@ import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
 import com.nijika21.yourmoney.ui.home.HomeViewModel
 import com.nijika21.yourmoney.ui.lainnya.LainnyaScreen
+import com.nijika21.yourmoney.ui.reminder.AntreanTertunggakScreen
+import com.nijika21.yourmoney.ui.reminder.KonfirmasiNolScreen
+import com.nijika21.yourmoney.ui.reminder.PengaturanPengingatScreen
+import com.nijika21.yourmoney.ui.reminder.PengingatMalamScreen
+import com.nijika21.yourmoney.ui.reminder.ReminderPromptViewModel
+import com.nijika21.yourmoney.ui.reminder.ReminderSettingsViewModel
 import com.nijika21.yourmoney.ui.riwayat.RiwayatScreen
+import java.time.LocalDate
 
 /**
  * Routes as plain constants — [CATAT] is the one exception, carrying the
@@ -68,29 +75,49 @@ object Destination {
      * infrastructure. Optional and query-style so the bare FAB entry point
      * ([catat] with no argument) still matches the same route.
      */
-    const val CATAT = "$CATAT_BASE?unmatchedId={unmatchedId}"
+    const val CATAT = "$CATAT_BASE?unmatchedId={unmatchedId}&dateEpochDay={dateEpochDay}"
     const val DIAGNOSTICS = "diagnostics"
+    const val REMINDER_PROMPT = "reminder_prompt"
+    const val REMINDER_KONFIRMASI_NOL = "reminder_konfirmasi_nol"
+    const val REMINDER_QUEUE = "reminder_queue"
+    const val REMINDER_SETTINGS = "reminder_settings"
 
-    fun catat(unmatchedId: String? = null): String =
-        if (unmatchedId == null) CATAT_BASE else "$CATAT_BASE?unmatchedId=$unmatchedId"
+    fun catat(unmatchedId: String? = null, dateEpochDay: Long? = null): String {
+        val params = buildList {
+            if (!unmatchedId.isNullOrBlank()) add("unmatchedId=$unmatchedId")
+            if (dateEpochDay != null && dateEpochDay > 0L) add("dateEpochDay=$dateEpochDay")
+        }
+        return if (params.isEmpty()) CATAT_BASE else "$CATAT_BASE?${params.joinToString("&")}"
+    }
 
     val bottomNavRoutes = setOf(HOME, RIWAYAT, DOMPET, LAINNYA)
 }
 
-/**
- * [onOpenListenerSettings] is passed in rather than owned by a ViewModel:
- * launching Settings needs a real Activity context, and routing it through the
- * application context would mean FLAG_ACTIVITY_NEW_TASK plus a task-stack quirk
- * on return, for one button.
- */
 @Composable
 fun YourMoneyNavGraph(
     onOpenListenerSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit = {},
+    onOpenUsageAccessSettings: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    openReminderSignal: Int = 0,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // Shared across Lainnya, Prompt (03), Konfirmasi Nol (11), and Antrean (12)
+    // so tapping an overdue day keeps the selected date synchronized across screens.
+    val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
+    val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openReminderSignal) {
+        if (openReminderSignal > 0) {
+            navController.navigate(Destination.REMINDER_PROMPT) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         NavHost(
@@ -172,7 +199,103 @@ fun YourMoneyNavGraph(
             }
 
             composable(Destination.LAINNYA) {
-                LainnyaScreen()
+                LainnyaScreen(
+                    reminderTime = reminderPromptState.reminderTime,
+                    pendingDaysCount = reminderPromptState.pendingCount,
+                    onOpenReminderSettings = { navController.navigate(Destination.REMINDER_SETTINGS) },
+                    onOpenReminderQueue = { navController.navigate(Destination.REMINDER_QUEUE) },
+                    onOpenReminderPrompt = { navController.navigate(Destination.REMINDER_PROMPT) },
+                    onOpenDiagnostics = { navController.navigate(Destination.DIAGNOSTICS) },
+                )
+            }
+
+            composable(Destination.REMINDER_PROMPT) {
+                PengingatMalamScreen(
+                    state = reminderPromptState,
+                    onCatatSekarang = {
+                        val epochDay = runCatching {
+                            LocalDate.parse(reminderPromptState.activeIsoDate).toEpochDay()
+                        }.getOrNull()
+                        navController.navigate(Destination.catat(dateEpochDay = epochDay))
+                    },
+                    onTidakAdaPengeluaran = {
+                        navController.navigate(Destination.REMINDER_KONFIRMASI_NOL)
+                    },
+                    onSnooze = { minutes ->
+                        reminderPromptViewModel.snooze(minutes) {
+                            navController.popBackStack()
+                        }
+                    },
+                    onOpenAntrean = {
+                        navController.navigate(Destination.REMINDER_QUEUE)
+                    },
+                    onTutup = { navController.popBackStack() },
+                )
+            }
+
+            composable(Destination.REMINDER_KONFIRMASI_NOL) {
+                KonfirmasiNolScreen(
+                    state = reminderPromptState,
+                    onAdaSayaMauCatat = {
+                        val epochDay = runCatching {
+                            LocalDate.parse(reminderPromptState.activeIsoDate).toEpochDay()
+                        }.getOrNull()
+                        navController.navigate(Destination.catat(dateEpochDay = epochDay)) {
+                            popUpTo(Destination.REMINDER_KONFIRMASI_NOL) { inclusive = true }
+                        }
+                    },
+                    onYaTandaiNol = {
+                        reminderPromptViewModel.markNol { hasMore ->
+                            if (hasMore) {
+                                navController.popBackStack()
+                            } else {
+                                navController.popBackStack(Destination.HOME, inclusive = false)
+                            }
+                        }
+                    },
+                    onKembali = { navController.popBackStack() },
+                )
+            }
+
+            composable(Destination.REMINDER_QUEUE) {
+                AntreanTertunggakScreen(
+                    state = reminderPromptState,
+                    onJawabHari = { isoDate ->
+                        reminderPromptViewModel.selectDate(isoDate)
+                        navController.navigate(Destination.REMINDER_PROMPT)
+                    },
+                    onMulaiDariHariIni = {
+                        reminderPromptState.queueRows.firstOrNull { it.pending }?.let {
+                            reminderPromptViewModel.selectDate(it.isoDate)
+                        }
+                        navController.navigate(Destination.REMINDER_PROMPT)
+                    },
+                    onKembali = { navController.popBackStack() },
+                )
+            }
+
+            composable(Destination.REMINDER_SETTINGS) {
+                val vm: ReminderSettingsViewModel = hiltViewModel()
+                val settingsState by vm.uiState.collectAsStateWithLifecycle()
+
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    vm.refreshPermissions()
+                }
+
+                PengaturanPengingatScreen(
+                    state = settingsState,
+                    onSetTime = vm::setReminderTime,
+                    onSetVibrateMax = vm::setVibrateMaxMinutes,
+                    onSetRepeatInterval = vm::setRepeatIntervalMinutes,
+                    onSetSnoozePreset = vm::setSnoozePreset,
+                    onToggleBlacklist = vm::toggleBlacklist,
+                    onOpenAntrean = { navController.navigate(Destination.REMINDER_QUEUE) },
+                    onTestReminder = vm::testReminderNow,
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                    onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                    onOpenNotificationSettings = onOpenNotificationSettings,
+                    onKembali = { navController.popBackStack() },
+                )
             }
 
             composable(
@@ -181,6 +304,10 @@ fun YourMoneyNavGraph(
                     navArgument("unmatchedId") {
                         type = NavType.StringType
                         defaultValue = ""
+                    },
+                    navArgument("dateEpochDay") {
+                        type = NavType.LongType
+                        defaultValue = -1L
                     },
                 ),
                 // The NavHost-level None is deliberate for *tab* switches — this is

@@ -1,15 +1,22 @@
 package com.nijika21.yourmoney.ui.cashentry
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.repository.ReminderRepository
+import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatDate
 import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -142,7 +149,11 @@ data class CatatUiState(
  */
 @HiltViewModel
 class CatatViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val ledger: LedgerRepository,
+    private val reminderRepository: ReminderRepository,
+    private val reminderSettingsRepository: ReminderSettingsRepository,
+    private val reminderScheduler: ReminderScheduler,
     private val time: TimeProvider,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -192,6 +203,13 @@ class CatatViewModel @Inject constructor(
      * are ever unmatched (§3.5), so nothing else reaches this branch.
      */
     init {
+        val prefillDay = savedState.get<Long>(KEY_PREFILL_DAY) ?: -1L
+        if (prefillDay > 0L) {
+            savedState[KEY_TANGGAL] = prefillDay
+            savedState[KEY_WALLET] = WalletIds.TUNAI
+            savedState[KEY_JENIS] = Jenis.KELUAR.name
+            savedState[KEY_PREFILL_DAY] = -1L
+        }
         val unmatchedId = savedState.get<String>(KEY_UNMATCHED_ID)?.takeIf { it.isNotBlank() }
         if (unmatchedId != null) {
             viewModelScope.launch {
@@ -464,6 +482,17 @@ class CatatViewModel @Inject constructor(
                 unmatchedSourceId.value.takeIf { it.isNotBlank() }?.let { orphanId ->
                     runCatching { ledger.hapus(orphanId) }
                 }
+                // Logging a cash expense settles that day's reminder automatically (M4).
+                if (walletId == WalletIds.TUNAI && state.jenis == Jenis.KELUAR) {
+                    runCatching {
+                        reminderRepository.markTercatat(tanggal)
+                        if (reminderRepository.pendingDays().isEmpty()) {
+                            reminderScheduler.cancelSnoozeAndRepeat()
+                            reminderSettingsRepository.setSnoozedUntil(0L)
+                            ReminderForegroundService.stop(context)
+                        }
+                    }
+                }
                 resetDraft()
                 tersimpan.send(Unit)
             }.also {
@@ -518,5 +547,6 @@ class CatatViewModel @Inject constructor(
         const val KEY_MENYIMPAN = "menyimpan"
         /** Matches the nav argument name in `NavGraph.Destination.CATAT` exactly. */
         const val KEY_UNMATCHED_ID = "unmatchedId"
+        const val KEY_PREFILL_DAY = "dateEpochDay"
     }
 }

@@ -1,0 +1,334 @@
+package com.nijika21.yourmoney.ui.reminder
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.repository.ReminderRepository
+import com.nijika21.yourmoney.data.repository.ReminderSettings
+import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
+import com.nijika21.yourmoney.domain.model.CashDayStatus
+import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.money.Rupiah
+import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
+import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
+import com.nijika21.yourmoney.ui.format.formatDate
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import javax.inject.Inject
+
+data class QueueDayUi(
+    val isoDate: String,
+    val title: String,
+    val subtitle: String,
+    val status: CashDayStatus,
+    val pending: Boolean,
+)
+
+data class ReminderPromptUiState(
+    val activeIsoDate: String = "",
+    val isToday: Boolean = true,
+    val activeDateLabel: String = "Hari ini",
+    val pendingCount: Int = 0,
+    val overdueBanner: String? = null,
+    val reminderTime: String = "20:00",
+    val snoozePresets: List<Int> = listOf(30, 60, 120),
+    val cashKeluarActiveDay: String = Rupiah.grouped(0),
+    val saldoTunai: String = Rupiah.approx(0),
+    val queueRows: List<QueueDayUi> = emptyList(),
+)
+
+@HiltViewModel
+class ReminderPromptViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val reminderRepository: ReminderRepository,
+    private val settingsRepository: ReminderSettingsRepository,
+    private val ledgerRepository: LedgerRepository,
+    private val scheduler: ReminderScheduler,
+    private val time: TimeProvider,
+) : ViewModel() {
+
+    private val selectedIsoDate = MutableStateFlow<String?>(null)
+    private val activeDayCashKeluar = MutableStateFlow(0L)
+
+    init {
+        viewModelScope.launch {
+            reminderRepository.rollAndSync(includeToday = true)
+            refreshCashKeluar(time.today())
+        }
+    }
+
+    val uiState: StateFlow<ReminderPromptUiState> = combine(
+        reminderRepository.observePendingDays(),
+        reminderRepository.observeRecentDays(limit = 10),
+        settingsRepository.settings,
+        ledgerRepository.observeWallets(),
+        combine(selectedIsoDate, activeDayCashKeluar) { d, k -> d to k },
+    ) { pending, recent, settings, wallets, (pickedIso, cashKeluar) ->
+        val today = time.today()
+        val activeDate = pickedIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: pending.firstOrNull()?.let { LocalDate.parse(it.date) }
+            ?: today
+        val isToday = activeDate == today
+        val tunaiSaldo = wallets.firstOrNull { it.wallet.id == WalletIds.TUNAI }?.saldo ?: 0L
+
+        val overdueCount = pending.count { it.date != activeDate.toString() }
+        val overdueBanner = when {
+            overdueCount == 1 -> "Kemarin juga belum dijawab"
+            overdueCount > 1 -> "$overdueCount hari lain juga belum dijawab"
+            else -> null
+        }
+
+        val queueRows = recent.map { row ->
+            val date = LocalDate.parse(row.date)
+            val diff = ChronoUnit.DAYS.between(date, today)
+            val dayOfWeek = date.dayOfWeek.getDisplayName(TextStyle.FULL, ID_LOCALE)
+                .replaceFirstChar { it.uppercase(ID_LOCALE) }
+            val title = when (diff) {
+                0L -> "Hari ini · $dayOfWeek"
+                else -> "$dayOfWeek, ${formatDate(date)}"
+            }
+            val subtitle = when (row.status) {
+                CashDayStatus.MENUNGGU -> when {
+                    diff <= 0L -> "menunggu"
+                    else -> "menunggu · $diff hari lewat"
+                }
+                CashDayStatus.TERCATAT -> "sudah dicatat"
+                CashDayStatus.NOL -> "sudah ditandai nol"
+                CashDayStatus.TIDAK_TERCATAT -> "tidak tercatat"
+            }
+            QueueDayUi(
+                isoDate = row.date,
+                title = title,
+                subtitle = subtitle,
+                status = row.status,
+                pending = row.status == CashDayStatus.MENUNGGU,
+            )
+        }
+
+        ReminderPromptUiState(
+            activeIsoDate = activeDate.toString(),
+            isToday = isToday,
+            activeDateLabel = if (isToday) "Hari ini" else formatDate(activeDate),
+            pendingCount = pending.size,
+            overdueBanner = overdueBanner,
+            reminderTime = settings.formattedTime,
+            snoozePresets = settings.snoozePresetsMinutes,
+            cashKeluarActiveDay = Rupiah.grouped(cashKeluar),
+            saldoTunai = Rupiah.approx(tunaiSaldo),
+            queueRows = queueRows,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ReminderPromptUiState(),
+    )
+
+    fun selectDate(isoDate: String) {
+        selectedIsoDate.value = isoDate
+        viewModelScope.launch {
+            runCatching { LocalDate.parse(isoDate) }.getOrNull()?.let { refreshCashKeluar(it) }
+        }
+    }
+
+    fun markNol(onFinished: (hasMorePending: Boolean) -> Unit) {
+        val dateStr = uiState.value.activeIsoDate
+        val date = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: time.today()
+        viewModelScope.launch {
+            reminderRepository.markNol(date)
+            val remaining = reminderRepository.pendingDays()
+            if (remaining.isEmpty()) {
+                scheduler.cancelSnoozeAndRepeat()
+                settingsRepository.setSnoozedUntil(0L)
+                ReminderForegroundService.stop(context)
+                selectedIsoDate.value = null
+            } else {
+                val next = remaining.first().date
+                selectedIsoDate.value = next
+                runCatching { LocalDate.parse(next) }.getOrNull()?.let { refreshCashKeluar(it) }
+            }
+            onFinished(remaining.isNotEmpty())
+        }
+    }
+
+    fun snooze(minutes: Int, onDone: () -> Unit) {
+        viewModelScope.launch {
+            scheduler.cancelSnoozeAndRepeat()
+            val until = scheduler.scheduleSnooze(minutes)
+            settingsRepository.setSnoozedUntil(until)
+            ReminderForegroundService.stop(context)
+            onDone()
+        }
+    }
+
+    private suspend fun refreshCashKeluar(date: LocalDate) {
+        activeDayCashKeluar.value = reminderRepository.cashKeluarOn(date)
+    }
+
+    private companion object {
+        val ID_LOCALE: Locale = Locale.forLanguageTag("id-ID")
+    }
+}
+
+data class BlacklistAppItem(
+    val packageName: String,
+    val label: String,
+    val selected: Boolean,
+)
+
+data class ReminderSettingsUiState(
+    val settings: ReminderSettings = ReminderSettings(),
+    val pendingCount: Int = 0,
+    val exactAlarmGranted: Boolean = true,
+    val usageAccessGranted: Boolean = false,
+    val notificationsGranted: Boolean = true,
+    val blacklistItems: List<BlacklistAppItem> = emptyList(),
+    val installedApps: List<BlacklistAppItem> = emptyList(),
+)
+
+@HiltViewModel
+class ReminderSettingsViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val settingsRepository: ReminderSettingsRepository,
+    private val reminderRepository: ReminderRepository,
+    private val scheduler: ReminderScheduler,
+    private val foregroundMonitor: ForegroundAppMonitor,
+) : ViewModel() {
+
+    private val permissionTick = MutableStateFlow(0)
+    private val installed = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+
+    init {
+        viewModelScope.launch {
+            installed.value = loadLaunchableApps()
+        }
+    }
+
+    val uiState: StateFlow<ReminderSettingsUiState> = combine(
+        settingsRepository.settings,
+        reminderRepository.observePendingDays(),
+        permissionTick,
+        installed,
+    ) { settings, pending, _, apps ->
+        val appLabels = apps.toMap()
+        val activeItems = settings.blacklistedPackages.sorted().map { pkg ->
+            BlacklistAppItem(
+                packageName = pkg,
+                label = appLabels[pkg] ?: KNOWN_LABELS[pkg] ?: pkg.substringAfterLast('.'),
+                selected = true,
+            )
+        }
+        val allApps = apps.map { (pkg, label) ->
+            BlacklistAppItem(
+                packageName = pkg,
+                label = label,
+                selected = pkg in settings.blacklistedPackages,
+            )
+        }
+        ReminderSettingsUiState(
+            settings = settings,
+            pendingCount = pending.size,
+            exactAlarmGranted = scheduler.canScheduleExactAlarms(),
+            usageAccessGranted = foregroundMonitor.hasUsageAccess(),
+            notificationsGranted = hasPostNotificationsPermission(),
+            blacklistItems = activeItems,
+            installedApps = allApps,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ReminderSettingsUiState(),
+    )
+
+    fun refreshPermissions() {
+        permissionTick.value = permissionTick.value + 1
+    }
+
+    fun setReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.setReminderTime(hour, minute)
+            scheduler.scheduleNextDaily(hour, minute)
+        }
+    }
+
+    fun setVibrateMaxMinutes(minutes: Int) {
+        viewModelScope.launch { settingsRepository.setVibrateMaxMinutes(minutes) }
+    }
+
+    fun setRepeatIntervalMinutes(minutes: Int) {
+        viewModelScope.launch { settingsRepository.setRepeatIntervalMinutes(minutes) }
+    }
+
+    fun setSnoozePreset(index: Int, minutes: Int) {
+        viewModelScope.launch {
+            val updated = settingsRepository.current().snoozePresetsMinutes.toMutableList()
+            if (index in updated.indices) {
+                updated[index] = minutes
+                settingsRepository.setSnoozePresets(updated)
+            }
+        }
+    }
+
+    fun toggleBlacklist(packageName: String) {
+        viewModelScope.launch { settingsRepository.toggleBlacklist(packageName) }
+    }
+
+    fun testReminderNow() {
+        ReminderForegroundService.triggerTest(context)
+    }
+
+    private fun hasPostNotificationsPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    private fun loadLaunchableApps(): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+            addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        }
+        return runCatching {
+            pm.queryIntentActivities(intent, 0)
+                .mapNotNull { info ->
+                    val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                    if (pkg == context.packageName) return@mapNotNull null
+                    val label = info.loadLabel(pm).toString().takeIf { it.isNotBlank() } ?: pkg
+                    pkg to label
+                }
+                .distinctBy { it.first }
+                .sortedBy { it.second.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    private companion object {
+        val KNOWN_LABELS = mapOf(
+            "com.mobile.legends" to "Mobile Legends",
+            "com.google.android.dialer" to "Panggilan",
+            "com.android.incallui" to "Layar Panggilan",
+            "com.android.camera" to "Kamera",
+            "com.android.camera2" to "Kamera",
+            "com.transsion.camera" to "Kamera",
+        )
+    }
+}
