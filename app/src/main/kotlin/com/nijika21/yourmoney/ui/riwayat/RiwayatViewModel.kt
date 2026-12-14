@@ -1,0 +1,316 @@
+package com.nijika21.yourmoney.ui.riwayat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.insertSeparators
+import androidx.paging.map
+import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.domain.ledger.PeriodTotals
+import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.money.Rupiah
+import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.ui.cashentry.WalletChoice
+import com.nijika21.yourmoney.ui.components.TxRowUi
+import com.nijika21.yourmoney.ui.format.dayBadge
+import com.nijika21.yourmoney.ui.format.displayKeterangan
+import com.nijika21.yourmoney.ui.format.formatClock
+import com.nijika21.yourmoney.ui.format.formatDay
+import com.nijika21.yourmoney.ui.format.formatRowAmount
+import com.nijika21.yourmoney.ui.format.formatSignedBare
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import javax.inject.Inject
+
+enum class RiwayatPeriod(val label: String) {
+    HARI("Hari"),
+    MINGGU("Minggu"),
+    BULAN("Bulan"),
+}
+
+sealed interface RiwayatListItem {
+    data class DayHeader(val key: String, val label: String) : RiwayatListItem
+    data class Row(val tx: TxRowUi, val dayKey: String) : RiwayatListItem
+}
+
+data class RiwayatUiState(
+    val period: RiwayatPeriod = RiwayatPeriod.BULAN,
+    val periodLabel: String = "",
+    val canGoNext: Boolean = false,
+    val activeYearMonth: String = "",
+    val previousMonthBannerLabel: String? = null,
+    val previousMonthIso: String = "",
+    val query: String = "",
+    val selectedWalletId: String? = null,
+    val selectedJenis: Jenis? = null,
+    val wallets: List<WalletChoice> = emptyList(),
+    val masuk: String = Rupiah.grouped(0),
+    val keluar: String = Rupiah.grouped(0),
+    val selisih: String = "0",
+    val selisihPositive: Boolean = true,
+    val keluarNonTunai: String = Rupiah.grouped(0),
+    val keluarTunai: String = Rupiah.grouped(0),
+    val totalCount: Int = 0,
+)
+
+private data class RiwayatQuery(
+    val period: RiwayatPeriod,
+    val offset: Int,
+    val walletId: String?,
+    val jenis: Jenis?,
+    val query: String,
+)
+
+@HiltViewModel
+class RiwayatViewModel @Inject constructor(
+    private val ledger: LedgerRepository,
+    private val time: TimeProvider,
+) : ViewModel() {
+
+    private val period = MutableStateFlow(RiwayatPeriod.BULAN)
+    private val periodOffset = MutableStateFlow(0)
+    private val selectedWalletId = MutableStateFlow<String?>(null)
+    private val selectedJenis = MutableStateFlow<Jenis?>(null)
+    private val searchQuery = MutableStateFlow("")
+    private val dismissedBannerMonth = MutableStateFlow<String?>(null)
+
+    @OptIn(FlowPreview::class)
+    private val debouncedQuery = searchQuery.debounce(180)
+
+    private val filterFlow: Flow<RiwayatQuery> = combine(
+        period,
+        periodOffset,
+        selectedWalletId,
+        selectedJenis,
+        debouncedQuery,
+    ) { p, off, w, j, q -> RiwayatQuery(p, off, w, j, q) }
+
+    private val walletsFlow = ledger.observeWallets()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val periodTransactions: Flow<List<Transaction>> = combine(period, periodOffset) { p, off ->
+        resolveBounds(p, off, time.today(), time.zone())
+    }.flatMapLatest { bounds ->
+        ledger.observeBetween(bounds.fromMillis, bounds.untilMillis)
+    }
+
+    val uiState: StateFlow<RiwayatUiState> = combine(
+        combine(period, periodOffset, selectedWalletId, selectedJenis, searchQuery) { p, off, w, j, q ->
+            RiwayatQuery(p, off, w, j, q)
+        },
+        walletsFlow,
+        periodTransactions,
+        dismissedBannerMonth,
+    ) { filter, wallets, txs, dismissedMonth ->
+        val today = time.today()
+        val zone = time.zone()
+        val bounds = resolveBounds(filter.period, filter.offset, today, zone)
+
+        val q = filter.query.trim()
+        val filtered = txs.filter { tx ->
+            (filter.walletId == null || tx.walletId == filter.walletId || tx.walletTujuanId == filter.walletId) &&
+                (filter.jenis == null || tx.jenis == filter.jenis) &&
+                (q.isEmpty() || tx.keterangan.contains(q, ignoreCase = true) ||
+                    tx.catatan?.contains(q, ignoreCase = true) == true)
+        }
+        val totals = PeriodTotals.of(filtered)
+        val net = totals.masuk - totals.keluar + totals.koreksi
+
+        var nonTunai = 0L
+        var tunai = 0L
+        for (tx in filtered) {
+            if (tx.isDeleted) continue
+            if (tx.jenis.countsAsKeluar) {
+                if (tx.walletId == WalletIds.TUNAI) tunai += tx.nominal + tx.biayaAdmin
+                else nonTunai += tx.nominal + tx.biayaAdmin
+            } else if (tx.biayaAdmin > 0L) {
+                if (tx.walletId == WalletIds.TUNAI) tunai += tx.biayaAdmin
+                else nonTunai += tx.biayaAdmin
+            }
+        }
+
+        val prevMonth = YearMonth.from(today).minusMonths(1)
+        val prevIso = prevMonth.toString()
+        val showBanner = today.dayOfMonth <= 7 && dismissedMonth != prevIso
+        val prevLabel = if (showBanner) {
+            val name = prevMonth.format(MONTH_ONLY).replaceFirstChar { it.uppercase(ID_LOCALE) }
+            "Ringkasan $name siap"
+        } else {
+            null
+        }
+
+        RiwayatUiState(
+            period = filter.period,
+            periodLabel = bounds.label,
+            canGoNext = filter.offset < 0,
+            activeYearMonth = bounds.yearMonth.toString(),
+            previousMonthBannerLabel = prevLabel,
+            previousMonthIso = prevIso,
+            query = filter.query,
+            selectedWalletId = filter.walletId,
+            selectedJenis = filter.jenis,
+            wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
+            masuk = Rupiah.grouped(totals.masuk),
+            keluar = Rupiah.grouped(totals.keluar),
+            selisih = formatSignedBare(net),
+            selisihPositive = net >= 0L,
+            keluarNonTunai = Rupiah.grouped(nonTunai),
+            keluarTunai = Rupiah.grouped(tunai),
+            totalCount = filtered.size,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = RiwayatUiState(),
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pagedItems: Flow<PagingData<RiwayatListItem>> = combine(
+        filterFlow,
+        walletsFlow,
+    ) { filter, wallets ->
+        filter to wallets.associate { it.wallet.id to it.wallet.nama }
+    }.flatMapLatest { (filter, walletNames) ->
+        val today = time.today()
+        val zone = time.zone()
+        val bounds = resolveBounds(filter.period, filter.offset, today, zone)
+        ledger.observePagedFiltered(
+            from = bounds.fromMillis,
+            until = bounds.untilMillis,
+            walletId = filter.walletId,
+            jenis = filter.jenis,
+            query = filter.query,
+        ).map { pagingData ->
+            pagingData
+                .map { tx ->
+                    val txDate = LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
+                    val wLabel = if (tx.jenis == Jenis.PINDAH_DOMPET && tx.walletTujuanId != null) {
+                        "${walletNames[tx.walletId] ?: tx.walletId} \u2192 ${walletNames[tx.walletTujuanId] ?: tx.walletTujuanId}"
+                    } else {
+                        walletNames[tx.walletId] ?: tx.walletId
+                    }
+                    RiwayatListItem.Row(
+                        tx = TxRowUi(
+                            id = tx.id,
+                            keterangan = displayKeterangan(tx.keterangan, tx.jenis),
+                            walletAndTime = "$wLabel · ${formatClock(tx.waktu, zone)}",
+                            catatan = tx.catatan,
+                            amount = formatRowAmount(tx.jenis, tx.nominal),
+                            jenis = tx.jenis,
+                            diedit = tx.editedAt != null,
+                            dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone),
+                            biayaBadge = tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.grouped(it)}" },
+                        ),
+                        dayKey = txDate.toString(),
+                    )
+                }
+                .insertSeparators { before, after ->
+                    if (after == null) return@insertSeparators null
+                    if (before == null || before.dayKey != after.dayKey) {
+                        val date = LocalDate.parse(after.dayKey)
+                        val millis = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                        val label = formatDay(millis, zone).replaceFirstChar { it.uppercase(ID_LOCALE) }
+                        RiwayatListItem.DayHeader(key = "hdr_${after.dayKey}", label = label)
+                    } else {
+                        null
+                    }
+                }
+        }
+    }.cachedIn(viewModelScope)
+
+    fun setPeriod(newPeriod: RiwayatPeriod) {
+        if (period.value == newPeriod) return
+        period.value = newPeriod
+        periodOffset.value = 0
+    }
+
+    fun stepPeriod(delta: Int) {
+        val next = (periodOffset.value + delta).coerceAtMost(0)
+        periodOffset.value = next
+    }
+
+    fun setQuery(value: String) {
+        searchQuery.value = value
+    }
+
+    fun toggleWallet(walletId: String?) {
+        selectedWalletId.value = if (selectedWalletId.value == walletId) null else walletId
+    }
+
+    fun toggleJenis(jenis: Jenis?) {
+        selectedJenis.value = if (selectedJenis.value == jenis) null else jenis
+    }
+
+    fun dismissMonthlyBanner(yearMonthIso: String) {
+        dismissedBannerMonth.value = yearMonthIso
+    }
+
+    private data class PeriodBounds(
+        val fromMillis: Long,
+        val untilMillis: Long,
+        val label: String,
+        val yearMonth: YearMonth,
+    )
+
+    private fun resolveBounds(
+        p: RiwayatPeriod,
+        offset: Int,
+        today: LocalDate,
+        zone: ZoneId,
+    ): PeriodBounds = when (p) {
+        RiwayatPeriod.HARI -> {
+            val day = today.plusDays(offset.toLong())
+            val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val lbl = if (day == today) "Hari ini" else day.format(DAY_SHORT)
+            PeriodBounds(from, until, lbl, YearMonth.from(day))
+        }
+
+        RiwayatPeriod.MINGGU -> {
+            val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .plusWeeks(offset.toLong())
+            val end = start.plusDays(6)
+            val from = start.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = start.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+            val lbl = "${start.format(DAY_NUM)} – ${end.format(DAY_SHORT)}"
+            PeriodBounds(from, until, lbl, YearMonth.from(end))
+        }
+
+        RiwayatPeriod.BULAN -> {
+            val ym = YearMonth.from(today).plusMonths(offset.toLong())
+            val from = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val lbl = ym.format(MONTH_YEAR).replaceFirstChar { it.uppercase(ID_LOCALE) }
+            PeriodBounds(from, until, lbl, ym)
+        }
+    }
+
+    private companion object {
+        val ID_LOCALE: Locale = Locale.forLanguageTag("id-ID")
+        val MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", ID_LOCALE)
+        val MONTH_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM", ID_LOCALE)
+        val DAY_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", ID_LOCALE)
+        val DAY_NUM: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", ID_LOCALE)
+    }
+}

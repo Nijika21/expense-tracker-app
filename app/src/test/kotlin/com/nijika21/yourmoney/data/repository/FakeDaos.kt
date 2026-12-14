@@ -1,5 +1,7 @@
 package com.nijika21.yourmoney.data.repository
 
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
@@ -185,6 +187,23 @@ class FakeTransactionDao : TransactionDao {
 
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
+
+    override suspend fun betweenOnce(from: Long, until: Long): List<TransactionEntity> =
+        rows.values
+            .filter { it.deletedAt == null && it.waktu >= from && it.waktu < until }
+            .sortedWith(compareByDescending<TransactionEntity> { it.waktu }.thenBy { it.id })
+
+    override fun pagingFiltered(
+        from: Long,
+        until: Long,
+        walletId: String?,
+        jenis: String?,
+        query: String?,
+    ): PagingSource<Int, TransactionEntity> = object : PagingSource<Int, TransactionEntity>() {
+        override fun getRefreshKey(state: PagingState<Int, TransactionEntity>): Int? = null
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TransactionEntity> =
+            LoadResult.Page(emptyList(), prevKey = null, nextKey = null)
+    }
     override fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>> =
         flowOf(
             rows.values

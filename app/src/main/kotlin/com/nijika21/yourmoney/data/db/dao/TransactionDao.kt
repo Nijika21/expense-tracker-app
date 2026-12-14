@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.data.db.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -40,6 +41,35 @@ interface TransactionDao {
         """,
     )
     fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL AND waktu >= :from AND waktu < :until
+        ORDER BY waktu DESC, id ASC
+        """,
+    )
+    suspend fun betweenOnce(from: Long, until: Long): List<TransactionEntity>
+
+    /** Filtered Paging 3 source for multi-day Riwayat with optional wallet, jenis, and text search. */
+    @Query(
+        """
+        SELECT * FROM `transaction`
+        WHERE deletedAt IS NULL
+          AND waktu >= :from AND waktu < :until
+          AND (:walletId IS NULL OR walletId = :walletId OR walletTujuanId = :walletId)
+          AND (:jenis IS NULL OR jenis = :jenis)
+          AND (:query IS NULL OR keterangan LIKE '%' || :query || '%' OR catatan LIKE '%' || :query || '%')
+        ORDER BY waktu DESC, id ASC
+        """,
+    )
+    fun pagingFiltered(
+        from: Long,
+        until: Long,
+        walletId: String?,
+        jenis: String?,
+        query: String?,
+    ): PagingSource<Int, TransactionEntity>
 
     /** Today's `[from, until)` rows plus future-dated MANUAL entries. */
     @Query(

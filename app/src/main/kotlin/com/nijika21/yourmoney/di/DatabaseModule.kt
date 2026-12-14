@@ -9,6 +9,7 @@ import com.nijika21.yourmoney.data.db.MIGRATION_3_4
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
+import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
@@ -65,4 +66,8 @@ object DatabaseModule {
         db.discoveredSourceDao()
 
     @Provides fun provideReconcileDao(db: YourMoneyDatabase): ReconcileDao = db.reconcileDao()
+
+    @Provides
+    fun provideMonthlySummaryDao(db: YourMoneyDatabase): MonthlySummaryDao =
+        db.monthlySummaryDao()
 }

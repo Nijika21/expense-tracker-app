@@ -1,5 +1,9 @@
 package com.nijika21.yourmoney.data.repository
 
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.map
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
@@ -87,6 +91,29 @@ class LedgerRepository {
 
     fun observeBetween(from: Long, until: Long): Flow<List<Transaction>> =
         transactionDao.observeBetween(from, until).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun betweenOnce(from: Long, until: Long): List<Transaction> =
+        transactionDao.betweenOnce(from, until).map { it.toDomain() }
+
+    /** Returns a Paging 3 stream of filtered transactions for Riwayat. */
+    fun observePagedFiltered(
+        from: Long,
+        until: Long,
+        walletId: String?,
+        jenis: Jenis?,
+        query: String?,
+    ): Flow<PagingData<Transaction>> = Pager(
+        config = PagingConfig(pageSize = 30, enablePlaceholders = false),
+        pagingSourceFactory = {
+            transactionDao.pagingFiltered(
+                from = from,
+                until = until,
+                walletId = walletId,
+                jenis = jenis?.name,
+                query = query?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        },
+    ).flow.map { page -> page.map { it.toDomain() } }
 
     fun observeHome(from: Long, until: Long): Flow<List<Transaction>> =
         transactionDao.observeHome(from, until).map { rows -> rows.map { it.toDomain() } }

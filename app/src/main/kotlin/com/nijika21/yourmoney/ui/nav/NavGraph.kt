@@ -37,6 +37,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
@@ -57,7 +58,10 @@ import com.nijika21.yourmoney.ui.reminder.PengaturanPengingatScreen
 import com.nijika21.yourmoney.ui.reminder.PengingatMalamScreen
 import com.nijika21.yourmoney.ui.reminder.ReminderPromptViewModel
 import com.nijika21.yourmoney.ui.reminder.ReminderSettingsViewModel
+import com.nijika21.yourmoney.ui.riwayat.RingkasanBulananScreen
+import com.nijika21.yourmoney.ui.riwayat.RingkasanBulananViewModel
 import com.nijika21.yourmoney.ui.riwayat.RiwayatScreen
+import com.nijika21.yourmoney.ui.riwayat.RiwayatViewModel
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
@@ -73,6 +77,11 @@ object Destination {
     const val REMINDER_KONFIRMASI_NOL = "reminder_konfirmasi_nol"
     const val REMINDER_QUEUE = "reminder_queue"
     const val REMINDER_SETTINGS = "reminder_settings"
+    private const val RINGKASAN_BASE = "ringkasan_bulanan"
+    const val RINGKASAN_BULANAN = "$RINGKASAN_BASE?yearMonth={yearMonth}"
+
+    fun ringkasanBulanan(yearMonth: String? = null): String =
+        if (yearMonth.isNullOrBlank()) RINGKASAN_BASE else "$RINGKASAN_BASE?yearMonth=$yearMonth"
 
     fun catat(
         unmatchedId: String? = null,
@@ -102,6 +111,7 @@ fun YourMoneyNavGraph(
 ) {
     val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
     val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
+    val dompetViewModel: DompetViewModel = hiltViewModel()
 
     LaunchedEffect(openReminderSignal) {
         if (openReminderSignal > 0) {
@@ -137,10 +147,13 @@ fun YourMoneyNavGraph(
             val sheetState by sheetViewModel.state.collectAsStateWithLifecycle()
             val catatanDraft by sheetViewModel.draft.collectAsStateWithLifecycle()
 
-            val dompetViewModel: DompetViewModel = hiltViewModel()
             val dompetState by dompetViewModel.uiState.collectAsStateWithLifecycle()
             val walletSheetState by dompetViewModel.sheet.collectAsStateWithLifecycle()
             val reconcileState by dompetViewModel.reconcile.collectAsStateWithLifecycle()
+
+            val riwayatViewModel: RiwayatViewModel = hiltViewModel()
+            val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
+            val riwayatPaged = riwayatViewModel.pagedItems.collectAsLazyPagingItems()
 
             val tabs = NavTab.entries
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
@@ -182,6 +195,20 @@ fun YourMoneyNavGraph(
                         )
 
                         NavTab.RIWAYAT -> RiwayatScreen(
+                            state = riwayatState,
+                            pagedItems = riwayatPaged,
+                            onSelectPeriod = riwayatViewModel::setPeriod,
+                            onStepPeriod = riwayatViewModel::stepPeriod,
+                            onQueryChange = riwayatViewModel::setQuery,
+                            onToggleWallet = riwayatViewModel::toggleWallet,
+                            onToggleJenis = riwayatViewModel::toggleJenis,
+                            onTransactionClick = sheetViewModel::open,
+                            onOpenMonthlySummary = { ym ->
+                                navController.navigate(Destination.ringkasanBulanan(ym)) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onDismissMonthlyBanner = riwayatViewModel::dismissMonthlyBanner,
                             bottomBarClearance = bottomBarClearance,
                         )
 
@@ -458,6 +485,33 @@ fun YourMoneyNavGraph(
                 state = state,
                 onOpenListenerSettings = onOpenListenerSettings,
                 onClearDiscovered = viewModel::clearDiscovered,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.RINGKASAN_BULANAN,
+            arguments = listOf(
+                navArgument("yearMonth") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            val vm: RingkasanBulananViewModel = hiltViewModel()
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            RingkasanBulananScreen(
+                state = state,
+                onStepMonth = vm::stepMonth,
+                onExportPdf = vm::exportPdf,
+                onSharePdf = {},
+                onSamakanSaldo = {
+                    dompetViewModel.openReconcile()
+                    navController.popBackStack(Destination.MAIN, inclusive = false)
+                },
                 onBack = { navController.popBackStack() },
             )
         }

@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
+import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
@@ -36,6 +37,7 @@ abstract class YourMoneyDatabase : RoomDatabase() {
     abstract fun dailyCashStatusDao(): DailyCashStatusDao
     abstract fun discoveredSourceDao(): DiscoveredSourceDao
     abstract fun reconcileDao(): ReconcileDao
+    abstract fun monthlySummaryDao(): MonthlySummaryDao
 
     companion object {
         const val NAME = "yourmoney.db"
