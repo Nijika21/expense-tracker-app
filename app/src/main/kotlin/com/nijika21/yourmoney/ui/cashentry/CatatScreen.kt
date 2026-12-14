@@ -58,16 +58,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.ui.components.BiayaFieldRow
 import com.nijika21.yourmoney.ui.components.BottomActionBar
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.CardGroup
+import com.nijika21.yourmoney.ui.components.EditableFieldRow
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
-import com.nijika21.yourmoney.ui.components.SegmentedControl
 import com.nijika21.yourmoney.ui.components.SlidingTrack
+import com.nijika21.yourmoney.ui.components.WalletPickerSheet
 import com.nijika21.yourmoney.ui.components.pressable
-import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
@@ -184,7 +185,7 @@ fun CatatScreen(
         ) {
             if (!pindah) {
                 item(key = "walletMode") {
-                    SegmentedControl(
+                    SlidingTrack(
                         options = listOf("Tunai", "Non-tunai"),
                         selectedIndex = if (nonTunai) 1 else 0,
                         onSelect = { index ->
@@ -235,14 +236,14 @@ fun CatatScreen(
                         RowDivider()
                     }
                     if (pindah) {
-                        TapRow(
+                        EditableFieldRow(
                             label = "Dari",
                             value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
                             onClick = { pilihDompet = true },
                             shape = shapes.cardTop,
                         )
                         RowDivider()
-                        TapRow(
+                        EditableFieldRow(
                             label = "Ke",
                             value = state.wallets.firstOrNull { it.id == state.walletTujuanId }
                                 ?.nama ?: "Pilih dompet",
@@ -256,7 +257,7 @@ fun CatatScreen(
                         exit = shrinkVertically() + fadeOut(),
                     ) {
                         Column {
-                            TapRow(
+                            EditableFieldRow(
                                 label = "Dompet",
                                 value = state.wallets.firstOrNull { it.id == state.walletId }?.nama ?: "—",
                                 onClick = { pilihDompet = true },
@@ -264,7 +265,7 @@ fun CatatScreen(
                             RowDivider()
                         }
                     }
-                    TapRow(
+                    EditableFieldRow(
                         label = "Waktu",
                         value = state.jamRingkas,
                         onClick = { pilihTanggal = true },
@@ -320,7 +321,7 @@ fun CatatScreen(
     }
 
     if (pilihDompet) {
-        WalletPicker(
+        WalletPickerSheet(
             wallets = if (pindah) state.wallets else state.wallets.filterNot { it.id == WalletIds.TUNAI },
             selectedId = state.walletId,
             onPick = {
@@ -332,7 +333,7 @@ fun CatatScreen(
     }
 
     if (pilihDompetTujuan) {
-        WalletPicker(
+        WalletPickerSheet(
             wallets = state.wallets.filterNot { it.id == state.walletId },
             selectedId = state.walletTujuanId,
             onPick = {
@@ -354,92 +355,6 @@ fun CatatScreen(
             },
             onDismiss = { pilihTanggal = false },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WalletPicker(
-    wallets: List<WalletChoice>,
-    selectedId: String?,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val dimens = YourMoneyTheme.dimens
-    val shapes = YourMoneyTheme.shapes
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = shapes.sheet,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = dimens.screenPadding)
-                .navigationBarsPadding(),
-        ) {
-            Text("Dompet", style = YourMoneyTheme.typography.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapM))
-            wallets.forEach { wallet ->
-                val selected = wallet.id == selectedId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = dimens.rowMinHeight)
-                        .rowPressable(shape = shapes.controlCompact) { onPick(wallet.id) }
-                        .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        wallet.nama,
-                        style = YourMoneyTheme.typography.rowTitle,
-                        color = if (selected) colors.accentLime else colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) {
-                        YmIcon(YourMoneyIcons.Check, tint = colors.accentLime, size = 20.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(dimens.gapL))
-        }
-    }
-}
-
-@Composable
-private fun TapRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    shape: Shape = RectangleShape,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = dimens.rowMinHeight)
-            .rowPressable(shape = shape, onClick = onClick)
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = type.label, color = colors.textSecondary)
-        Spacer(Modifier.width(dimens.gapM))
-        Text(
-            value,
-            style = type.rowTitle,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(dimens.gapXs))
-        YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
     }
 }
 
@@ -493,62 +408,6 @@ private fun FieldRow(
             modifier = Modifier
                 .weight(1f)
                 .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { focused = it.isFocused },
-        )
-    }
-}
-
-@Composable
-private fun BiayaFieldRow(
-    label: String,
-    digits: String,
-    onDigitsChange: (String) -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-    var focused by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = dimens.rowMinHeight)
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = type.label, color = colors.textSecondary)
-        Spacer(Modifier.width(dimens.gapM))
-        BasicTextField(
-            value = digits,
-            onValueChange = onDigitsChange,
-            textStyle = type.rowTitle.copy(
-                color = if (digits.isEmpty()) colors.textMuted else colors.textPrimary,
-                textAlign = TextAlign.End,
-            ),
-            cursorBrush = SolidColor(colors.accentLime),
-            singleLine = true,
-            visualTransformation = RupiahGroupingTransformation,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Done,
-            ),
-            decorationBox = { inner ->
-                if (digits.isEmpty() && !focused) {
-                    Text(
-                        "Opsional",
-                        style = type.rowTitle.copy(
-                            color = colors.textMuted,
-                            textAlign = TextAlign.End,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    inner()
-                }
-            },
-            modifier = Modifier
-                .weight(1f)
                 .onFocusChanged { focused = it.isFocused },
         )
     }
@@ -638,7 +497,7 @@ private fun NominalField(
         Box(
             Modifier
                 .width(144.dp)
-                .height(2.dp)
+                .height(4.dp)
                 .background(colors.accentLime, CircleShape),
         )
     }

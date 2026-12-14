@@ -33,6 +33,7 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -359,12 +360,7 @@ fun AntreanTertunggakScreen(
                     val last = state.queueRows.lastIndex
                     state.queueRows.forEachIndexed { index, row ->
                         if (index > 0) RowDivider()
-                        val rowShape = when {
-                            last == 0 -> shapes.card
-                            index == 0 -> shapes.cardTop
-                            index == last -> shapes.cardBottom
-                            else -> RectangleShape
-                        }
+                        val rowShape = cardRowShape(index, last)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -409,7 +405,7 @@ fun AntreanTertunggakScreen(
                                 YmIcon(
                                     icon = YourMoneyIcons.Check,
                                     tint = colors.success,
-                                    size = 18.dp,
+                                    size = 16.dp,
                                 )
                             }
                         }

@@ -180,11 +180,12 @@ fun WaktuTanggalSheet(
             Text("Waktu", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapM))
 
+            val yearLabels = remember(years) { years.map { it.toString() } }
             WheelLabel("Jam")
             Spacer(Modifier.height(dimens.gapS))
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                 Wheel(
-                    values = (0 until 24).map { "%02d".format(it) },
+                    values = JAM_LABELS,
                     initial = jam,
                     liveIndex = liveNow.hour,
                     tracksLive = timeTracksLive,
@@ -195,7 +196,7 @@ fun WaktuTanggalSheet(
                     modifier = Modifier.weight(1f),
                 )
                 Wheel(
-                    values = (0 until 60).map { "%02d".format(it) },
+                    values = MENIT_LABELS,
                     initial = menitPicked,
                     liveIndex = liveNow.minute,
                     tracksLive = timeTracksLive,
@@ -213,7 +214,7 @@ fun WaktuTanggalSheet(
             Spacer(Modifier.height(dimens.gapS))
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                 Wheel(
-                    values = (1..31).map { it.toString() },
+                    values = HARI_LABELS,
                     initial = tanggalPicked - 1,
                     liveIndex = liveNow.dayOfMonth - 1,
                     tracksLive = dateTracksLive,
@@ -235,7 +236,7 @@ fun WaktuTanggalSheet(
                     modifier = Modifier.weight(1.2f),
                 )
                 Wheel(
-                    values = years.map { it.toString() },
+                    values = yearLabels,
                     initial = years.indexOf(tahunPicked).coerceAtLeast(0),
                     liveIndex = years.indexOf(liveNow.year).coerceAtLeast(0),
                     tracksLive = dateTracksLive,
@@ -256,7 +257,7 @@ fun WaktuTanggalSheet(
                     shape = YourMoneyTheme.shapes.controlCompact,
                     onClick = {
                         haptics.confirm()
-                        onConfirm(resolvedTanggal(), null)
+                        onConfirm(LocalDate.now(), null)
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -328,7 +329,6 @@ private fun Wheel(
         snapPosition = SnapPosition.Center,
     )
     val centered by remember { derivedStateOf { centeredIndex(listState) } }
-    val openingValue = remember { initial }
 
     LaunchedEffect(listState) {
         listState.scrollToItem(initial.coerceIn(0, values.lastIndex))
@@ -342,13 +342,10 @@ private fun Wheel(
             }
     }
 
-    // The clock ticking forward, for a wheel whose group still tracks it.
-    // `liveIndex != openingValue` is what keeps this from firing redundantly at
-    // mount — for a tracking wheel `liveIndex` already equals `openingValue`
-    // there by definition, so this only ever fires once the clock has moved.
     LaunchedEffect(liveIndex, touched) {
-        if (tracksLive && !touched && liveIndex != openingValue) {
-            listState.animateScrollToItem(liveIndex.coerceIn(0, values.lastIndex))
+        val target = liveIndex.coerceIn(0, values.lastIndex)
+        if (tracksLive && !touched && centered != target) {
+            listState.animateScrollToItem(target)
         }
     }
 
@@ -381,7 +378,7 @@ private fun Wheel(
             contentPadding = PaddingValues(vertical = WHEEL_CENTER_OFFSET),
             modifier = Modifier.fillMaxSize(),
         ) {
-            itemsIndexed(values) { index, label ->
+            itemsIndexed(values, key = { index, _ -> index }) { index, label ->
                 val distance = abs(index - centered).coerceAtMost(2)
                 val faded = distance != 0
                 val itemChanged = !faded && changed
@@ -465,8 +462,10 @@ private val WHEEL_ITEM_HEIGHT = 40.dp
 private val WHEEL_VIEWPORT_HEIGHT = 120.dp
 private val WHEEL_CENTER_OFFSET = 40.dp
 
-/** Fixed, not locale-resolved — id-ID is pinned everywhere else, so the month
- * names are pinned here too (§5 rule: determinism over locale drift). */
+private val JAM_LABELS = (0 until 24).map { "%02d".format(it) }
+private val MENIT_LABELS = (0 until 60).map { "%02d".format(it) }
+private val HARI_LABELS = (1..31).map { it.toString() }
+
 private val BULAN_PENDEK = listOf(
     "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
     "Jul", "Agu", "Sep", "Okt", "Nov", "Des",

@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.CaptureRepository
-import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
@@ -12,7 +11,6 @@ import com.nijika21.yourmoney.domain.capture.DiscoveredSource
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.capture.TransactionSignal
 import com.nijika21.yourmoney.domain.model.RawNotification
-import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
@@ -25,69 +23,24 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** One captured notification plus how likely it is to be real money moving. */
 data class CapturedRow(
     val raw: RawNotification,
     val signal: CaptureSignal,
 )
 
+/** Pre-classified diagnostics snapshot so composition never re-runs `TransactionSignal.classify`. */
 data class DiagnosticsUiState(
     val listenerEnabled: Boolean = false,
     val capturedCount: Long = 0,
-    val recent: List<RawNotification> = emptyList(),
-    val discovered: List<DiscoveredSource> = emptyList(),
-    /**
-     * Rows whose transfer window closed with no counterpart (§3.5). Already
-     * counted normally as an ordinary MASUK/KELUAR — this is visibility, not
-     * a decision waiting on an answer.
-     */
-    val unmatched: List<Transaction> = emptyList(),
-    /** Notifications no parser has ever recognised — a wording gap, not noise. */
-    val unrecognized: List<RawNotification> = emptyList(),
-    /** What the most recent parse sweep did — see `ParsingRepository.lastRun`. */
     val lastRun: ParseRun = ParseRun(),
-) {
-    /**
-     * Classified once, here, rather than per row during composition — and split
-     * three ways because both sources send far more marketing than receipts.
-     * Reading the raw list in arrival order means scrolling past GoPay Coins ads
-     * to find the two transactions that matter.
-     */
-    private val captured: List<CapturedRow>
-        get() = recent.map { raw ->
-            CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
-        }
+    val transaksi: List<CapturedRow> = emptyList(),
+    val mungkin: List<CapturedRow> = emptyList(),
+    val bukan: List<CapturedRow> = emptyList(),
+    val unrecognizedRows: List<CapturedRow> = emptyList(),
+    val confirmedCandidates: List<String> = emptyList(),
+    val discoveryLeaderboard: List<DiscoveredSource> = emptyList(),
+)
 
-    val transaksi: List<CapturedRow> get() = captured.filter { it.signal == CaptureSignal.TRANSAKSI }
-
-    val mungkin: List<CapturedRow> get() = captured.filter { it.signal == CaptureSignal.MUNGKIN }
-
-    /** Kept and shown, never hidden: the classifier is a heuristic and can be wrong. */
-    val bukan: List<CapturedRow> get() = captured.filter { it.signal == CaptureSignal.BUKAN }
-
-    /** [unrecognized], classified the same way [captured] is — reuses [RawRow] as-is. */
-    val unrecognizedRows: List<CapturedRow>
-        get() = unrecognized.map { raw ->
-            CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
-        }
-    /** Candidate packages that have actually delivered something. */
-    val confirmedCandidates: List<String>
-        get() = SourceRegistry.candidates
-            .map { it.packageName }
-            .filter { pkg -> recent.any { it.packageName == pkg } }
-
-    /** Candidates still silent — either wrong package name, or no spending yet. */
-    val unconfirmedCandidates: List<String>
-        get() = SourceRegistry.candidates
-            .map { it.packageName }
-            .filterNot { it in confirmedCandidates }
-
-    /** Noisy non-whitelisted packages, most active first. Content never stored. */
-    val discoveryLeaderboard: List<DiscoveredSource>
-        get() = discovered.filterNot { it.isKnownCandidate }.take(30)
-}
-
-/** The four sources [DiagnosticsViewModel] already combined before this pair grew to seven. */
 private data class CoreDiagnostics(
     val listenerEnabled: Boolean,
     val capturedCount: Long,
@@ -100,7 +53,6 @@ class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val captureRepository: CaptureRepository,
     private val parsingRepository: ParsingRepository,
-    private val ledgerRepository: LedgerRepository,
 ) : AndroidViewModel(application) {
 
     private val listenerEnabled = MutableStateFlow(
@@ -116,22 +68,29 @@ class DiagnosticsViewModel @Inject constructor(
         CoreDiagnostics(enabled, count, recent, discovered)
     }
 
-    // `combine` tops out at five typed flows, and this is already seven
-    // sources — nested rather than one flat call for that reason alone.
     val uiState: StateFlow<DiagnosticsUiState> = combine(
         core,
-        ledgerRepository.observeUnmatched(),
         captureRepository.observeUnrecognized(),
         parsingRepository.lastRun,
-    ) { c, unmatched, unrecognized, lastRun ->
+    ) { c, unrecognized, lastRun ->
+        val captured = c.recent.map { raw ->
+            CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
+        }
+        val recentPkgs = c.recent.mapTo(HashSet()) { it.packageName }
         DiagnosticsUiState(
             listenerEnabled = c.listenerEnabled,
             capturedCount = c.capturedCount,
-            recent = c.recent,
-            discovered = c.discovered,
-            unmatched = unmatched,
-            unrecognized = unrecognized,
             lastRun = lastRun,
+            transaksi = captured.filter { it.signal == CaptureSignal.TRANSAKSI },
+            mungkin = captured.filter { it.signal == CaptureSignal.MUNGKIN },
+            bukan = captured.filter { it.signal == CaptureSignal.BUKAN },
+            unrecognizedRows = unrecognized.map { raw ->
+                CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
+            },
+            confirmedCandidates = SourceRegistry.candidates
+                .map { it.packageName }
+                .filter { it in recentPkgs },
+            discoveryLeaderboard = c.discovered.filterNot { it.isKnownCandidate }.take(30),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -139,11 +98,6 @@ class DiagnosticsViewModel @Inject constructor(
         initialValue = DiagnosticsUiState(),
     )
 
-    /**
-     * Notification access is a Settings toggle, not a runtime permission, so
-     * there is no result callback — the only way to learn it changed is to
-     * re-read it when we come back to the foreground.
-     */
     fun refreshListenerState() {
         listenerEnabled.value = TxNotificationListenerService.isEnabled(getApplication())
     }

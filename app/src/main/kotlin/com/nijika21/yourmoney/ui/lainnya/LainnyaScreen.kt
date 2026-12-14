@@ -152,7 +152,7 @@ private fun MenuRow(
             Box(
                 modifier = Modifier
                     .background(colors.pillManualBg, YourMoneyTheme.shapes.chip)
-                    .padding(horizontal = dimens.gapS, vertical = dimens.gapXs),
+                    .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -173,7 +173,7 @@ private fun MenuRow(
         YmIcon(
             icon = YourMoneyIcons.ChevronRight,
             tint = colors.textMuted,
-            size = 18.dp,
+            size = 16.dp,
         )
     }
 }

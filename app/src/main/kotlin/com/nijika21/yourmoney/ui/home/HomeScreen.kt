@@ -38,6 +38,7 @@ import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.TxRow
 import com.nijika21.yourmoney.ui.components.TxRowUi
+import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.icons.YmIcon
@@ -299,17 +300,10 @@ private fun TxCardGroup(
     shape: Shape = YourMoneyTheme.shapes.card,
 ) {
     CardGroup(shape = shape, modifier = Modifier.animateContentSize()) {
-        val shapes = YourMoneyTheme.shapes
         val lastIndex = rows.lastIndex
         rows.forEachIndexed { index, row ->
             if (index > 0) RowDivider()
-            val rowShape = when {
-                lastIndex == 0 -> shapes.card
-                index == 0 -> shapes.cardTop
-                index == lastIndex -> shapes.cardBottom
-                else -> RectangleShape
-            }
-            TxRow(row = row, onClick = onClick, shape = rowShape)
+            TxRow(row = row, onClick = onClick, shape = cardRowShape(index, lastIndex))
         }
     }
 }
@@ -376,7 +370,7 @@ private fun ReminderIconButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-10).dp, y = 10.dp)
+                    .offset(x = (-8).dp, y = 8.dp)
                     .size(YourMoneyTheme.dimens.dotSize)
                     .background(colors.warning, CircleShape),
             )

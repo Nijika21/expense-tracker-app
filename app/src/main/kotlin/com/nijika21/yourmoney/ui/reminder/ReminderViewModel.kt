@@ -21,12 +21,18 @@ import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
 import com.nijika21.yourmoney.ui.format.formatDate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -65,26 +71,36 @@ class ReminderPromptViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selectedIsoDate = MutableStateFlow<String?>(null)
-    private val activeDayCashKeluar = MutableStateFlow(0L)
+    private var actionInFlight = false
+
+    private val pendingDaysFlow = reminderRepository.observePendingDays()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val activeDateFlow = combine(pendingDaysFlow, selectedIsoDate) { pending, pickedIso ->
+        pickedIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: pending.firstOrNull()?.let { LocalDate.parse(it.date) }
+            ?: time.today()
+    }.distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val activeDayCashKeluar = activeDateFlow.flatMapLatest { date ->
+        flow { emit(reminderRepository.cashKeluarOn(date)) }
+    }
 
     init {
         viewModelScope.launch {
             reminderRepository.rollAndSync(includeToday = true)
-            refreshCashKeluar(time.today())
         }
     }
 
     val uiState: StateFlow<ReminderPromptUiState> = combine(
-        reminderRepository.observePendingDays(),
+        pendingDaysFlow,
         reminderRepository.observeRecentDays(limit = 10),
         settingsRepository.settings,
         ledgerRepository.observeWallets(),
-        combine(selectedIsoDate, activeDayCashKeluar) { d, k -> d to k },
-    ) { pending, recent, settings, wallets, (pickedIso, cashKeluar) ->
+        combine(activeDateFlow, activeDayCashKeluar) { d, k -> d to k },
+    ) { pending, recent, settings, wallets, (activeDate, cashKeluar) ->
         val today = time.today()
-        val activeDate = pickedIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: pending.firstOrNull()?.let { LocalDate.parse(it.date) }
-            ?: today
         val isToday = activeDate == today
         val tunaiSaldo = wallets.firstOrNull { it.wallet.id == WalletIds.TUNAI }?.saldo ?: 0L
 
@@ -139,43 +155,46 @@ class ReminderPromptViewModel @Inject constructor(
 
     fun selectDate(isoDate: String) {
         selectedIsoDate.value = isoDate
-        viewModelScope.launch {
-            runCatching { LocalDate.parse(isoDate) }.getOrNull()?.let { refreshCashKeluar(it) }
-        }
     }
 
     fun markNol(onFinished: (hasMorePending: Boolean) -> Unit) {
+        if (actionInFlight) return
         val dateStr = uiState.value.activeIsoDate
         val date = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: time.today()
+        actionInFlight = true
         viewModelScope.launch {
-            reminderRepository.markNol(date)
-            val remaining = reminderRepository.pendingDays()
-            if (remaining.isEmpty()) {
-                scheduler.cancelSnoozeAndRepeat()
-                settingsRepository.setSnoozedUntil(0L)
-                ReminderForegroundService.stop(context)
-                selectedIsoDate.value = null
-            } else {
-                val next = remaining.first().date
-                selectedIsoDate.value = next
-                runCatching { LocalDate.parse(next) }.getOrNull()?.let { refreshCashKeluar(it) }
+            try {
+                reminderRepository.markNol(date)
+                val remaining = reminderRepository.pendingDays()
+                if (remaining.isEmpty()) {
+                    scheduler.cancelSnoozeAndRepeat()
+                    settingsRepository.setSnoozedUntil(0L)
+                    ReminderForegroundService.stop(context)
+                    selectedIsoDate.value = null
+                } else {
+                    selectedIsoDate.value = remaining.first().date
+                }
+                onFinished(remaining.isNotEmpty())
+            } finally {
+                actionInFlight = false
             }
-            onFinished(remaining.isNotEmpty())
         }
     }
 
     fun snooze(minutes: Int, onDone: () -> Unit) {
+        if (actionInFlight) return
+        actionInFlight = true
         viewModelScope.launch {
-            scheduler.cancelSnoozeAndRepeat()
-            val until = scheduler.scheduleSnooze(minutes)
-            settingsRepository.setSnoozedUntil(until)
-            ReminderForegroundService.stop(context)
-            onDone()
+            try {
+                scheduler.cancelSnoozeAndRepeat()
+                val until = scheduler.scheduleSnooze(minutes)
+                settingsRepository.setSnoozedUntil(until)
+                ReminderForegroundService.stop(context)
+                onDone()
+            } finally {
+                actionInFlight = false
+            }
         }
-    }
-
-    private suspend fun refreshCashKeluar(date: LocalDate) {
-        activeDayCashKeluar.value = reminderRepository.cashKeluarOn(date)
     }
 
     private companion object {
@@ -191,7 +210,6 @@ data class BlacklistAppItem(
 
 data class ReminderSettingsUiState(
     val settings: ReminderSettings = ReminderSettings(),
-    val pendingCount: Int = 0,
     val exactAlarmGranted: Boolean = true,
     val usageAccessGranted: Boolean = false,
     val notificationsGranted: Boolean = true,
@@ -203,7 +221,6 @@ data class ReminderSettingsUiState(
 class ReminderSettingsViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val settingsRepository: ReminderSettingsRepository,
-    private val reminderRepository: ReminderRepository,
     private val scheduler: ReminderScheduler,
     private val foregroundMonitor: ForegroundAppMonitor,
 ) : ViewModel() {
@@ -213,16 +230,15 @@ class ReminderSettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            installed.value = loadLaunchableApps()
+            installed.value = withContext(Dispatchers.IO) { loadLaunchableApps() }
         }
     }
 
     val uiState: StateFlow<ReminderSettingsUiState> = combine(
         settingsRepository.settings,
-        reminderRepository.observePendingDays(),
         permissionTick,
         installed,
-    ) { settings, pending, _, apps ->
+    ) { settings, _, apps ->
         val appLabels = apps.toMap()
         val activeItems = settings.blacklistedPackages.sorted().map { pkg ->
             BlacklistAppItem(
@@ -240,7 +256,6 @@ class ReminderSettingsViewModel @Inject constructor(
         }
         ReminderSettingsUiState(
             settings = settings,
-            pendingCount = pending.size,
             exactAlarmGranted = scheduler.canScheduleExactAlarms(),
             usageAccessGranted = foregroundMonitor.hasUsageAccess(),
             notificationsGranted = hasPostNotificationsPermission(),

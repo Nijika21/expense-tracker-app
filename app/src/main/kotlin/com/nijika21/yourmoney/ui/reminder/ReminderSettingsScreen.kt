@@ -42,6 +42,7 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -189,7 +190,7 @@ fun PengaturanPengingatScreen(
                             YmIcon(
                                 icon = YourMoneyIcons.Close,
                                 tint = colors.pillOtomatisTeks,
-                                size = 14.dp,
+                                size = 16.dp,
                             )
                         }
                     }
@@ -208,7 +209,7 @@ fun PengaturanPengingatScreen(
                         YmIcon(
                             icon = YourMoneyIcons.Plus,
                             tint = colors.accentLime,
-                            size = 14.dp,
+                            size = 16.dp,
                         )
                         Text(
                             "Tambah",
@@ -227,12 +228,7 @@ fun PengaturanPengingatScreen(
                         val last = missingPermissions.lastIndex
                         missingPermissions.forEachIndexed { idx, (label, action) ->
                             if (idx > 0) RowDivider()
-                            val rowShape = when {
-                                last == 0 -> shapes.card
-                                idx == 0 -> shapes.cardTop
-                                idx == last -> shapes.cardBottom
-                                else -> RectangleShape
-                            }
+                            val rowShape = cardRowShape(idx, last)
                             SettingRow(
                                 title = label,
                                 value = "Aktifkan",

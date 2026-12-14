@@ -50,13 +50,16 @@ import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
 import com.nijika21.yourmoney.ui.cashentry.WalletChoice
+import com.nijika21.yourmoney.ui.components.BiayaFieldRow
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.DangerButton
+import com.nijika21.yourmoney.ui.components.EditableFieldRow
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SecondaryButton
+import com.nijika21.yourmoney.ui.components.WalletPickerSheet
 import com.nijika21.yourmoney.ui.components.jenisColor
 import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
@@ -140,7 +143,7 @@ fun TransactionSheetHost(
     }
 
     if (pilihDompet) {
-        DompetSheet(
+        WalletPickerSheet(
             wallets = state.options,
             selectedId = state.draftWalletId,
             onPick = {
@@ -253,7 +256,7 @@ fun TransactionDetail(
 
         CardGroup(shape = shapes.controlCompact) {
             if (state.dapatDiubah) {
-                EditableRow("Dompet", state.walletNama, onClick = onPilihDompet)
+                EditableFieldRow("Dompet", state.walletNama, onClick = onPilihDompet)
             } else {
                 DetailRow("Dompet", state.walletNama)
             }
@@ -263,20 +266,20 @@ fun TransactionDetail(
             }
             RowDivider()
             if (state.dapatDiubah) {
-                EditableRow("Waktu", state.waktu, onClick = onPilihWaktu)
+                EditableFieldRow("Waktu", state.waktu, onClick = onPilihWaktu)
             } else {
                 DetailRow("Waktu", state.waktu)
             }
             if (state.biayaBisaDiedit) {
                 RowDivider()
-                BiayaEditRow(
+                BiayaFieldRow(
                     digits = state.biayaAdminDraft,
                     onDigitsChange = onSetBiayaAdmin,
                 )
             }
             if (state.bisaSambungkanPindah && state.kandidatPindah.isNotEmpty()) {
                 RowDivider()
-                EditableRow(
+                EditableFieldRow(
                     label = "Gabung transfer",
                     value = "${state.kandidatPindah.size} cocok",
                     onClick = onPilihPasangan,
@@ -390,146 +393,6 @@ private fun HapusKonfirmasiDialog(
     )
 }
 
-@Composable
-private fun EditableRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = dimens.rowMinHeight)
-            .rowPressable(onClick = onClick)
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = type.label, color = colors.textSecondary)
-        Spacer(Modifier.width(dimens.gapM))
-        Text(
-            value,
-            style = type.rowTitle,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(dimens.gapXs))
-        YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DompetSheet(
-    wallets: List<WalletChoice>,
-    selectedId: String?,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val dimens = YourMoneyTheme.dimens
-    val shapes = YourMoneyTheme.shapes
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = shapes.sheet,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = dimens.screenPadding)
-                .navigationBarsPadding(),
-        ) {
-            Text("Dompet", style = YourMoneyTheme.typography.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapM))
-            wallets.forEach { wallet ->
-                val selected = wallet.id == selectedId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = dimens.rowMinHeight)
-                        .rowPressable(shape = shapes.controlCompact) { onPick(wallet.id) }
-                        .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        wallet.nama,
-                        style = YourMoneyTheme.typography.rowTitle,
-                        color = if (selected) colors.accentLime else colors.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) {
-                        YmIcon(YourMoneyIcons.Check, tint = colors.accentLime, size = 20.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(dimens.gapL))
-        }
-    }
-}
-
-@Composable
-private fun BiayaEditRow(
-    digits: String,
-    onDigitsChange: (String) -> Unit,
-) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-    var focused by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = dimens.rowMinHeight)
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Biaya", style = type.label, color = colors.textSecondary)
-        Spacer(Modifier.width(dimens.gapM))
-        BasicTextField(
-            value = digits,
-            onValueChange = onDigitsChange,
-            textStyle = type.rowTitle.copy(
-                color = if (digits.isEmpty()) colors.textMuted else colors.textPrimary,
-                textAlign = TextAlign.End,
-            ),
-            cursorBrush = SolidColor(colors.accentLime),
-            singleLine = true,
-            visualTransformation = RupiahGroupingTransformation,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Done,
-            ),
-            decorationBox = { inner ->
-                if (digits.isEmpty() && !focused) {
-                    Text(
-                        "Opsional",
-                        style = type.rowTitle.copy(
-                            color = colors.textMuted,
-                            textAlign = TextAlign.End,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    inner()
-                }
-            },
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { focused = it.isFocused },
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SambungkanPindahSheet(
@@ -631,7 +494,7 @@ private fun SambungkanPindahSheet(
                         DetailRow("Nominal", selected.transferNominal)
                         if (selected.bisaBiaya) {
                             RowDivider()
-                            BiayaEditRow(
+                            BiayaFieldRow(
                                 digits = biayaDigits,
                                 onDigitsChange = { raw ->
                                     biayaDigits = raw.filter { it.isDigit() }.trimStart('0').take(12)

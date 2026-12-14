@@ -144,14 +144,19 @@ fun DiagnosticsScreen(
                         DiscoveredRow(source)
                     }
                     item(key = "clear_discovered") {
-                        Text(
-                            "Kosongkan daftar",
-                            style = type.label.copy(fontWeight = FontWeight.W600),
-                            color = colors.accentLime,
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = dimens.touchTarget)
                                 .pressable(shape = shapes.pillInner, onClick = onClearDiscovered)
-                                .padding(horizontal = dimens.gapS, vertical = dimens.gapS),
-                        )
+                                .padding(horizontal = dimens.gapS),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                "Kosongkan daftar",
+                                style = type.label.copy(fontWeight = FontWeight.W600),
+                                color = colors.accentLime,
+                            )
+                        }
                     }
                 }
             }
@@ -240,7 +245,7 @@ private fun CollapsibleHeader(
         YmIcon(
             icon = YourMoneyIcons.ChevronRight,
             tint = colors.textMuted,
-            size = 18.dp,
+            size = 16.dp,
             modifier = Modifier.graphicsLayer { rotationZ = rotation },
         )
     }
@@ -324,7 +329,7 @@ private fun ListenerStatusCard(
                         if (enabled) colors.pillOtomatisBg else colors.danger.copy(alpha = 0.16f),
                         shapes.chip,
                     )
-                    .padding(horizontal = dimens.gapS, vertical = dimens.gapXs),
+                    .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
             ) {
                 Text(
                     if (enabled) "Aktif" else "Mati",
@@ -340,8 +345,9 @@ private fun ListenerStatusCard(
         )
         Row(
             modifier = Modifier
+                .heightIn(min = dimens.touchTarget)
                 .pressable(shape = shapes.pillInner, onClick = onOpenListenerSettings)
-                .padding(vertical = dimens.gapXs),
+                .padding(horizontal = dimens.gapXs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

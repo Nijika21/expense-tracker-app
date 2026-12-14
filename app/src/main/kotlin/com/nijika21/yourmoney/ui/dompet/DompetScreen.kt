@@ -49,6 +49,7 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.WalletRow
+import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -97,12 +98,7 @@ fun DompetScreen(
                     if (index > 0) RowDivider()
                     WalletRow(
                         row = wallet,
-                        shape = when {
-                            lastIndex == 0 -> shapes.card
-                            index == 0 -> shapes.cardTop
-                            index == lastIndex -> shapes.cardBottom
-                            else -> RectangleShape
-                        },
+                        shape = cardRowShape(index, lastIndex),
                         onClick = onOpenWallet,
                     )
                 }

@@ -13,31 +13,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * The wallet summary Home used to show inline (§6 item 11) — moved here
- * verbatim once Dompet became a real nav destination, so the two screens
- * stopped repeating each other.
- */
 data class DompetUiState(
     val wallets: List<WalletRowUi> = emptyList(),
 )
 
-/**
- * A wallet's saldo-awal sheet, opened by tapping its row. Reconcile ("Cocokkan
- * saldo") used to live here too (M5's first pass, no design bundle yet at the
- * time) — the redesign moved it out into [ReconcileSheetState], a global
- * two-step sheet reached from Dompet's "Samakan saldo sekarang" button
- * instead of per-row, so this one trims back to the one thing it's still for.
- */
 data class WalletSheetState(
     val walletId: String? = null,
     val walletNama: String = "",
-    /** Computed balance right now, formatted — read-only context for the action below. */
     val saldoSaatIni: String = "",
     val saldoAwalInput: String = "",
     val menyimpan: Boolean = false,
@@ -45,13 +31,6 @@ data class WalletSheetState(
     val terbuka: Boolean get() = walletId != null
 }
 
-private enum class ReconcileStep { PILIH_DOMPET, COCOKKAN }
-
-/**
- * The global "Samakan saldo sekarang" sheet — step 1 picks which wallet, step
- * 2 is the same compare-and-correct UI [WalletSheetState]'s old Cocokkan
- * section had, just reached from one shared entry point instead of a row tap.
- */
 data class ReconcileSheetState(
     val terbuka: Boolean = false,
     val pilihDompet: Boolean = true,
@@ -61,7 +40,6 @@ data class ReconcileSheetState(
     val saldoPrediksi: String = "",
     val saldoAsliInput: String = "",
     val menyimpan: Boolean = false,
-    /** What the last "Cocokkan" actually did, shown until a new wallet is picked or the sheet closes. */
     val hasilCocok: String? = null,
 )
 
@@ -80,25 +58,24 @@ class DompetViewModel @Inject constructor(
         wallets,
         capture.observeBelumTerbacaPerWallet(),
     ) { entries, belumTerbaca ->
-            DompetUiState(
-                wallets = entries.map { entry ->
-                    WalletRowUi(
-                        id = entry.wallet.id,
-                        nama = entry.wallet.nama,
-                        saldo = Rupiah.approx(entry.saldo),
-                        terhubung = entry.wallet.terhubung,
-                        jenis = entry.wallet.jenis,
-                        pernahOtomatis = entry.pernahOtomatis,
-                        belumTerbaca = belumTerbaca[entry.wallet.id] ?: 0,
-                    )
-                },
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = DompetUiState(),
+        DompetUiState(
+            wallets = entries.map { entry ->
+                WalletRowUi(
+                    id = entry.wallet.id,
+                    nama = entry.wallet.nama,
+                    saldo = Rupiah.approx(entry.saldo),
+                    terhubung = entry.wallet.terhubung,
+                    jenis = entry.wallet.jenis,
+                    pernahOtomatis = entry.pernahOtomatis,
+                    belumTerbaca = belumTerbaca[entry.wallet.id] ?: 0,
+                )
+            },
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DompetUiState(),
+    )
 
     private val _sheet = MutableStateFlow(WalletSheetState())
     val sheet: StateFlow<WalletSheetState> = _sheet.asStateFlow()
@@ -118,33 +95,36 @@ class DompetViewModel @Inject constructor(
     }
 
     fun setSaldoAwalInput(text: String) {
-        _sheet.value = _sheet.value.copy(saldoAwalInput = text.filter(Char::isDigit))
+        _sheet.value = _sheet.value.copy(
+            saldoAwalInput = text.filter(Char::isDigit).take(MAX_DIGITS),
+        )
     }
 
     fun simpanSaldoAwal() {
         val state = _sheet.value
+        if (state.menyimpan) return
         val walletId = state.walletId ?: return
         val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
         val amount = state.saldoAwalInput.toLongOrNull() ?: return
         _sheet.value = state.copy(menyimpan = true)
         viewModelScope.launch {
-            runCatching { ledger.setSaldoAwal(walletId, amount) }
-            // Computed locally rather than waited for the wallets Flow to
-            // re-emit, which is not guaranteed to have landed by the time this
-            // coroutine resumes. saldoAwal moves the balance by exactly its own
-            // delta — everything else about it is untouched.
-            val newSaldo = entry.saldo - entry.wallet.saldoAwal + amount
-            _sheet.value = _sheet.value.copy(
-                menyimpan = false,
-                saldoSaatIni = Rupiah.approx(newSaldo),
-            )
+            val result = runCatching { ledger.setSaldoAwal(walletId, amount) }
+            if (_sheet.value.walletId != walletId) return@launch
+            if (result.isSuccess) {
+                val newSaldo = entry.saldo - entry.wallet.saldoAwal + amount
+                _sheet.value = _sheet.value.copy(
+                    menyimpan = false,
+                    saldoSaatIni = Rupiah.approx(newSaldo),
+                )
+            } else {
+                _sheet.value = _sheet.value.copy(menyimpan = false)
+            }
         }
     }
 
     private val _reconcile = MutableStateFlow(ReconcileSheetState())
     val reconcile: StateFlow<ReconcileSheetState> = _reconcile.asStateFlow()
 
-    /** "Samakan saldo sekarang" — opens on step 1, the wallet picker. */
     fun openReconcile() {
         _reconcile.value = ReconcileSheetState(
             terbuka = true,
@@ -168,38 +148,45 @@ class DompetViewModel @Inject constructor(
         )
     }
 
-    /** Back to step 1, to reconcile a different wallet without closing the sheet. */
     fun kembaliPilihDompet() {
         _reconcile.value = _reconcile.value.copy(pilihDompet = true, hasilCocok = null)
     }
 
     fun setSaldoAsliInputReconcile(text: String) {
-        _reconcile.value = _reconcile.value.copy(saldoAsliInput = text.filter(Char::isDigit), hasilCocok = null)
+        _reconcile.value = _reconcile.value.copy(
+            saldoAsliInput = text.filter(Char::isDigit).take(MAX_DIGITS),
+            hasilCocok = null,
+        )
     }
 
-    /** M5's reconcile wizard (06) — compares [ReconcileSheetState.saldoAsliInput] against what the app computed. */
     fun cocokkanSaldo() {
         val state = _reconcile.value
+        if (state.menyimpan) return
         val walletId = state.walletId ?: return
         val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
         val saldoAsli = state.saldoAsliInput.toLongOrNull() ?: return
         val saldoPrediksi = entry.saldo
         _reconcile.value = state.copy(menyimpan = true)
         viewModelScope.launch {
-            runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
-                .onSuccess { koreksi ->
-                    val hasil = if (koreksi == null) {
-                        "Saldo sudah pas."
-                    } else {
-                        "Disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}"
-                    }
-                    _reconcile.value = _reconcile.value.copy(
-                        saldoAsliInput = "",
-                        saldoPrediksi = Rupiah.approx(saldoAsli),
-                        hasilCocok = hasil,
-                    )
+            val result = runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
+            if (!_reconcile.value.terbuka || _reconcile.value.walletId != walletId) return@launch
+            result.onSuccess { koreksi ->
+                val hasil = if (koreksi == null) {
+                    "Saldo sudah pas."
+                } else {
+                    "Disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}"
                 }
+                _reconcile.value = _reconcile.value.copy(
+                    saldoAsliInput = "",
+                    saldoPrediksi = Rupiah.approx(saldoAsli),
+                    hasilCocok = hasil,
+                )
+            }
             _reconcile.value = _reconcile.value.copy(menyimpan = false)
         }
+    }
+
+    private companion object {
+        const val MAX_DIGITS = 12
     }
 }
