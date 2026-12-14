@@ -210,6 +210,18 @@ class CatatViewModel @Inject constructor(
             savedState[KEY_JENIS] = Jenis.KELUAR.name
             savedState[KEY_PREFILL_DAY] = -1L
         }
+        val startNonTunai = savedState.get<Boolean>(KEY_START_NON_TUNAI) ?: false
+        if (startNonTunai) {
+            savedState[KEY_WALLET] = WalletIds.BCA
+            savedState[KEY_START_NON_TUNAI] = false
+        }
+        val startJenis = savedState.get<String>(KEY_START_JENIS)?.takeIf { it.isNotBlank() }
+        if (startJenis != null) {
+            runCatching { Jenis.valueOf(startJenis) }.getOrNull()?.let {
+                savedState[KEY_JENIS] = it.name
+            }
+            savedState[KEY_START_JENIS] = ""
+        }
         val unmatchedId = savedState.get<String>(KEY_UNMATCHED_ID)?.takeIf { it.isNotBlank() }
         if (unmatchedId != null) {
             viewModelScope.launch {
@@ -548,5 +560,7 @@ class CatatViewModel @Inject constructor(
         /** Matches the nav argument name in `NavGraph.Destination.CATAT` exactly. */
         const val KEY_UNMATCHED_ID = "unmatchedId"
         const val KEY_PREFILL_DAY = "dateEpochDay"
+        const val KEY_START_NON_TUNAI = "nonTunai"
+        const val KEY_START_JENIS = "initialJenis"
     }
 }
