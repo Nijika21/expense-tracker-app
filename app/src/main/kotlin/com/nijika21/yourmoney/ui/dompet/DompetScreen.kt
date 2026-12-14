@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -58,12 +59,15 @@ import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import com.nijika21.yourmoney.ui.tutorial.SpotlightTarget
+import com.nijika21.yourmoney.ui.tutorial.spotlightTarget
 
 @Composable
 fun DompetScreen(
     state: DompetUiState,
     onOpenWallet: (String) -> Unit,
     onSamakanSaldo: () -> Unit,
+    focusSpotlightSamakan: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -71,6 +75,12 @@ fun DompetScreen(
     val shapes = YourMoneyTheme.shapes
     val scrollState = rememberScrollState()
     val collapseSource = rememberCollapseSource(scrollState)
+
+    LaunchedEffect(focusSpotlightSamakan) {
+        if (focusSpotlightSamakan) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     CollapsingScreenScaffold(
         collapseSource = collapseSource,
@@ -109,7 +119,11 @@ fun DompetScreen(
             }
 
             Spacer(Modifier.height(dimens.gapL))
-            PrimaryButton(text = "Samakan saldo", onClick = onSamakanSaldo)
+            PrimaryButton(
+                text = "Samakan saldo",
+                onClick = onSamakanSaldo,
+                modifier = Modifier.spotlightTarget(SpotlightTarget.DOMPET_SAMAKAN),
+            )
         }
     }
 }

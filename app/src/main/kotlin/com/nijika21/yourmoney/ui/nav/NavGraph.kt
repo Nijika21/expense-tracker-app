@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -81,6 +84,10 @@ import com.nijika21.yourmoney.ui.security.SetupPinWithRecoveryScreen
 import com.nijika21.yourmoney.ui.setup.PermissionReadinessScreen
 import com.nijika21.yourmoney.ui.setup.SetupWizardScreen
 import com.nijika21.yourmoney.ui.setup.SetupWizardViewModel
+import com.nijika21.yourmoney.ui.tutorial.LocalSpotlightRegistry
+import com.nijika21.yourmoney.ui.tutorial.SpotlightRegistry
+import com.nijika21.yourmoney.ui.tutorial.SpotlightTutorialOverlay
+import com.nijika21.yourmoney.ui.tutorial.TutorialSteps
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
@@ -256,16 +263,38 @@ fun YourMoneyNavGraph(
             val riwayatViewModel: RiwayatViewModel = hiltViewModel()
             val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
             val riwayatPaged = riwayatViewModel.pagedItems.collectAsLazyPagingItems()
+            val tutorialPending by securityViewModel.tutorialPending.collectAsStateWithLifecycle()
 
             val tabs = NavTab.entries
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
             val scope = rememberCoroutineScope()
             var fabMenuOpen by remember { mutableStateOf(false) }
+            var tutorialActive by rememberSaveable { mutableStateOf(false) }
+            var tutorialStep by rememberSaveable { mutableIntStateOf(0) }
+            val spotlightRegistry = remember { SpotlightRegistry() }
 
             val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka ||
                 backupState.mode != com.nijika21.yourmoney.ui.backup.BackupSheetMode.CLOSED
 
-            BackHandler(enabled = fabMenuOpen || pagerState.currentPage != 0) {
+            LaunchedEffect(tutorialPending, gateState, openReminderSignal) {
+                if (tutorialPending && gateState is AppGateState.Unlocked && openReminderSignal == 0 && !tutorialActive) {
+                    tutorialStep = 0
+                    tutorialActive = true
+                }
+            }
+
+            LaunchedEffect(tutorialActive, tutorialStep) {
+                if (tutorialActive) {
+                    val step = TutorialSteps[tutorialStep.coerceIn(0, TutorialSteps.lastIndex)]
+                    fabMenuOpen = step.requiresFabMenu
+                    pagerState.animateScrollToPage(
+                        step.tab.ordinal,
+                        animationSpec = YourMoneyMotion.pagerTabSpring,
+                    )
+                }
+            }
+
+            BackHandler(enabled = !tutorialActive && (fabMenuOpen || pagerState.currentPage != 0)) {
                 if (fabMenuOpen) {
                     fabMenuOpen = false
                 } else {
@@ -279,11 +308,16 @@ fun YourMoneyNavGraph(
             val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val bottomBarClearance = dimens.navHeight + navInsetBottom + dimens.gapXl
 
-            Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalSpotlightRegistry provides spotlightRegistry) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { spotlightRegistry.updateRoot(it) },
+            ) {
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 3,
-                    userScrollEnabled = !anySheetOpen && !fabMenuOpen,
+                    userScrollEnabled = !anySheetOpen && !fabMenuOpen && !tutorialActive,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     when (tabs[page]) {
@@ -294,6 +328,7 @@ fun YourMoneyNavGraph(
                             onOpenTransaction = sheetViewModel::open,
                             onAnswerDuplicate = homeViewModel::answerDuplicate,
                             onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
+                            focusSpotlightHero = tutorialActive && tutorialStep == 0,
                             bottomBarClearance = bottomBarClearance,
                         )
 
@@ -312,6 +347,7 @@ fun YourMoneyNavGraph(
                                 navController.navigate(Destination.ringkasanBulanan(ym)) { launchSingleTop = true }
                             },
                             onDismissMonthlyBanner = riwayatViewModel::dismissMonthlyBanner,
+                            focusSpotlightFilter = tutorialActive && tutorialStep == 4,
                             bottomBarClearance = bottomBarClearance,
                         )
 
@@ -319,6 +355,7 @@ fun YourMoneyNavGraph(
                             state = dompetState,
                             onOpenWallet = dompetViewModel::openWallet,
                             onSamakanSaldo = dompetViewModel::openReconcile,
+                            focusSpotlightSamakan = tutorialActive && tutorialStep == 5,
                             bottomBarClearance = bottomBarClearance,
                         )
 
@@ -379,6 +416,7 @@ fun YourMoneyNavGraph(
                     pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     pendingReminderCount = reminderPromptState.pendingCount,
                     fabMenuOpen = fabMenuOpen,
+                    suppressScrim = tutorialActive && tutorialStep == 2,
                     onSelectTab = { tab ->
                         scope.launch {
                             pagerState.animateScrollToPage(
@@ -433,6 +471,43 @@ fun YourMoneyNavGraph(
                     onCocokkanSaldo = dompetViewModel::cocokkanSaldo,
                     onDismiss = dompetViewModel::dismissReconcile,
                 )
+
+                if (tutorialActive && !anySheetOpen) {
+                    SpotlightTutorialOverlay(
+                        stepIndex = tutorialStep,
+                        registry = spotlightRegistry,
+                        onNext = {
+                            if (tutorialStep < TutorialSteps.lastIndex) {
+                                tutorialStep += 1
+                            } else {
+                                fabMenuOpen = false
+                                tutorialActive = false
+                                securityViewModel.markTutorialDone()
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        NavTab.HOME.ordinal,
+                                        animationSpec = YourMoneyMotion.pagerTabSpring,
+                                    )
+                                }
+                            }
+                        },
+                        onPrev = {
+                            if (tutorialStep > 0) tutorialStep -= 1
+                        },
+                        onFinish = {
+                            fabMenuOpen = false
+                            tutorialActive = false
+                            securityViewModel.markTutorialDone()
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    NavTab.HOME.ordinal,
+                                    animationSpec = YourMoneyMotion.pagerTabSpring,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
             }
         }
 

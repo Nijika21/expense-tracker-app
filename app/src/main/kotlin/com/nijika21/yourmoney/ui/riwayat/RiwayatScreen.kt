@@ -68,6 +68,8 @@ import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import com.nijika21.yourmoney.ui.tutorial.SpotlightTarget
+import com.nijika21.yourmoney.ui.tutorial.spotlightTarget
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,6 +86,7 @@ fun RiwayatScreen(
     onTransactionClick: (String) -> Unit,
     onOpenMonthlySummary: (String) -> Unit,
     onDismissMonthlyBanner: (String) -> Unit,
+    focusSpotlightFilter: Boolean = false,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
@@ -97,6 +100,13 @@ fun RiwayatScreen(
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
     var filterSheetOpen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(focusSpotlightFilter) {
+        if (focusSpotlightFilter) {
+            val filterIndex = if (state.previousMonthBannerLabel != null) 5 else 4
+            listState.animateScrollToItem(filterIndex)
+        }
+    }
 
     LaunchedEffect(state.period, state.periodLabel, state.sort) {
         if (listState.firstVisibleItemIndex > 0) {
@@ -253,7 +263,9 @@ fun RiwayatScreen(
 
             item(key = "searchAndFilters") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spotlightTarget(SpotlightTarget.RIWAYAT_FILTER),
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

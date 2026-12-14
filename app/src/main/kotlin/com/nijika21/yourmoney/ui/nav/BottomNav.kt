@@ -71,6 +71,8 @@ import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import com.nijika21.yourmoney.ui.tutorial.SpotlightTarget
+import com.nijika21.yourmoney.ui.tutorial.spotlightTarget
 import kotlin.math.roundToInt
 
 enum class NavTab {
@@ -100,6 +102,7 @@ fun YourMoneyBottomNavOverlay(
     pagerPosition: () -> Float,
     pendingReminderCount: Int,
     fabMenuOpen: Boolean,
+    suppressScrim: Boolean = false,
     onSelectTab: (NavTab) -> Unit,
     onCatatTap: () -> Unit,
     onFabMenuOpenChange: (Boolean) -> Unit,
@@ -125,7 +128,7 @@ fun YourMoneyBottomNavOverlay(
         // Scrim & unified popup card live in the same Window as the FAB so
         // continuous press-drag-release gestures never cancel across window bounds.
         AnimatedVisibility(
-            visible = fabMenuOpen,
+            visible = fabMenuOpen && !suppressScrim,
             enter = fadeIn(tween(YourMoneyMotion.COLOR_MS)),
             exit = fadeOut(tween(220)),
             modifier = Modifier.fillMaxSize().zIndex(1f),
@@ -147,7 +150,7 @@ fun YourMoneyBottomNavOverlay(
 
         // Unified elevated popup card anchored cleanly centered above the raised FAB
         AnimatedVisibility(
-            visible = fabMenuOpen,
+            visible = fabMenuOpen && !suppressScrim,
             enter = fadeIn(tween(YourMoneyMotion.MODAL_EXIT_MS)) +
                 slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 5 } +
                 scaleIn(
@@ -172,6 +175,7 @@ fun YourMoneyBottomNavOverlay(
             Column(
                 modifier = Modifier
                     .width(248.dp)
+                    .spotlightTarget(SpotlightTarget.FAB_SHORTCUT_CARD)
                     .background(colors.card, shapes.card)
                     .border(dimens.hairline, colors.borderStrong, shapes.card)
                     .clip(shapes.card),
@@ -254,6 +258,7 @@ fun YourMoneyBottomNavOverlay(
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .height(dimens.navHeight)
+                        .spotlightTarget(SpotlightTarget.BOTTOM_NAV_BAR)
                         .onGloballyPositioned { barWidthPx = it.size.width.toFloat() },
                 ) {
                     Row(
@@ -329,6 +334,7 @@ fun YourMoneyBottomNavOverlay(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .size(width = dimens.fabSize, height = dimens.fabSize + fabDepth)
+                    .spotlightTarget(SpotlightTarget.FAB_BUTTON)
                     .onGloballyPositioned { fabCoords = it }
                     .pointerInput(Unit) {
                         awaitEachGesture {

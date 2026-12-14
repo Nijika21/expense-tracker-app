@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,6 +45,8 @@ import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import com.nijika21.yourmoney.ui.tutorial.SpotlightTarget
+import com.nijika21.yourmoney.ui.tutorial.spotlightTarget
 
 @Composable
 fun HomeScreen(
@@ -53,6 +56,7 @@ fun HomeScreen(
     onOpenTransaction: (String) -> Unit,
     onAnswerDuplicate: (String, Boolean) -> Unit,
     onOpenUnmatched: (String) -> Unit,
+    focusSpotlightHero: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -64,6 +68,12 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
+
+    LaunchedEffect(focusSpotlightHero) {
+        if (focusSpotlightHero) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     CollapsingScreenScaffold(
         collapseSource = collapseSource,
@@ -108,6 +118,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .spotlightTarget(SpotlightTarget.HOME_HERO)
                         .background(colors.card, shapes.card)
                         .border(dimens.hairline, colors.border, shapes.card)
                         .padding(dimens.cardPadding),
