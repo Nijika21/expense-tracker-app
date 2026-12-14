@@ -74,9 +74,9 @@ class ReminderNotifier @Inject constructor(
         )
 
         val body = when {
-            heldForBlacklist -> "Ketuk kalau sudah siap."
-            pendingCount > 1 -> "$pendingCount hari belum dijawab. Ketuk untuk jawab."
-            else -> "Ketuk untuk jawab."
+            heldForBlacklist -> "Pengingat dijeda. Ketuk untuk menjawab."
+            pendingCount > 1 -> "$pendingCount hari belum dijawab. Ketuk untuk menjawab."
+            else -> "Ketuk untuk menjawab."
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)

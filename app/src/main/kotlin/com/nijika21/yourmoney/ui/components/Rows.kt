@@ -107,11 +107,11 @@ fun TxRow(
                 horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
                 verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
             ) {
-                val metaText = if (row.diedit) "${row.walletAndTime} · diedit" else row.walletAndTime
+                val metaText = if (row.diedit) "${row.walletAndTime} · Diubah" else row.walletAndTime
                 Text(metaText, style = type.rowMeta, color = colors.textMuted)
                 row.dateBadge?.let { MetaChip(it) }
                 row.biayaBadge?.let { MetaChip(it) }
-                if (row.manual) MetaChip("manual")
+                if (row.manual) MetaChip("Manual")
                 if (row.catatan != null) {
                     Text("·", style = type.rowMeta, color = colors.textMuted)
                     Text(

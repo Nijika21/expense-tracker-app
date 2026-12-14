@@ -90,14 +90,14 @@ class BackupViewModel @Inject constructor(
                 val stats = withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         backupRepository.exportEncrypted(out, pass)
-                    } ?: error("Gagal membuka tujuan file backup.")
+                    } ?: error("Gagal membuka lokasi penyimpanan.")
                 }
                 _uiState.update {
                     it.copy(
                         busy = false,
                         passphrase = "",
                         confirmPassphrase = "",
-                        successText = "Backup tersimpan (${stats.walletCount} dompet · ${stats.transactionCount} transaksi).",
+                        successText = "Backup tersimpan (${stats.walletCount} dompet, ${stats.transactionCount} transaksi).",
                     )
                 }
                 onBackupSaved()
@@ -156,7 +156,7 @@ class BackupViewModel @Inject constructor(
                         busy = false,
                         preview = null,
                         previewSummary = null,
-                        errorText = err.message ?: "Sandi salah atau file backup tidak valid.",
+                        errorText = err.message ?: "Kata sandi salah atau file backup tidak valid.",
                     )
                 }
             }
@@ -176,7 +176,7 @@ class BackupViewModel @Inject constructor(
                         passphrase = "",
                         preview = null,
                         previewSummary = null,
-                        successText = "Data berhasil dipulihkan (${preview.walletCount} dompet · ${preview.liveTransactionCount} transaksi).",
+                        successText = "Data berhasil dipulihkan (${preview.walletCount} dompet, ${preview.liveTransactionCount} transaksi).",
                     )
                 }
                 onRestored()

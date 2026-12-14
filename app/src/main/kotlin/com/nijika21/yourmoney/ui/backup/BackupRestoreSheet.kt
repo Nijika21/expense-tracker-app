@@ -94,28 +94,28 @@ fun BackupRestoreSheetHost(
                 )
             } else if (state.mode == BackupSheetMode.EXPORT) {
                 Text(
-                    "File .ymbackup dikunci dengan sandi ini. Simpan sandinya baik-baik untuk pindah HP.",
+                    "File .ymbackup akan dienkripsi dengan kata sandi ini. Simpan kata sandi untuk memulihkan data di perangkat lain.",
                     style = type.body,
                     color = colors.textSecondary,
                 )
                 PassphraseField(
                     value = state.passphrase,
-                    placeholder = "Sandi backup (min. ${BackupCrypto.MIN_PASSPHRASE_LENGTH} karakter)",
+                    placeholder = "Kata sandi (min. ${BackupCrypto.MIN_PASSPHRASE_LENGTH} karakter)",
                     imeAction = ImeAction.Next,
                     onValueChange = onPassphraseChange,
                 )
                 PassphraseField(
                     value = state.confirmPassphrase,
-                    placeholder = "Ulangi sandi backup",
+                    placeholder = "Ulangi kata sandi",
                     imeAction = ImeAction.Done,
                     onValueChange = onConfirmPassphraseChange,
                 )
                 if (state.confirmPassphrase.isNotEmpty() && state.passphrase != state.confirmPassphrase) {
-                    Text("Sandi belum cocok.", style = type.caption, color = colors.danger)
+                    Text("Kata sandi tidak cocok.", style = type.caption, color = colors.danger)
                 }
                 state.errorText?.let { Text(it, style = type.caption, color = colors.danger) }
                 PrimaryButton(
-                    text = if (state.busy) "Mengenkripsi…" else "Pilih lokasi & simpan",
+                    text = if (state.busy) "Mengenkripsi…" else "Simpan backup",
                     enabled = state.canPickExportDestination,
                     shape = shapes.controlCompact,
                     onClick = {
@@ -125,7 +125,7 @@ fun BackupRestoreSheetHost(
                 )
             } else {
                 Text(
-                    "Pilih file .ymbackup lalu masukkan sandi untuk melihat isi sebelum memulihkan.",
+                    "Pilih file .ymbackup dan masukkan kata sandi untuk memeriksa isi backup.",
                     style = type.body,
                     color = colors.textSecondary,
                 )
@@ -151,7 +151,7 @@ fun BackupRestoreSheetHost(
                 if (state.selectedRestoreUri != null) {
                     PassphraseField(
                         value = state.passphrase,
-                        placeholder = "Masukkan sandi backup",
+                        placeholder = "Masukkan kata sandi",
                         imeAction = ImeAction.Done,
                         onValueChange = onPassphraseChange,
                     )
@@ -173,7 +173,7 @@ fun BackupRestoreSheetHost(
                             Text("Siap dipulihkan", style = type.caption, color = colors.masuk)
                             Text(state.previewSummary, style = type.rowTitle, color = colors.textPrimary)
                             Text(
-                                "Data dompet dan transaksi saat ini akan diganti dengan isi backup.",
+                                "Data dompet dan transaksi saat ini akan digantikan dengan isi backup.",
                                 style = type.caption,
                                 color = colors.textSecondary,
                             )

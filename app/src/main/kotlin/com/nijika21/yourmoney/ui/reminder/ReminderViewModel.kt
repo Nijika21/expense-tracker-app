@@ -107,7 +107,7 @@ class ReminderPromptViewModel @Inject constructor(
 
         val overdueCount = pending.count { it.date != activeDate.toString() }
         val overdueBanner = when {
-            overdueCount == 1 -> "Kemarin belum dijawab"
+            overdueCount == 1 -> "1 hari lain belum dijawab"
             overdueCount > 1 -> "$overdueCount hari lain belum dijawab"
             else -> null
         }
@@ -124,7 +124,7 @@ class ReminderPromptViewModel @Inject constructor(
             val subtitle = when (row.status) {
                 CashDayStatus.MENUNGGU -> if (diff <= 0L) "" else "$diff hari lalu"
                 CashDayStatus.TERCATAT -> "Tercatat"
-                CashDayStatus.NOL -> "Rp0"
+                CashDayStatus.NOL -> "Rp 0"
                 CashDayStatus.TIDAK_TERCATAT -> "Tidak tercatat"
             }
             QueueDayUi(

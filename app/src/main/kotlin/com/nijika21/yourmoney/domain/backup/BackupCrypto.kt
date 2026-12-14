@@ -33,7 +33,7 @@ object BackupCrypto {
     class BackupDecryptException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
     fun encrypt(plainBytes: ByteArray, passphrase: String): ByteArray {
-        require(passphrase.length >= MIN_PASSPHRASE_LENGTH) { "Passphrase terlalu pendek" }
+        require(passphrase.length >= MIN_PASSPHRASE_LENGTH) { "Kata sandi terlalu pendek." }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
         val headerSize = MAGIC.size + 1 + 4 + SALT_BYTES + IV_BYTES
@@ -89,7 +89,7 @@ object BackupCrypto {
             cipher.updateAAD(header)
             cipher.doFinal(ciphertext)
         } catch (err: GeneralSecurityException) {
-            throw BackupDecryptException("Sandi backup salah atau file rusak.", err)
+            throw BackupDecryptException("Kata sandi salah atau file rusak.", err)
         } finally {
             Arrays.fill(keyBytes, 0.toByte())
         }

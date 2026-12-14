@@ -26,7 +26,7 @@ class HardwareBiometricAuth @Inject constructor(
     fun authenticate(
         activityContext: Context,
         title: String = "Buka Your Money",
-        subtitle: String = "Gunakan sidik jari terdaftar",
+        subtitle: String = "Verifikasi sidik jari untuk melanjutkan",
         onSuccess: () -> Unit,
         onCancelOrError: () -> Unit,
     ): CancellationSignal {
@@ -35,7 +35,7 @@ class HardwareBiometricAuth @Inject constructor(
         val builder = BiometricPrompt.Builder(activityContext)
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setNegativeButton("Pakai PIN", executor) { _, _ -> onCancelOrError() }
+            .setNegativeButton("Gunakan PIN", executor) { _, _ -> onCancelOrError() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)

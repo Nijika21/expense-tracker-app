@@ -167,7 +167,7 @@ class BackupRepository @Inject constructor(
                 runCatching {
                     json.decodeFromString<BackupPayload>(plain.decodeToString())
                 }.getOrElse {
-                    throw BackupCrypto.BackupDecryptException("Isi backup tidak valid atau korup.", it)
+                    throw BackupCrypto.BackupDecryptException("Isi file backup tidak valid atau rusak.", it)
                 }
             } finally {
                 Arrays.fill(plain, 0)
@@ -323,22 +323,22 @@ class BackupRepository @Inject constructor(
         val seenRawIds = HashSet<String>()
         for (tx in payload.transactions) {
             if (tx.jenis !in validJenis || tx.sumber !in validSumber) {
-                throw BackupCrypto.BackupDecryptException("Jenis transaksi dalam backup tidak dikenal.")
+                throw BackupCrypto.BackupDecryptException("Jenis transaksi dalam backup tidak dikenali.")
             }
             if (tx.walletId !in walletIds) {
-                throw BackupCrypto.BackupDecryptException("Ada transaksi merujuk ke dompet yang tidak ada.")
+                throw BackupCrypto.BackupDecryptException("Transaksi merujuk ke dompet yang tidak ditemukan.")
             }
             if (tx.walletTujuanId != null && tx.walletTujuanId !in walletIds) {
-                throw BackupCrypto.BackupDecryptException("Ada transaksi merujuk ke dompet tujuan yang tidak ada.")
+                throw BackupCrypto.BackupDecryptException("Transaksi merujuk ke dompet tujuan yang tidak ditemukan.")
             }
             if (tx.rawNotificationId != null && !seenRawIds.add(tx.rawNotificationId)) {
-                throw BackupCrypto.BackupDecryptException("Ada ID notifikasi duplikat dalam backup.")
+                throw BackupCrypto.BackupDecryptException("Terdapat ID notifikasi duplikat dalam backup.")
             }
         }
 
         for (day in payload.dailyCashStatuses) {
             if (day.status !in validCashStatus) {
-                throw BackupCrypto.BackupDecryptException("Status tunai harian dalam backup tidak dikenal.")
+                throw BackupCrypto.BackupDecryptException("Status tunai harian dalam backup tidak dikenali.")
             }
         }
     }

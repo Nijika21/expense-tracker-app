@@ -137,7 +137,7 @@ class RingkasanBulananViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             generatingPdf = false,
-                            pdfError = err.message ?: "Gagal membuat PDF",
+                            pdfError = err.message ?: "Gagal membuat file PDF.",
                         )
                     }
                 }
@@ -178,7 +178,7 @@ class RingkasanBulananViewModel @Inject constructor(
             val delta = summary.deltaPersenVsBulanLalu
             val deltaText = when {
                 delta == null -> null
-                delta < 0 -> "${-delta}% lebih hemat dari $prevName"
+                delta < 0 -> "${-delta}% lebih rendah dari $prevName"
                 delta > 0 -> "$delta% lebih tinggi dari $prevName"
                 else -> "Sama dengan $prevName"
             }

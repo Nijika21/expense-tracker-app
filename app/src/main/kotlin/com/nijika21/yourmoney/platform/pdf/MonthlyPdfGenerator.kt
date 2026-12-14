@@ -134,7 +134,7 @@ class MonthlyPdfGenerator @Inject constructor(
         y += 14f
         summary.hariPalingBoros?.let {
             canvas.drawText(
-                ellipsize("Hari paling boros: ${formatDate(it.date)} (${formatHero(it.totalKeluar)})", bodyPaint, contentWidth),
+                ellipsize("Pengeluaran harian tertinggi: ${formatDate(it.date)} (${formatHero(it.totalKeluar)})", bodyPaint, contentWidth),
                 MARGIN,
                 y,
                 bodyPaint,
@@ -284,12 +284,12 @@ class MonthlyPdfGenerator @Inject constructor(
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val insertedUri = resolver.insert(collection, values)
-            ?: error("Gagal membuat file PDF di Documents")
+            ?: error("Gagal membuat file PDF di folder Documents.")
 
         return try {
             resolver.openOutputStream(insertedUri, "wt")?.use { out ->
                 doc.writeTo(out)
-            } ?: error("Gagal menulis file PDF")
+            } ?: error("Gagal menyimpan file PDF.")
             resolver.update(
                 insertedUri,
                 ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },

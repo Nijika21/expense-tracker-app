@@ -9,9 +9,9 @@ object RecoveryMatcher {
     val DEFAULT_QUESTIONS: List<String> = listOf(
         "Nama hewan peliharaan pertama?",
         "Kota kelahiran ibu?",
-        "Nama sekolah SD kamu?",
+        "Nama sekolah dasar (SD)?",
         "Makanan favorit masa kecil?",
-        "Nama panggilan waktu kecil?",
+        "Nama panggilan masa kecil?",
         "Judul film favorit pertama?",
     )
 

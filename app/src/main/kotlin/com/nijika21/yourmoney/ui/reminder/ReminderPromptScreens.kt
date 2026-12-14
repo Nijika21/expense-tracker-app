@@ -254,9 +254,9 @@ fun KonfirmasiNolScreen(
         ) {
             Text(
                 if (state.isToday) {
-                    "Yakin Rp0 tunai hari ini?"
+                    "Tidak ada pengeluaran tunai hari ini?"
                 } else {
-                    "Yakin Rp0 tunai ${state.activeDateLabel}?"
+                    "Tidak ada pengeluaran tunai pada ${state.activeDateLabel}?"
                 },
                 style = type.screenTitle,
                 color = colors.textPrimary,
@@ -265,7 +265,7 @@ fun KonfirmasiNolScreen(
             Spacer(Modifier.height(dimens.gapS))
 
             Text(
-                "Parkir, jajan, ongkos?",
+                "Termasuk parkir, jajan, atau transportasi?",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -287,7 +287,7 @@ fun KonfirmasiNolScreen(
             Spacer(Modifier.height(dimens.gapXl))
 
             PrimaryButton(
-                text = "Ada, catat",
+                text = "Catat pengeluaran",
                 onClick = onAdaSayaMauCatat,
                 shape = shapes.ctaLime,
             )
@@ -295,7 +295,7 @@ fun KonfirmasiNolScreen(
             Spacer(Modifier.height(dimens.gapM))
 
             TonalButton(
-                text = "Ya, Rp0",
+                text = "Ya, Rp 0",
                 onClick = {
                     haptics.confirm()
                     onYaTandaiNol()
@@ -344,9 +344,9 @@ fun AntreanTertunggakScreen(
             Spacer(Modifier.height(dimens.gapXs))
             Text(
                 if (state.pendingCount == 0) {
-                    "Semua beres."
+                    "Semua hari sudah dijawab."
                 } else {
-                    "${state.pendingCount} hari menunggu"
+                    "${state.pendingCount} hari belum dijawab"
                 },
                 style = type.rowTitle,
                 color = if (state.pendingCount > 0) colors.warning else colors.success,

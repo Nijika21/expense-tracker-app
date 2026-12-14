@@ -250,7 +250,7 @@ fun TransactionDetail(
 
             Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 Badge(if (state.otomatis) "Otomatis" else "Manual")
-                if (state.sudahDiubah) Badge("Diedit")
+                if (state.sudahDiubah) Badge("Diubah")
             }
         }
 
@@ -280,8 +280,8 @@ fun TransactionDetail(
             if (state.bisaSambungkanPindah && state.kandidatPindah.isNotEmpty()) {
                 RowDivider()
                 EditableFieldRow(
-                    label = "Gabung transfer",
-                    value = "${state.kandidatPindah.size} cocok",
+                    label = "Gabungkan transfer",
+                    value = "${state.kandidatPindah.size} kandidat",
                     onClick = onPilihPasangan,
                 )
             }
@@ -301,7 +301,7 @@ fun TransactionDetail(
                         .padding(dimens.cardPadding),
                 ) {
                     if (catatanDraft.isEmpty() && !catatanFocused) {
-                        Text("Tulis catatan...", style = type.body, color = colors.textMuted)
+                        Text("Tambahkan catatan", style = type.body, color = colors.textMuted)
                     }
                     inner()
                 }
@@ -372,7 +372,7 @@ private fun HapusKonfirmasiDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                Text("Tidak bisa dikembalikan.", style = type.body, color = colors.textSecondary)
+                Text("Transaksi yang dihapus tidak dapat dikembalikan.", style = type.body, color = colors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                     DangerButton(
                         text = "Hapus",
@@ -437,10 +437,10 @@ private fun SambungkanPindahSheet(
                 verticalArrangement = Arrangement.spacedBy(dimens.gapM),
             ) {
                 if (selected == null) {
-                    Text("Gabung transfer", style = type.screenTitle, color = colors.textPrimary)
+                    Text("Gabungkan transfer", style = type.screenTitle, color = colors.textPrimary)
                     if (candidates.isEmpty()) {
                         Text(
-                            "Belum ada pasangan.",
+                            "Tidak ada transaksi yang cocok.",
                             style = type.body,
                             color = colors.textMuted,
                             modifier = Modifier.padding(vertical = dimens.gapL),
@@ -503,7 +503,7 @@ private fun SambungkanPindahSheet(
                         }
                     }
                     PrimaryButton(
-                        text = "Gabung",
+                        text = "Gabungkan",
                         shape = shapes.controlCompact,
                         onClick = {
                             haptics.confirm()
@@ -511,7 +511,7 @@ private fun SambungkanPindahSheet(
                         },
                     )
                     TonalButton(
-                        text = "Ganti",
+                        text = "Pilih ulang",
                         shape = shapes.controlCompact,
                         onClick = { picked = null },
                     )

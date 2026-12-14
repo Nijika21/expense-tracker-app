@@ -168,7 +168,7 @@ private fun WalletDetail(
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             Text("SALDO AWAL", style = type.sectionTitle, color = colors.textSecondary)
             Text(
-                "Saldo awal sebelum pakai aplikasi.",
+                "Saldo awal sebelum mulai menggunakan aplikasi.",
                 style = type.caption,
                 color = colors.textMuted,
             )
@@ -312,7 +312,7 @@ private fun ReconcileCocokkan(
 
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             Text(
-                "Selisihnya dicatat sebagai koreksi.",
+                "Selisih saldo akan dicatat sebagai penyesuaian.",
                 style = type.caption,
                 color = colors.textMuted,
             )

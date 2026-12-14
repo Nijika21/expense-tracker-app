@@ -117,7 +117,7 @@ class HomeViewModel @Inject constructor(
             dateBadge = dayBadge(tx.tanggalTransaksi, tx.waktu, today, zone)
                 ?: waktuLagi(tx.tanggalTransaksi, tx.waktu, now, today, zone),
             biayaBadge = if (includeBiaya) {
-                tx.biayaAdmin.takeIf { it > 0L }?.let { "biaya ${Rupiah.grouped(it)}" }
+                tx.biayaAdmin.takeIf { it > 0L }?.let { "Biaya ${Rupiah.grouped(it)}" }
             } else {
                 null
             },

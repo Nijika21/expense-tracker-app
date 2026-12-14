@@ -169,7 +169,7 @@ fun DiagnosticsScreen(
             if (state.transaksi.isEmpty()) {
                 item(key = "transaksi_empty") {
                     Text(
-                        "Belum ada transaksi tertangkap.",
+                        "Belum ada transaksi yang tertangkap.",
                         style = type.body,
                         color = colors.textMuted,
                     )
@@ -260,8 +260,8 @@ private fun LastRunCard(run: ParseRun) {
     val metrics = listOf(
         "Diproses" to run.parsed,
         "Digabung transfer" to run.merged,
-        "Dobel otomatis" to run.autoDeduped,
-        "Perlu tinjau" to run.flaggedForReview,
+        "Duplikat otomatis" to run.autoDeduped,
+        "Perlu ditinjau" to run.flaggedForReview,
         "Belum dikenali" to run.unrecognized,
         "Diabaikan" to run.ignored,
         "Kedaluwarsa" to run.expired,
@@ -332,14 +332,14 @@ private fun ListenerStatusCard(
                     .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
             ) {
                 Text(
-                    if (enabled) "Aktif" else "Mati",
+                    if (enabled) "Aktif" else "Nonaktif",
                     style = type.caption.copy(fontWeight = FontWeight.W700),
                     color = if (enabled) colors.pillOtomatisTeks else colors.danger,
                 )
             }
         }
         Text(
-            if (enabled) "$capturedCount tersimpan" else "Izin belum aktif",
+            if (enabled) "$capturedCount notifikasi tersimpan" else "Izin belum aktif",
             style = type.rowMeta,
             color = colors.textSecondary,
         )
@@ -351,7 +351,7 @@ private fun ListenerStatusCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (enabled) "Pengaturan" else "Aktifkan",
+                if (enabled) "Buka pengaturan" else "Aktifkan",
                 style = type.label.copy(fontWeight = FontWeight.W700),
                 color = colors.accentLime,
             )
@@ -392,7 +392,7 @@ private fun CandidateRow(packageName: String, label: String, confirmed: Boolean)
         }
         Spacer(Modifier.width(dimens.gapS))
         Text(
-            if (confirmed) "Aktif" else "Belum",
+            if (confirmed) "Aktif" else "Belum aktif",
             style = type.caption.copy(fontWeight = FontWeight.W600),
             color = if (confirmed) colors.success else colors.textMuted,
         )
@@ -467,7 +467,14 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
         raw.bigText?.takeIf { it.isNotBlank() && it != raw.text }?.let {
             Text(it, style = type.rowMeta, color = colors.textMuted)
         }
-        Text(raw.parseState.name, style = type.caption, color = colors.textMuted)
+        val parseStateLabel = when (raw.parseState.name) {
+            "BARU" -> "Baru"
+            "PARSED" -> "Diproses"
+            "IGNORED" -> "Diabaikan"
+            "UNRECOGNIZED" -> "Belum dikenali"
+            else -> raw.parseState.name
+        }
+        Text(parseStateLabel, style = type.caption, color = colors.textMuted)
     }
 }
 

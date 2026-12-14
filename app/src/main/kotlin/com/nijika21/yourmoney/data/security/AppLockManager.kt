@@ -51,7 +51,7 @@ class AppLockManager @Inject constructor(
 
     suspend fun initialize(hasReminderDeepLink: Boolean = false) {
         if (hasReminderDeepLink) {
-            pendingDeepLinkSubtitle = "Setelah ini lanjut ke pengingat tunai"
+            pendingDeepLinkSubtitle = "Buka kunci untuk melanjutkan ke pengingat tunai"
         }
         val rec = try {
             withContext(Dispatchers.IO) { securityStore.read() }
@@ -75,7 +75,7 @@ class AppLockManager @Inject constructor(
     }
 
     fun noteReminderDeepLink() {
-        pendingDeepLinkSubtitle = "Setelah ini lanjut ke pengingat tunai"
+        pendingDeepLinkSubtitle = "Buka kunci untuk melanjutkan ke pengingat tunai"
         val cur = _gateState.value
         if (cur is AppGateState.Locked) {
             _gateState.value = AppGateState.Locked(pendingDeepLinkSubtitle)

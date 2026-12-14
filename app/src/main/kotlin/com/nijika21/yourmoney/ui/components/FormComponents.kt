@@ -128,7 +128,7 @@ fun EditableFieldRow(
 fun BiayaFieldRow(
     digits: String,
     onDigitsChange: (String) -> Unit,
-    label: String = "Biaya",
+    label: String = "Biaya admin",
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography

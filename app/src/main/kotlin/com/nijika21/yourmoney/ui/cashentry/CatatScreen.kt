@@ -274,7 +274,7 @@ fun CatatScreen(
                     FieldRow(
                         label = "Keterangan",
                         value = state.keterangan,
-                        placeholder = "Kopi, parkir...",
+                        placeholder = "Contoh: Kopi, parkir",
                         onValueChange = onKeterangan,
                         focusRequester = keteranganFocusRequester,
                     )
@@ -286,7 +286,7 @@ fun CatatScreen(
                         Column {
                             RowDivider()
                             BiayaFieldRow(
-                                label = "Biaya",
+                                label = "Biaya admin",
                                 digits = state.biayaAdminText,
                                 onDigitsChange = onBiayaAdmin,
                             )
@@ -437,7 +437,7 @@ private fun CatatanBox(
                     .padding(dimens.cardPadding),
             ) {
                 if (value.isEmpty() && !focused) {
-                    Text("Tulis catatan...", style = type.body, color = colors.textMuted)
+                    Text("Tambahkan catatan", style = type.body, color = colors.textMuted)
                 }
                 inner()
             }

@@ -100,11 +100,11 @@ fun ChangeOrResetPinScreen(
                     when (res) {
                         VerifyPinResult.Success -> step = 1
                         is VerifyPinResult.Wrong -> {
-                            errorText = "PIN saat ini salah · sisa ${res.attemptsRemainingBeforeLockout}"
+                            errorText = "PIN saat ini salah. Tersisa ${res.attemptsRemainingBeforeLockout} percobaan."
                             shakeTick++
                         }
                         is VerifyPinResult.LockedOut -> {
-                            errorText = "Tunggu ${formatCountdown(res.remainingSeconds)}"
+                            errorText = "Terlalu banyak percobaan. Coba lagi dalam ${formatCountdown(res.remainingSeconds)}."
                             shakeTick++
                         }
                     }
@@ -155,9 +155,9 @@ fun ChangeOrResetPinScreen(
         Spacer(Modifier.height(dimens.gapS))
         Text(
             text = when (step) {
-                0 -> "Verifikasi PIN lama sebelum mengganti"
-                1 -> "6 angka untuk membuka Your Money"
-                else -> if (weakWarning) "PIN mudah ditebak, tapi tetap bisa dipakai" else "Masukkan 6 angka yang sama"
+                0 -> "Masukkan PIN saat ini untuk melanjutkan"
+                1 -> "Buat PIN 6 digit untuk membuka aplikasi"
+                else -> if (weakWarning) "PIN ini mudah ditebak, namun tetap dapat digunakan." else "Masukkan kembali PIN 6 digit yang sama"
             },
             style = type.rowMeta,
             color = if (weakWarning && step == 2) colors.warning else colors.textSecondary,
@@ -221,7 +221,7 @@ fun RecoveryVerifyScreen(
             CollapsingLargeTitle("Pulihkan PIN", collapseSource)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Jawab 3 pertanyaan pemulihan yang pernah kamu atur.",
+                "Jawab 3 pertanyaan pemulihan yang tersimpan.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -255,7 +255,7 @@ fun RecoveryVerifyScreen(
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
                                         if (state.answers[idx].isEmpty()) {
-                                            Text("Tulis jawaban", style = type.body, color = colors.textMuted)
+                                            Text("Masukkan jawaban", style = type.body, color = colors.textMuted)
                                         }
                                         inner()
                                     }
@@ -271,7 +271,7 @@ fun RecoveryVerifyScreen(
 
             if (state.lockoutRemainingSeconds > 0L) {
                 Text(
-                    "Coba lagi dalam ${formatCountdown(state.lockoutRemainingSeconds)}.",
+                    "Terlalu banyak percobaan. Coba lagi dalam ${formatCountdown(state.lockoutRemainingSeconds)}.",
                     style = type.caption.copy(fontWeight = FontWeight.W600),
                     color = colors.warning,
                 )
@@ -304,7 +304,7 @@ fun RecoveryVerifyScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Lupa semua jawaban? Reset total data",
+                    text = "Lupa jawaban? Hapus semua data",
                     style = type.label.copy(fontWeight = FontWeight.W600),
                     color = colors.danger,
                 )
@@ -320,12 +320,12 @@ fun RecoveryVerifyScreen(
             containerColor = colors.surface,
             shape = shapes.dialog,
             title = {
-                Text("Reset semua data?", style = type.screenTitle, color = colors.textPrimary)
+                Text("Hapus semua data?", style = type.screenTitle, color = colors.textPrimary)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                     Text(
-                        "Semua dompet, transaksi, dan PIN di HP ini akan dihapus permanen. Ketik HAPUS untuk lanjut.",
+                        "Semua dompet, transaksi, dan PIN di perangkat ini akan dihapus permanen. Ketik HAPUS untuk melanjutkan.",
                         style = type.body,
                         color = colors.textSecondary,
                     )
@@ -365,7 +365,7 @@ fun RecoveryVerifyScreen(
                             modifier = Modifier.weight(1f),
                         )
                         DangerButton(
-                            text = if (state.wiping) "Menghapus…" else "Reset",
+                            text = if (state.wiping) "Menghapus…" else "Hapus semua",
                             enabled = canReset,
                             shape = shapes.controlCompact,
                             onClick = {
@@ -428,7 +428,7 @@ fun EditRecoveryQuestionsScreen(
             Text("Konfirmasi PIN", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Masukkan PIN saat ini sebelum mengubah pertanyaan pemulihan",
+                "Masukkan PIN saat ini untuk mengubah pertanyaan pemulihan",
                 style = type.rowMeta,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
@@ -457,11 +457,11 @@ fun EditRecoveryQuestionsScreen(
                             when (res) {
                                 VerifyPinResult.Success -> pinVerified = true
                                 is VerifyPinResult.Wrong -> {
-                                    pinError = "PIN salah · sisa ${res.attemptsRemainingBeforeLockout}"
+                                    pinError = "PIN salah. Tersisa ${res.attemptsRemainingBeforeLockout} percobaan."
                                     pinShake++
                                 }
                                 is VerifyPinResult.LockedOut -> {
-                                    pinError = "Tunggu ${formatCountdown(res.remainingSeconds)}"
+                                    pinError = "Terlalu banyak percobaan. Coba lagi dalam ${formatCountdown(res.remainingSeconds)}."
                                     pinShake++
                                 }
                             }
@@ -509,7 +509,7 @@ fun EditRecoveryQuestionsScreen(
             CollapsingLargeTitle("Pertanyaan pemulihan", collapseSource)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Dipakai kalau suatu saat lupa PIN. Tersimpan terenkripsi di HP ini.",
+                "Digunakan untuk memulihkan akses jika lupa PIN. Disimpan terenkripsi di perangkat ini.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -580,16 +580,16 @@ fun QuickPinMigrationScreen(
             Text("Langkah 1 dari 2", style = type.caption, color = colors.accentLime)
             Spacer(Modifier.height(dimens.gapXs))
             Text(
-                if (step == 0) "Amankan dengan PIN" else "Ulangi PIN kamu",
+                if (step == 0) "Amankan dengan PIN" else "Ulangi PIN",
                 style = type.screenTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(dimens.gapS))
             Text(
                 text = if (step == 1 && weakWarning) {
-                    "PIN mudah ditebak, tapi tetap bisa dipakai."
+                    "PIN ini mudah ditebak, namun tetap dapat digunakan."
                 } else {
-                    "Data lama kamu tetap aman. Buat 6 angka untuk mengunci aplikasi."
+                    "Buat PIN 6 digit untuk mengunci aplikasi. Data transaksi sebelumnya tetap tersimpan."
                 },
                 style = type.rowMeta,
                 color = if (step == 1 && weakWarning) colors.warning else colors.textSecondary,
@@ -622,7 +622,7 @@ fun QuickPinMigrationScreen(
                             step = 2
                         } else {
                             digits = ""
-                            errorText = "PIN tidak cocok, ulangi lagi."
+                            errorText = "PIN tidak cocok. Coba lagi."
                             shakeTick++
                         }
                     }
@@ -649,7 +649,7 @@ fun QuickPinMigrationScreen(
             Text("Pertanyaan pemulihan", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Cadangan offline kalau suatu saat kamu lupa PIN.",
+                "Digunakan untuk memulihkan akses jika lupa PIN.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -662,7 +662,7 @@ fun QuickPinMigrationScreen(
             )
             Spacer(Modifier.height(dimens.gapL))
             PrimaryButton(
-                text = if (saving) "Menyimpan…" else "Selesai & Masuk",
+                text = if (saving) "Menyimpan…" else "Selesai",
                 enabled = validPairs != null && !saving,
                 onClick = {
                     val pairs = validPairs ?: return@PrimaryButton

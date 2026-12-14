@@ -176,7 +176,7 @@ fun RingkasanBulananScreen(
                 CardGroup(bordered = false) {
                     var needDivider = false
                     state.hariPalingBorosLabel?.let { label ->
-                        HighlightRow("Hari paling boros", label, state.hariPalingBorosAmount.orEmpty())
+                        HighlightRow("Pengeluaran harian tertinggi", label, state.hariPalingBorosAmount.orEmpty())
                         needDivider = true
                     }
                     state.terbesarLabel?.let { label ->
@@ -186,7 +186,7 @@ fun RingkasanBulananScreen(
                     }
                     state.biayaAdminLabel?.let { label ->
                         if (needDivider) RowDivider()
-                        HighlightRow("Biaya", label, state.biayaAdminAmount.orEmpty())
+                        HighlightRow("Biaya admin", label, state.biayaAdminAmount.orEmpty())
                     }
                 }
             }

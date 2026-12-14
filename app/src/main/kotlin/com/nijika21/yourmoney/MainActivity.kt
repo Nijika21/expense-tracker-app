@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             appLockManager.clearLockSuppression()
             Toast.makeText(
                 this,
-                "Buka Pengaturan > Notifikasi > Akses notifikasi secara manual.",
+                "Buka Pengaturan > Notifikasi > Akses notifikasi.",
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         runCatching { startActivity(intent) }.onFailure {
             appLockManager.clearLockSuppression()
-            Toast.makeText(this, "Buka Pengaturan > Akses penggunaan aplikasi.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Buka Pengaturan > Akses penggunaan.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
         val launched = batteryOptimizationHelper.launchBatterySettings(this)
         if (!launched) {
             appLockManager.clearLockSuppression()
-            Toast.makeText(this, "Atur optimasi baterai untuk Your Money secara manual.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Buka Pengaturan > Baterai untuk mengatur optimasi baterai Your Money.", Toast.LENGTH_LONG).show()
         }
     }
 

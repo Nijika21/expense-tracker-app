@@ -174,9 +174,9 @@ class DompetViewModel @Inject constructor(
             if (!_reconcile.value.terbuka || _reconcile.value.walletId != walletId) return@launch
             result.onSuccess { koreksi ->
                 val hasil = if (koreksi == null) {
-                    "Saldo sudah pas."
+                    "Saldo sudah sesuai."
                 } else {
-                    "Disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}"
+                    "Saldo disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}."
                 }
                 _reconcile.value = _reconcile.value.copy(
                     saldoAsliInput = "",

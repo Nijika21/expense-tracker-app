@@ -657,7 +657,7 @@ fun YourMoneyNavGraph(
                 onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
                 onSave = { pairs ->
                     securityViewModel.saveRecoveryPairs(pairs) {
-                        Toast.makeText(context, "Pertanyaan pemulihan disimpan.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Pertanyaan pemulihan berhasil disimpan.", Toast.LENGTH_SHORT).show()
                         navController.popBackStack()
                     }
                 },
@@ -741,7 +741,7 @@ fun YourMoneyNavGraph(
                     onCommitNewPin = { newPin ->
                         securityViewModel.resetPinFromRecovery(newPin) {
                             lockOverlay = LockOverlayScreen.PIN
-                            Toast.makeText(context, "PIN baru tersimpan.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "PIN baru berhasil disimpan.", Toast.LENGTH_SHORT).show()
                         }
                     },
                     onBack = { lockOverlay = LockOverlayScreen.RECOVERY },

@@ -322,7 +322,7 @@ fun BuangPerubahanDialog(
                     },
                 )
                 TonalButton(
-                    text = "Lanjut edit",
+                    text = "Lanjut ubah",
                     shape = shapes.controlCompact,
                     onClick = onKembali,
                 )

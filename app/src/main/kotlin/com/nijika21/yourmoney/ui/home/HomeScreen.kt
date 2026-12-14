@@ -173,7 +173,7 @@ fun HomeScreen(
 
             if (state.unmatched.isNotEmpty()) {
                 item(key = "unmatched") {
-                    SectionHeader("Perlu dipasangkan")
+                    SectionHeader("Perlu dicocokkan")
                     Spacer(Modifier.height(dimens.gapS))
                     TxCardGroup(state.unmatched, onOpenUnmatched)
                     Spacer(Modifier.height(dimens.gapL))
@@ -183,7 +183,7 @@ fun HomeScreen(
             if (state.hariKosong) {
                 if (!state.loading) {
                     item(key = "empty") {
-                        EmptyState("Belum ada transaksi.")
+                        EmptyState("Belum ada transaksi hari ini.")
                     }
                 }
             } else {
@@ -197,7 +197,7 @@ fun HomeScreen(
                         SplitTxSection(
                             primaryRows = state.nonTunaiOtomatis,
                             secondaryRows = state.nonTunaiManual,
-                            secondaryLabel = "manual",
+                            secondaryLabel = "Manual",
                             secondaryPillBg = colors.pillManualBg,
                             secondaryPillTeks = colors.pillManualTeks,
                             onClick = onOpenTransaction,
@@ -214,7 +214,7 @@ fun HomeScreen(
                         SplitTxSection(
                             primaryRows = state.tunaiManual,
                             secondaryRows = state.tunaiOtomatis,
-                            secondaryLabel = "otomatis",
+                            secondaryLabel = "Otomatis",
                             secondaryPillBg = colors.pillOtomatisBg,
                             secondaryPillTeks = colors.pillOtomatisTeks,
                             onClick = onOpenTransaction,
@@ -340,7 +340,7 @@ private fun DuplicateRow(row: DuplicateRowUi, onAnswer: (String, Boolean) -> Uni
                 modifier = Modifier.weight(1f),
             )
             TonalButton(
-                text = "Beda",
+                text = "Bukan ganda",
                 shape = shapes.controlCompact,
                 onClick = { onAnswer(row.id, false) },
                 modifier = Modifier.weight(1f),

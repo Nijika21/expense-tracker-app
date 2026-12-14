@@ -47,17 +47,17 @@ class BatteryOptimizationHelper @Inject constructor(
         val brand = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
         return when {
             "infinix" in brand || "tecno" in brand || "itel" in brand ->
-                "Di XOS/HiOS: aktifkan Mulai Otomatis & pilih Tanpa Batasan di Pengelolaan Baterai."
+                "XOS/HiOS: Aktifkan Mulai Otomatis dan pilih Tanpa Batasan di Pengelolaan Baterai."
             "xiaomi" in brand || "redmi" in brand || "poco" in brand ->
-                "Di MIUI/HyperOS: aktifkan Autostart & ubah Penghemat Baterai ke Tanpa Batasan."
+                "MIUI/HyperOS: Aktifkan Mulai Otomatis dan ubah Penghemat Baterai ke Tanpa Batasan."
             "samsung" in brand ->
-                "Di Samsung: ubah Baterai aplikasi ke Tidak Dibatasi agar pencatat otomatis tetap aktif."
+                "Samsung: Ubah penggunaan baterai ke Tidak dibatasi agar pencatatan otomatis tetap aktif."
             "oppo" in brand || "realme" in brand || "oneplus" in brand ->
-                "Di ColorOS/Realme UI: izinkan aktivitas latar belakang & mulai otomatis."
+                "ColorOS/Realme UI: Izinkan aktivitas latar belakang dan Mulai Otomatis."
             "vivo" in brand || "iqoo" in brand ->
-                "Di FuntouchOS: aktifkan Konsumsi Daya Latar Belakang Tinggi untuk Your Money."
+                "FuntouchOS: Aktifkan Konsumsi Daya Latar Belakang Tinggi untuk Your Money."
             else ->
-                "Pilih 'Tidak dibatasi' di pengaturan baterai agar pencatat otomatis & pengingat tetap tepat waktu."
+                "Pilih Tidak dibatasi di pengaturan baterai agar pencatatan otomatis dan pengingat berjalan tepat waktu."
         }
     }
 }

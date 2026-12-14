@@ -361,12 +361,12 @@ class SecurityStore @Inject constructor(
         val decrypted = try {
             unwrap(raw, key)
         } catch (e: Exception) {
-            throw SecurityStoreCorruptException("Gagal membuka penyimpanan keamanan.", e)
+            throw SecurityStoreCorruptException("Gagal membuka data keamanan.", e)
         }
         val rec = try {
             json.decodeFromString<SecurityRecord>(decrypted.decodeToString())
         } catch (e: Exception) {
-            throw SecurityStoreCorruptException("Format penyimpanan keamanan rusak.", e)
+            throw SecurityStoreCorruptException("Format data keamanan rusak.", e)
         } finally {
             Arrays.fill(decrypted, 0)
         }

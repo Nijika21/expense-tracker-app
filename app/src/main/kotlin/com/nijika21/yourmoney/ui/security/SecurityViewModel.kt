@@ -91,7 +91,7 @@ class SecurityViewModel @Inject constructor(
                         ready = true,
                         biometricAvailable = false,
                         biometricEnabled = false,
-                        errorText = "Penyimpanan keamanan bermasalah. Reset lewat Lupa PIN.",
+                        errorText = "Data keamanan tidak dapat dibaca. Hapus semua data melalui Lupa PIN.",
                     )
                 }
                 return@launch
@@ -172,7 +172,7 @@ class SecurityViewModel @Inject constructor(
                     it.copy(
                         enteredDigits = "",
                         verifying = false,
-                        errorText = "Penyimpanan keamanan bermasalah.",
+                        errorText = "Data keamanan tidak dapat dibaca.",
                     )
                 }
                 return@launch
@@ -196,7 +196,7 @@ class SecurityViewModel @Inject constructor(
                         it.copy(
                             enteredDigits = "",
                             verifying = false,
-                            errorText = "PIN salah · sisa ${result.attemptsRemainingBeforeLockout} percobaan",
+                            errorText = "PIN salah. Tersisa ${result.attemptsRemainingBeforeLockout} percobaan.",
                             shakeTick = it.shakeTick + 1,
                         )
                     }
@@ -319,7 +319,7 @@ class SecurityViewModel @Inject constructor(
         val snapshot = _recovery.value
         if (snapshot.verifying || snapshot.lockoutRemainingSeconds > 0L) return
         if (snapshot.answers.any { RecoveryMatcher.normalize(it).isEmpty() }) {
-            _recovery.update { it.copy(errorText = "Isi ketiga jawaban terlebih dahulu.") }
+            _recovery.update { it.copy(errorText = "Lengkapi ketiga jawaban terlebih dahulu.") }
             return
         }
         _recovery.update { it.copy(verifying = true, errorText = null) }
@@ -328,7 +328,7 @@ class SecurityViewModel @Inject constructor(
                 withContext(Dispatchers.IO) { securityStore.verifyRecoveryAnswers(snapshot.answers) }
             } catch (_: SecurityStoreCorruptException) {
                 _recovery.update {
-                    it.copy(verifying = false, errorText = "Penyimpanan keamanan bermasalah. Gunakan Reset Semua Data.")
+                    it.copy(verifying = false, errorText = "Data keamanan tidak dapat dibaca. Gunakan opsi Hapus semua data.")
                 }
                 return@launch
             }
@@ -354,7 +354,7 @@ class SecurityViewModel @Inject constructor(
                         it.copy(
                             verifying = false,
                             lockoutRemainingSeconds = result.remainingSecondsIfLocked,
-                            errorText = if (result.remainingSecondsIfLocked > 0L) null else "Ada jawaban yang belum cocok.",
+                            errorText = if (result.remainingSecondsIfLocked > 0L) null else "Satu atau lebih jawaban tidak sesuai.",
                         )
                     }
                     ensureTickerRunning()

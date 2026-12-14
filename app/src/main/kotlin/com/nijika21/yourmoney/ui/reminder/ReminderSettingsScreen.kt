@@ -89,7 +89,7 @@ fun PengaturanPengingatScreen(
     val collapseSource = rememberCollapseSource(scrollState)
 
     val missingPermissions = buildList {
-        if (!state.notificationsGranted) add("Notifikasi" to onOpenNotificationSettings)
+        if (!state.notificationsGranted) add("Izin notifikasi" to onOpenNotificationSettings)
         if (!state.exactAlarmGranted) add("Alarm tepat waktu" to onOpenExactAlarmSettings)
         if (!state.usageAccessGranted) add("Akses penggunaan" to onOpenUsageAccessSettings)
     }
@@ -129,7 +129,7 @@ fun PengaturanPengingatScreen(
                 )
                 RowDivider()
                 SettingRow(
-                    title = "Ulangi tiap",
+                    title = "Ulangi setiap",
                     value = "${settings.repeatIntervalMinutes} menit",
                     shape = shapes.cardBottom,
                     onClick = { pickRepeat = true },
@@ -165,7 +165,7 @@ fun PengaturanPengingatScreen(
             Spacer(Modifier.height(dimens.gapL))
 
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                SectionHeader("Tahan getar di aplikasi")
+                SectionHeader("Jeda getar saat aplikasi aktif")
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
                     verticalArrangement = Arrangement.spacedBy(dimens.gapS),
@@ -202,6 +202,7 @@ fun PengaturanPengingatScreen(
                             .pressable(
                                 shape = shapes.chip,
                                 fill = colors.accentTonalFace,
+                                border = colors.accentTonalLedge,
                                 onClick = { pickBlacklistApp = true },
                             )
                             .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
@@ -286,7 +287,7 @@ fun PengaturanPengingatScreen(
 
     if (pickRepeat) {
         OptionPickerSheet(
-            title = "Ulangi tiap",
+            title = "Ulangi setiap",
             options = listOf(5, 10, 15, 30).map { it to "$it menit" },
             selected = settings.repeatIntervalMinutes,
             onPick = {
@@ -543,7 +544,7 @@ private fun BlacklistPickerSheet(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (query.isEmpty()) {
-                            Text("Cari aplikasi...", style = type.body, color = colors.textMuted)
+                            Text("Cari aplikasi", style = type.body, color = colors.textMuted)
                         }
                         inner()
                     }

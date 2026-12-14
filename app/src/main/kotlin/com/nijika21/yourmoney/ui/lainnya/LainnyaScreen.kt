@@ -170,7 +170,7 @@ fun LainnyaScreen(
                     MenuRow(
                         icon = YourMoneyIcons.Lock,
                         title = "Ubah PIN",
-                        value = "6 angka",
+                        value = "6 digit",
                         shape = shapes.cardTop,
                         onClick = onOpenChangePin,
                     )
@@ -195,7 +195,7 @@ fun LainnyaScreen(
                             YmIcon(YourMoneyIcons.Fingerprint, tint = colors.textSecondary, size = 20.dp)
                             Spacer(Modifier.width(dimens.gapM))
                             Text(
-                                "Buka pakai sidik jari",
+                                "Buka dengan sidik jari",
                                 style = type.rowTitle,
                                 color = colors.textPrimary,
                                 modifier = Modifier.weight(1f),
@@ -261,7 +261,7 @@ fun LainnyaScreen(
                 CardGroup(bordered = false) {
                     MenuRow(
                         icon = YourMoneyIcons.Battery,
-                        title = "Kesiapan izin & baterai",
+                        title = "Izin & baterai",
                         shape = shapes.cardTop,
                         onClick = onOpenPermissionReadiness,
                     )
@@ -277,7 +277,7 @@ fun LainnyaScreen(
 
             Spacer(Modifier.height(dimens.gapL))
             Text(
-                text = "Your Money · data hanya di HP ini",
+                text = "Your Money · Tersimpan lokal di perangkat ini",
                 style = type.caption,
                 color = colors.textMuted,
                 textAlign = TextAlign.Center,
