@@ -7,6 +7,7 @@ import androidx.paging.cachedIn
 import androidx.paging.insertSeparators
 import androidx.paging.map
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.security.SecurityStore
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
@@ -22,6 +23,7 @@ import com.nijika21.yourmoney.ui.format.formatDay
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import com.nijika21.yourmoney.ui.format.formatSignedBare
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +32,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.DayOfWeek
@@ -71,7 +75,6 @@ data class RiwayatUiState(
     val selisihPositive: Boolean = true,
     val keluarNonTunai: String = Rupiah.grouped(0),
     val keluarTunai: String = Rupiah.grouped(0),
-    val totalCount: Int = 0,
 )
 
 private data class RiwayatQuery(
@@ -85,6 +88,7 @@ private data class RiwayatQuery(
 @HiltViewModel
 class RiwayatViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val securityStore: SecurityStore,
     private val time: TimeProvider,
 ) : ViewModel() {
 
@@ -93,7 +97,6 @@ class RiwayatViewModel @Inject constructor(
     private val selectedWalletId = MutableStateFlow<String?>(null)
     private val selectedJenis = MutableStateFlow<Jenis?>(null)
     private val searchQuery = MutableStateFlow("")
-    private val dismissedBannerMonth = MutableStateFlow<String?>(null)
 
     @OptIn(FlowPreview::class)
     private val debouncedQuery = searchQuery.debounce(180)
@@ -108,6 +111,11 @@ class RiwayatViewModel @Inject constructor(
 
     private val walletsFlow = ledger.observeWallets()
 
+    // Distinct wallet name map so transaction writes never tear down and recreate the active Pager.
+    private val walletNamesFlow: Flow<Map<String, String>> = walletsFlow
+        .map { ws -> ws.associate { it.wallet.id to it.wallet.nama } }
+        .distinctUntilChanged()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val periodTransactions: Flow<List<Transaction>> = combine(period, periodOffset) { p, off ->
         resolveBounds(p, off, time.today(), time.zone())
@@ -121,7 +129,7 @@ class RiwayatViewModel @Inject constructor(
         },
         walletsFlow,
         periodTransactions,
-        dismissedBannerMonth,
+        securityStore.dismissedBannerMonth,
     ) { filter, wallets, txs, dismissedMonth ->
         val today = time.today()
         val zone = time.zone()
@@ -141,10 +149,14 @@ class RiwayatViewModel @Inject constructor(
         var tunai = 0L
         for (tx in filtered) {
             if (tx.isDeleted) continue
+            val feeApplies = !tx.jenis.isKoreksi &&
+                tx.biayaAdmin > 0L &&
+                (filter.walletId == null || tx.walletId == filter.walletId)
             if (tx.jenis.countsAsKeluar) {
-                if (tx.walletId == WalletIds.TUNAI) tunai += tx.nominal + tx.biayaAdmin
-                else nonTunai += tx.nominal + tx.biayaAdmin
-            } else if (tx.biayaAdmin > 0L) {
+                val spend = tx.nominal + if (feeApplies) tx.biayaAdmin else 0L
+                if (tx.walletId == WalletIds.TUNAI) tunai += spend
+                else nonTunai += spend
+            } else if (feeApplies) {
                 if (tx.walletId == WalletIds.TUNAI) tunai += tx.biayaAdmin
                 else nonTunai += tx.biayaAdmin
             }
@@ -177,9 +189,8 @@ class RiwayatViewModel @Inject constructor(
             selisihPositive = net >= 0L,
             keluarNonTunai = Rupiah.grouped(nonTunai),
             keluarTunai = Rupiah.grouped(tunai),
-            totalCount = filtered.size,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RiwayatUiState(),
@@ -188,9 +199,9 @@ class RiwayatViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val pagedItems: Flow<PagingData<RiwayatListItem>> = combine(
         filterFlow,
-        walletsFlow,
-    ) { filter, wallets ->
-        filter to wallets.associate { it.wallet.id to it.wallet.nama }
+        walletNamesFlow,
+    ) { filter, walletNames ->
+        filter to walletNames
     }.flatMapLatest { (filter, walletNames) ->
         val today = time.today()
         val zone = time.zone()
@@ -263,7 +274,7 @@ class RiwayatViewModel @Inject constructor(
     }
 
     fun dismissMonthlyBanner(yearMonthIso: String) {
-        dismissedBannerMonth.value = yearMonthIso
+        securityStore.dismissBannerMonth(yearMonthIso)
     }
 
     private data class PeriodBounds(

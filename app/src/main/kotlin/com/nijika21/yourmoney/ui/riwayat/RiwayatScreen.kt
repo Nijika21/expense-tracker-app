@@ -20,15 +20,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -220,7 +223,7 @@ fun RiwayatScreen(
                         .fillMaxWidth()
                         .heightIn(min = dimens.touchTarget)
                         .background(colors.card, shapes.control)
-                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        .padding(start = dimens.cardPadding, end = dimens.gapXs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     YmIcon(YourMoneyIcons.Search, tint = colors.textMuted, size = 16.dp)
@@ -231,23 +234,33 @@ fun RiwayatScreen(
                         singleLine = true,
                         textStyle = type.body.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentLime),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         decorationBox = { inner ->
-                            if (state.query.isEmpty()) {
-                                Text("Cari keterangan atau catatan...", style = type.body, color = colors.textMuted)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = dimens.gapM),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.query.isEmpty()) {
+                                    Text("Cari transaksi atau catatan", style = type.body, color = colors.textMuted)
+                                }
+                                inner()
                             }
-                            inner()
                         },
                         modifier = Modifier.weight(1f),
                     )
                     if (state.query.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(dimens.touchTarget)
                                 .pressable(shape = shapes.chip) { onQueryChange("") },
                             contentAlignment = Alignment.Center,
                         ) {
                             YmIcon(YourMoneyIcons.Close, tint = colors.textSecondary, size = 16.dp)
                         }
+                    } else {
+                        Spacer(Modifier.width(dimens.gapM))
                     }
                 }
                 Spacer(Modifier.height(dimens.gapS))
@@ -273,7 +286,7 @@ fun RiwayatScreen(
                 Spacer(Modifier.height(dimens.gapM))
             }
 
-            if (pagedItems.itemCount == 0) {
+            if (pagedItems.itemCount == 0 && pagedItems.loadState.refresh !is LoadState.Loading) {
                 item(key = "empty") {
                     EmptyState("Belum ada transaksi di periode ini.")
                 }
@@ -379,7 +392,7 @@ private fun FilterChip(
 
     Box(
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = dimens.touchTarget)
             .pressable(
                 shape = YourMoneyTheme.shapes.chip,
                 fill = if (selected) colors.accentTonalFace else colors.card,
@@ -388,7 +401,7 @@ private fun FilterChip(
                     onClick()
                 },
             )
-            .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapS),
         contentAlignment = Alignment.Center,
     ) {
         Text(

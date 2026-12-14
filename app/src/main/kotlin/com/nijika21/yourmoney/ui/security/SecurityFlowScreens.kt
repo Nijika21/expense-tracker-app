@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -30,7 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.data.security.RecoveryPair
 import com.nijika21.yourmoney.data.security.VerifyPinResult
 import com.nijika21.yourmoney.domain.security.PinCrypto
@@ -41,10 +47,11 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
-import com.nijika21.yourmoney.ui.components.SecondaryButton
 import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
 
@@ -113,6 +120,7 @@ fun ChangeOrResetPinScreen(
 
             else -> {
                 if (next == firstNewPin) {
+                    busy = true
                     onCommitNewPin(next)
                 } else {
                     digits = ""
@@ -133,14 +141,16 @@ fun ChangeOrResetPinScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            TonalButton(
-                text = "Kembali",
-                onClick = onBack,
-                shape = YourMoneyTheme.shapes.controlCompact,
-                modifier = Modifier.fillMaxWidth(0.36f),
-            )
+            Box(
+                modifier = Modifier
+                    .size(dimens.touchTarget)
+                    .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(YourMoneyIcons.ArrowBack, tint = colors.textPrimary, size = 24.dp)
+            }
         }
-        Spacer(Modifier.height(dimens.gapXl))
+        Spacer(Modifier.height(dimens.gapL))
         Text(heading, style = type.screenTitle, color = colors.textPrimary)
         Spacer(Modifier.height(dimens.gapS))
         Text(
@@ -202,6 +212,7 @@ fun RecoveryVerifyScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = dimens.screenPadding)
                 .navigationBarsPadding(),
@@ -232,6 +243,9 @@ fun RecoveryVerifyScreen(
                                 singleLine = true,
                                 textStyle = type.body.copy(color = colors.textPrimary),
                                 cursorBrush = SolidColor(colors.accentLime),
+                                keyboardOptions = KeyboardOptions(
+                                    imeAction = if (idx < 2) ImeAction.Next else ImeAction.Done,
+                                ),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier
@@ -241,7 +255,7 @@ fun RecoveryVerifyScreen(
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
                                         if (state.answers[idx].isEmpty()) {
-                                            Text("Jawaban kamu...", style = type.body, color = colors.textMuted)
+                                            Text("Tulis jawaban", style = type.body, color = colors.textMuted)
                                         }
                                         inner()
                                     }
@@ -300,8 +314,9 @@ fun RecoveryVerifyScreen(
     }
 
     if (showWipeStep1) {
+        val canReset = wipeConfirmText.trim() == "HAPUS" && !state.wiping
         AlertDialog(
-            onDismissRequest = { showWipeStep1 = false },
+            onDismissRequest = { if (!state.wiping) showWipeStep1 = false },
             containerColor = colors.surface,
             shape = shapes.dialog,
             title = {
@@ -320,6 +335,10 @@ fun RecoveryVerifyScreen(
                         singleLine = true,
                         textStyle = type.rowTitle.copy(color = colors.danger),
                         cursorBrush = SolidColor(colors.danger),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done,
+                        ),
                         decorationBox = { inner ->
                             Box(
                                 modifier = Modifier
@@ -338,17 +357,19 @@ fun RecoveryVerifyScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                        SecondaryButton(
+                        TonalButton(
                             text = "Batal",
+                            enabled = !state.wiping,
                             shape = shapes.controlCompact,
                             onClick = { showWipeStep1 = false },
                             modifier = Modifier.weight(1f),
                         )
                         DangerButton(
-                            text = "Reset",
+                            text = if (state.wiping) "Menghapus…" else "Reset",
+                            enabled = canReset,
                             shape = shapes.controlCompact,
                             onClick = {
-                                if (wipeConfirmText.trim() == "HAPUS") {
+                                if (canReset) {
                                     showWipeStep1 = false
                                     onEmergencyWipe()
                                 }
@@ -363,10 +384,11 @@ fun RecoveryVerifyScreen(
     }
 }
 
-/** Edit 3 recovery questions from Pengaturan. */
+/** Edit 3 recovery questions from Pengaturan, gated behind current PIN verification. */
 @Composable
 fun EditRecoveryQuestionsScreen(
     initialQuestions: List<String>,
+    onVerifyCurrentPin: suspend (String) -> VerifyPinResult,
     onSave: (List<RecoveryPair>) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -374,10 +396,91 @@ fun EditRecoveryQuestionsScreen(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val scope = rememberCoroutineScope()
+
+    var pinVerified by remember { mutableStateOf(false) }
+    var pinDigits by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var pinShake by remember { mutableIntStateOf(0) }
+    var pinBusy by remember { mutableStateOf(false) }
+
+    if (!pinVerified) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .size(dimens.touchTarget)
+                        .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    YmIcon(YourMoneyIcons.ArrowBack, tint = colors.textPrimary, size = 24.dp)
+                }
+            }
+            Spacer(Modifier.height(dimens.gapL))
+            Text("Konfirmasi PIN", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                "Masukkan PIN saat ini sebelum mengubah pertanyaan pemulihan",
+                style = type.rowMeta,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(dimens.gapL))
+            PinDotsRow(filledCount = pinDigits.length, shakeTick = pinShake)
+            Spacer(Modifier.height(dimens.gapM))
+            Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
+                pinError?.let { Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center) }
+            }
+            Spacer(Modifier.weight(1f))
+            PinKeypad(
+                enabled = !pinBusy,
+                showBiometric = false,
+                onDigit = { ch ->
+                    if (pinBusy || pinDigits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
+                    val next = pinDigits + ch
+                    pinDigits = next
+                    pinError = null
+                    if (next.length == PinCrypto.PIN_LENGTH) {
+                        pinBusy = true
+                        scope.launch {
+                            val res = onVerifyCurrentPin(next)
+                            pinBusy = false
+                            pinDigits = ""
+                            when (res) {
+                                VerifyPinResult.Success -> pinVerified = true
+                                is VerifyPinResult.Wrong -> {
+                                    pinError = "PIN salah · sisa ${res.attemptsRemainingBeforeLockout}"
+                                    pinShake++
+                                }
+                                is VerifyPinResult.LockedOut -> {
+                                    pinError = "Tunggu ${formatCountdown(res.remainingSeconds)}"
+                                    pinShake++
+                                }
+                            }
+                        }
+                    }
+                },
+                onBackspace = { if (pinDigits.isNotEmpty()) pinDigits = pinDigits.dropLast(1) },
+                onBiometric = {},
+            )
+            Spacer(Modifier.height(dimens.gapM))
+        }
+        return
+    }
+
     val scrollState = rememberScrollState()
     val collapseSource = rememberCollapseSource(scrollState)
+    var saving by remember { mutableStateOf(false) }
 
-    val questions = remember {
+    val questions = remember(initialQuestions) {
         mutableStateListOf(
             initialQuestions.getOrElse(0) { RecoveryMatcher.DEFAULT_QUESTIONS[0] },
             initialQuestions.getOrElse(1) { RecoveryMatcher.DEFAULT_QUESTIONS[1] },
@@ -397,6 +500,7 @@ fun EditRecoveryQuestionsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = dimens.screenPadding)
                 .navigationBarsPadding(),
@@ -420,9 +524,13 @@ fun EditRecoveryQuestionsScreen(
 
             Spacer(Modifier.height(dimens.gapL))
             PrimaryButton(
-                text = "Simpan pertanyaan",
-                enabled = validPairs != null,
-                onClick = { validPairs?.let(onSave) },
+                text = if (saving) "Menyimpan…" else "Simpan pertanyaan",
+                enabled = validPairs != null && !saving,
+                onClick = {
+                    val pairs = validPairs ?: return@PrimaryButton
+                    saving = true
+                    onSave(pairs)
+                },
             )
             Spacer(Modifier.height(dimens.gapXl))
         }
@@ -442,8 +550,10 @@ fun QuickPinMigrationScreen(
     var digits by remember { mutableStateOf("") }
     var firstPin by remember { mutableStateOf("") }
     var confirmedPin by remember { mutableStateOf("") }
+    var weakWarning by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var shakeTick by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
 
     val questions = remember {
         mutableStateListOf(
@@ -476,9 +586,13 @@ fun QuickPinMigrationScreen(
             )
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Data lama kamu tetap aman. Buat 6 angka untuk mengunci aplikasi.",
+                text = if (step == 1 && weakWarning) {
+                    "PIN mudah ditebak, tapi tetap bisa dipakai."
+                } else {
+                    "Data lama kamu tetap aman. Buat 6 angka untuk mengunci aplikasi."
+                },
                 style = type.rowMeta,
-                color = colors.textSecondary,
+                color = if (step == 1 && weakWarning) colors.warning else colors.textSecondary,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(dimens.gapL))
@@ -499,6 +613,7 @@ fun QuickPinMigrationScreen(
                     if (next.length == PinCrypto.PIN_LENGTH) {
                         if (step == 0) {
                             firstPin = next
+                            weakWarning = PinCrypto.isWeakPin(next)
                             digits = ""
                             step = 1
                         } else if (next == firstPin) {
@@ -524,6 +639,7 @@ fun QuickPinMigrationScreen(
                 .fillMaxSize()
                 .background(colors.background)
                 .statusBarsPadding()
+                .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = dimens.screenPadding, vertical = dimens.gapL)
                 .navigationBarsPadding(),
@@ -533,7 +649,7 @@ fun QuickPinMigrationScreen(
             Text("Pertanyaan pemulihan", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Cadangan offline kalau lupa PIN. Tidak bergantung pada lock screen HP.",
+                "Cadangan offline kalau suatu saat kamu lupa PIN.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -546,9 +662,13 @@ fun QuickPinMigrationScreen(
             )
             Spacer(Modifier.height(dimens.gapL))
             PrimaryButton(
-                text = "Selesai & Masuk",
-                enabled = validPairs != null,
-                onClick = { validPairs?.let { onComplete(confirmedPin, it) } },
+                text = if (saving) "Menyimpan…" else "Selesai & Masuk",
+                enabled = validPairs != null && !saving,
+                onClick = {
+                    val pairs = validPairs ?: return@PrimaryButton
+                    saving = true
+                    onComplete(confirmedPin, pairs)
+                },
             )
             Spacer(Modifier.height(dimens.gapXl))
         }

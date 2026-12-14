@@ -54,7 +54,8 @@ interface WalletDao {
           AS saldo,
           EXISTS(
             SELECT 1 FROM `transaction` t
-            WHERE t.walletId = w.id AND t.sumber = 'OTOMATIS' AND t.deletedAt IS NULL
+            WHERE (t.walletId = w.id OR (t.walletTujuanId = w.id AND t.jenis = 'PINDAH_DOMPET'))
+              AND t.sumber = 'OTOMATIS' AND t.deletedAt IS NULL
           ) AS pernahOtomatis
         FROM wallet w
         ORDER BY w.urutan ASC

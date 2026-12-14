@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.ui.security
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -29,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -40,17 +47,17 @@ import com.nijika21.yourmoney.domain.security.RecoveryMatcher
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.TactileSurface
-import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 
-/** App monogram `Y` with twin lime currency bars (56dp on 4dp grid). */
+/** App monogram `Y` with twin lime currency bars drawn in Canvas (56dp on 4dp grid). */
 @Composable
 fun YourMoneyMonogram(modifier: Modifier = Modifier) {
     val colors = YourMoneyTheme.colors
+    val lime = colors.accentLime
     Column(
         modifier = modifier
             .size(56.dp)
@@ -63,19 +70,23 @@ fun YourMoneyMonogram(modifier: Modifier = Modifier) {
             style = YourMoneyTheme.typography.screenTitle.copy(fontWeight = FontWeight.W800),
             color = colors.textPrimary,
         )
-        Box(
-            Modifier
-                .width(20.dp)
-                .height(2.dp)
-                .background(colors.accentLime, CircleShape),
-        )
-        Spacer(Modifier.height(2.dp))
-        Box(
-            Modifier
-                .width(20.dp)
-                .height(2.dp)
-                .background(colors.accentLime, CircleShape),
-        )
+        Canvas(modifier = Modifier.size(width = 20.dp, height = 8.dp)) {
+            val stroke = size.height * 0.25f
+            drawLine(
+                color = lime,
+                start = Offset(stroke, size.height * 0.25f),
+                end = Offset(size.width - stroke, size.height * 0.25f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = lime,
+                start = Offset(stroke, size.height * 0.75f),
+                end = Offset(size.width - stroke, size.height * 0.75f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 
@@ -88,12 +99,14 @@ fun PinDotsRow(
 ) {
     val colors = YourMoneyTheme.colors
     val haptics = YourMoneyTheme.haptics
+    val density = LocalDensity.current
     val offsetX = remember { Animatable(0f) }
 
     LaunchedEffect(shakeTick) {
         if (shakeTick > 0) {
             haptics.reject()
-            for (target in listOf(-18f, 18f, -12f, 12f, -6f, 0f)) {
+            val stops = listOf(-8.dp, 8.dp, -4.dp, 4.dp, 0.dp).map { with(density) { it.toPx() } }
+            for (target in stops) {
                 offsetX.animateTo(target, tween(42))
             }
         }
@@ -304,7 +317,9 @@ fun RecoveryQuestionsEditor(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = dimens.screenPadding)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = dimens.cardPadding)
                     .padding(bottom = dimens.gapL),
             ) {
                 Text("Pilih pertanyaan ${idx + 1}", style = type.screenTitle, color = colors.textPrimary)
@@ -316,7 +331,7 @@ fun RecoveryQuestionsEditor(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = dimens.rowMinHeight)
-                            .pressable(
+                            .rowPressable(
                                 enabled = !alreadyUsed,
                                 shape = shapes.controlCompact,
                                 onClick = {

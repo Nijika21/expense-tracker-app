@@ -18,11 +18,14 @@ import com.nijika21.yourmoney.platform.oem.BatteryOptimizationHelper
 import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -44,6 +47,7 @@ data class SetupWizardUiState(
     val wallets: List<WalletWithBalance> = emptyList(),
     val saldoInputs: Map<String, String> = emptyMap(),
     val finishing: Boolean = false,
+    val errorText: String? = null,
 )
 
 @HiltViewModel
@@ -62,48 +66,64 @@ class SetupWizardViewModel @Inject constructor(
 
     private var draftPin: String = ""
     private var draftRecovery: List<RecoveryPair> = emptyList()
+    private var walletsLoaded: Boolean = false
+    private var refreshJob: Job? = null
 
     init {
+        refreshReadiness()
+    }
+
+    /** Lazy-loads wallets only when the wizard needs opening balances, avoiding unnecessary DB work on standalone readiness screen. */
+    fun ensureWalletsLoaded() {
+        if (walletsLoaded) return
+        walletsLoaded = true
         viewModelScope.launch {
             runCatching { ledger.seedWalletsIfEmpty() }
-            val wallets = ledger.observeWallets().first()
-            _uiState.value = _uiState.value.copy(
-                wallets = wallets,
-                saldoInputs = wallets.associate { it.wallet.id to "" },
-            )
-            refreshReadiness()
+            val wallets = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(
+                    wallets = wallets,
+                    saldoInputs = wallets.associate { w -> w.wallet.id to "" },
+                )
+            }
         }
     }
 
     fun refreshReadiness() {
-        val postNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                val postNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+                val hasPin = runCatching { securityStore.read().hasPin }.getOrDefault(false)
+                ReadinessStatus(
+                    dbEncrypted = true,
+                    pinConfigured = hasPin || draftPin.length == 6,
+                    notificationListenerGranted = TxNotificationListenerService.isEnabled(context),
+                    postNotificationsGranted = postNotif,
+                    exactAlarmGranted = scheduler.canScheduleExactAlarms(),
+                    usageAccessGranted = foregroundMonitor.hasUsageAccess(),
+                    batteryUnrestricted = batteryHelper.isIgnoringBatteryOptimizations(),
+                    oemTip = batteryHelper.oemBatteryTip(),
+                )
+            }
+            _uiState.update { it.copy(readiness = status) }
         }
-        val rec = securityStore.read()
-        _uiState.value = _uiState.value.copy(
-            readiness = ReadinessStatus(
-                dbEncrypted = true,
-                pinConfigured = rec.hasPin || draftPin.length == 6,
-                notificationListenerGranted = TxNotificationListenerService.isEnabled(context),
-                postNotificationsGranted = postNotif,
-                exactAlarmGranted = scheduler.canScheduleExactAlarms(),
-                usageAccessGranted = foregroundMonitor.hasUsageAccess(),
-                batteryUnrestricted = batteryHelper.isIgnoringBatteryOptimizations(),
-                oemTip = batteryHelper.oemBatteryTip(),
-            ),
-        )
     }
 
     fun nextStep() {
-        _uiState.value = _uiState.value.copy(step = (_uiState.value.step + 1).coerceAtMost(TOTAL_STEPS))
+        val next = (_uiState.value.step + 1).coerceAtMost(TOTAL_STEPS)
+        _uiState.update { it.copy(step = next, errorText = null) }
+        if (next == 6) ensureWalletsLoaded()
         refreshReadiness()
     }
 
     fun prevStep() {
-        _uiState.value = _uiState.value.copy(step = (_uiState.value.step - 1).coerceAtLeast(1))
+        _uiState.update { it.copy(step = (it.step - 1).coerceAtLeast(1), errorText = null) }
     }
 
     fun setDraftPin(pin: String) {
@@ -118,27 +138,42 @@ class SetupWizardViewModel @Inject constructor(
 
     fun updateSaldoInput(walletId: String, raw: String) {
         val clean = raw.filter(Char::isDigit).trimStart('0').take(12)
-        _uiState.value = _uiState.value.copy(
-            saldoInputs = _uiState.value.saldoInputs + (walletId to clean),
-        )
+        _uiState.update { it.copy(saldoInputs = it.saldoInputs + (walletId to clean)) }
     }
 
     fun finishSetup() {
         if (_uiState.value.finishing) return
-        _uiState.value = _uiState.value.copy(finishing = true)
+        _uiState.update { it.copy(finishing = true, errorText = null) }
         viewModelScope.launch {
-            withContext(Dispatchers.Default) {
-                if (draftPin.length == 6) securityStore.setPin(draftPin)
-                if (draftRecovery.size == 3) securityStore.setRecoveryPairs(draftRecovery)
-                securityStore.setSetupCompleted(true)
-            }
-            for ((walletId, digits) in _uiState.value.saldoInputs) {
-                val amount = digits.toLongOrNull() ?: 0L
-                if (amount > 0L) {
-                    runCatching { ledger.setSaldoAwal(walletId, amount) }
+            try {
+                withContext(Dispatchers.Default) {
+                    val existing = runCatching { securityStore.read() }.getOrNull()
+                    val hasPinReady = draftPin.length == 6 || existing?.hasPin == true
+                    val hasRecoveryReady = draftRecovery.size == 3 || existing?.recoveryPairs?.size == 3
+                    require(hasPinReady && hasRecoveryReady) {
+                        "PIN dan 3 pertanyaan pemulihan wajib diisi terlebih dahulu."
+                    }
+                    if (draftPin.length == 6) securityStore.setPin(draftPin)
+                    if (draftRecovery.size == 3) securityStore.setRecoveryPairs(draftRecovery)
+                    securityStore.setSetupCompleted(true)
+                }
+                for ((walletId, digits) in _uiState.value.saldoInputs) {
+                    val amount = digits.toLongOrNull() ?: 0L
+                    if (amount > 0L) {
+                        runCatching { ledger.setSaldoAwal(walletId, amount) }
+                    }
+                }
+                lockManager.markUnlocked()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        finishing = false,
+                        errorText = err.message ?: "Gagal menyimpan pengaturan awal.",
+                    )
                 }
             }
-            lockManager.markUnlocked()
         }
     }
 

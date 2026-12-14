@@ -3,7 +3,9 @@ package com.nijika21.yourmoney.data.repository
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
+import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
+import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
@@ -21,14 +23,20 @@ import com.nijika21.yourmoney.domain.backup.BackupReconcileDto
 import com.nijika21.yourmoney.domain.backup.BackupReminderSettingsDto
 import com.nijika21.yourmoney.domain.backup.BackupTransactionDto
 import com.nijika21.yourmoney.domain.backup.BackupWalletDto
+import com.nijika21.yourmoney.domain.model.CashDayStatus
+import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.Sumber
+import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Arrays
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,6 +62,8 @@ class BackupRepository @Inject constructor(
     private val dailyCashStatusDao: DailyCashStatusDao,
     private val reconcileDao: ReconcileDao,
     private val monthlySummaryDao: MonthlySummaryDao,
+    private val rawNotificationDao: RawNotificationDao,
+    private val discoveredSourceDao: DiscoveredSourceDao,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val securityStore: SecurityStore,
@@ -118,7 +128,7 @@ class BackupRepository @Inject constructor(
                         )
                     },
                     monthlySummaries = monthlySummaryDao.all().map {
-                        BackupMonthlySummaryDto(it.yearMonth, it.payloadJson, it.pdfUri, it.generatedAt)
+                        BackupMonthlySummaryDto(it.yearMonth, it.payloadJson, null, it.generatedAt)
                     },
                     reminderSettings = BackupReminderSettingsDto(
                         hour = reminder.hour,
@@ -132,7 +142,11 @@ class BackupRepository @Inject constructor(
             }
 
             val plain = json.encodeToString(payload).encodeToByteArray()
-            val encrypted = BackupCrypto.encrypt(plain, passphrase)
+            val encrypted = try {
+                BackupCrypto.encrypt(plain, passphrase)
+            } finally {
+                Arrays.fill(plain, 0)
+            }
             output.write(encrypted)
             output.flush()
             securityStore.setLastBackupAtMillis(now)
@@ -144,17 +158,21 @@ class BackupRepository @Inject constructor(
             )
         }
 
-    /** Decrypts and validates a backup file without touching the live database. */
+    /** Decrypts and strictly validates a backup file without touching the live database. */
     suspend fun inspectEncrypted(input: InputStream, passphrase: String): BackupPreview =
         withContext(Dispatchers.IO) {
-            val blob = input.readBytes()
+            val blob = readBoundedBackupBytes(input)
             val plain = BackupCrypto.decrypt(blob, passphrase)
-            val payload = runCatching {
-                json.decodeFromString<BackupPayload>(plain.decodeToString())
-            }.getOrElse {
-                throw BackupCrypto.BackupDecryptException("Isi backup tidak valid atau korup.", it)
+            val payload = try {
+                runCatching {
+                    json.decodeFromString<BackupPayload>(plain.decodeToString())
+                }.getOrElse {
+                    throw BackupCrypto.BackupDecryptException("Isi backup tidak valid atau korup.", it)
+                }
+            } finally {
+                Arrays.fill(plain, 0)
             }
-            require(payload.wallets.isNotEmpty()) { "Backup tidak memiliki dompet." }
+            validatePayload(payload)
             BackupPreview(
                 payload = payload,
                 walletCount = payload.wallets.size,
@@ -165,9 +183,13 @@ class BackupRepository @Inject constructor(
 
     /** Atomically replaces ledger tables and reminder settings from a validated [BackupPayload]. */
     suspend fun restoreFromPayload(payload: BackupPayload) = withContext(Dispatchers.IO) {
+        validatePayload(payload)
         db.withTransaction {
-            transactionDao.deleteAll()
+            // Clear dependent tables first for clean FK ordering; wipe transient notification buffers too.
             reconcileDao.deleteAll()
+            transactionDao.deleteAll()
+            rawNotificationDao.deleteAll()
+            discoveredSourceDao.clear()
             dailyCashStatusDao.deleteAll()
             monthlySummaryDao.deleteAll()
             walletDao.deleteAll()
@@ -227,20 +249,101 @@ class BackupRepository @Inject constructor(
                     )
                 },
             )
+            // Never restore device-local MediaStore pdfUri across devices.
             monthlySummaryDao.upsertAll(
                 payload.monthlySummaries.map {
-                    MonthlySummaryEntity(it.yearMonth, it.payloadJson, it.pdfUri, it.generatedAt)
+                    MonthlySummaryEntity(it.yearMonth, it.payloadJson, null, it.generatedAt)
                 },
             )
         }
 
         val r = payload.reminderSettings
-        reminderSettingsRepository.setReminderTime(r.hour, r.minute)
-        reminderSettingsRepository.setVibrateMaxMinutes(r.vibrateMaxMinutes)
-        reminderSettingsRepository.setRepeatIntervalMinutes(r.repeatIntervalMinutes)
-        if (r.snoozePresetsMinutes.size == 3) {
-            reminderSettingsRepository.setSnoozePresets(r.snoozePresetsMinutes)
-        }
+        reminderSettingsRepository.replaceAll(
+            hour = r.hour,
+            minute = r.minute,
+            vibrateMaxMinutes = r.vibrateMaxMinutes,
+            repeatIntervalMinutes = r.repeatIntervalMinutes,
+            snoozePresetsMinutes = r.snoozePresetsMinutes,
+            blacklistedPackages = r.blacklistedPackages.toSet(),
+        )
+        reminderScheduler.cancelSnoozeAndRepeat()
         reminderScheduler.scheduleNextDaily(r.hour, r.minute)
+    }
+
+    private fun readBoundedBackupBytes(input: InputStream): ByteArray {
+        val magic = ByteArray(BackupCrypto.MAGIC.size)
+        var readMagic = 0
+        while (readMagic < magic.size) {
+            val n = input.read(magic, readMagic, magic.size - readMagic)
+            if (n <= 0) throw BackupCrypto.BackupDecryptException("File backup tidak valid atau kosong.")
+            readMagic += n
+        }
+        if (!magic.contentEquals(BackupCrypto.MAGIC)) {
+            throw BackupCrypto.BackupDecryptException("Bukan file backup Your Money.")
+        }
+
+        val out = ByteArrayOutputStream()
+        out.write(magic)
+        val buf = ByteArray(16 * 1024)
+        var total = magic.size
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > MAX_BACKUP_BYTES) {
+                throw BackupCrypto.BackupDecryptException("Ukuran file backup terlalu besar.")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun validatePayload(payload: BackupPayload) {
+        if (payload.formatVersion != BackupPayload.CURRENT_FORMAT_VERSION) {
+            throw BackupCrypto.BackupDecryptException("Versi format backup tidak didukung.")
+        }
+        if (payload.wallets.isEmpty()) {
+            throw BackupCrypto.BackupDecryptException("Backup tidak memiliki dompet.")
+        }
+        val validWalletJenis = WalletJenis.entries.map { it.name }.toSet()
+        val validJenis = Jenis.entries.map { it.name }.toSet()
+        val validSumber = Sumber.entries.map { it.name }.toSet()
+        val validCashStatus = CashDayStatus.entries.map { it.name }.toSet()
+
+        val walletIds = HashSet<String>(payload.wallets.size)
+        for (w in payload.wallets) {
+            if (w.id.isBlank() || !walletIds.add(w.id)) {
+                throw BackupCrypto.BackupDecryptException("Data dompet dalam backup duplikat atau kosong.")
+            }
+            if (w.jenis !in validWalletJenis) {
+                throw BackupCrypto.BackupDecryptException("Jenis dompet dalam backup tidak dikenal.")
+            }
+        }
+
+        val seenRawIds = HashSet<String>()
+        for (tx in payload.transactions) {
+            if (tx.jenis !in validJenis || tx.sumber !in validSumber) {
+                throw BackupCrypto.BackupDecryptException("Jenis transaksi dalam backup tidak dikenal.")
+            }
+            if (tx.walletId !in walletIds) {
+                throw BackupCrypto.BackupDecryptException("Ada transaksi merujuk ke dompet yang tidak ada.")
+            }
+            if (tx.walletTujuanId != null && tx.walletTujuanId !in walletIds) {
+                throw BackupCrypto.BackupDecryptException("Ada transaksi merujuk ke dompet tujuan yang tidak ada.")
+            }
+            if (tx.rawNotificationId != null && !seenRawIds.add(tx.rawNotificationId)) {
+                throw BackupCrypto.BackupDecryptException("Ada ID notifikasi duplikat dalam backup.")
+            }
+        }
+
+        for (day in payload.dailyCashStatuses) {
+            if (day.status !in validCashStatus) {
+                throw BackupCrypto.BackupDecryptException("Status tunai harian dalam backup tidak dikenal.")
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
     }
 }

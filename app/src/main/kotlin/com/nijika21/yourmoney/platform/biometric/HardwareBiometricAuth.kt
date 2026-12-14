@@ -16,14 +16,11 @@ class HardwareBiometricAuth @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
     fun isStrongBiometricAvailable(): Boolean {
+        // API 29 canAuthenticate() accepts Class 2 weak biometrics; require API 30+ BIOMETRIC_STRONG.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val manager = context.getSystemService(BiometricManager::class.java) ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                BiometricManager.BIOMETRIC_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            manager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
-        }
+        return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
     }
 
     fun authenticate(

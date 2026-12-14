@@ -2,12 +2,11 @@
 -keep class net.zetetic.database.** { *; }
 -keep class net.sqlcipher.** { *; }
 
-# kotlinx.serialization keeps generated serializers by reflection on the
-# companion; the standard rules from the plugin cover most of it, these
-# cover the @Serializable classes we own.
--keepclassmembers class com.nijika21.yourmoney.** {
-    *** Companion;
-}
--keepclasseswithmembers class com.nijika21.yourmoney.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+# Keep @Serializable DTOs and generated serializers for backup and security stores.
+-keepattributes *Annotation*, InnerClasses
+-keep class com.nijika21.yourmoney.domain.backup.** { *; }
+-keep class com.nijika21.yourmoney.domain.backup.**$* { *; }
+-keep class com.nijika21.yourmoney.data.security.SecurityRecord { *; }
+-keep class com.nijika21.yourmoney.data.security.SecurityRecord$* { *; }
+-keep class com.nijika21.yourmoney.data.security.RecoveryPair { *; }
+-keep class com.nijika21.yourmoney.data.security.RecoveryPair$* { *; }

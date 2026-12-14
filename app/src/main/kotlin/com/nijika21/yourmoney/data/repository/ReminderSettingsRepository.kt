@@ -92,7 +92,7 @@ class ReminderSettingsRepository @Inject constructor(
     }
 
     suspend fun setSnoozePresets(presets: List<Int>) {
-        if (presets.size != 3) return
+        if (presets.size != 3 || presets.any { it <= 0 }) return
         store.edit { prefs ->
             prefs[KEY_SNOOZE_PRESETS] = presets.joinToString(",")
         }
@@ -110,6 +110,32 @@ class ReminderSettingsRepository @Inject constructor(
         store.edit { prefs ->
             prefs[KEY_SNOOZED_UNTIL] = epochMillis
         }
+    }
+
+    /** Atomically replaces all reminder settings during encrypted backup restore. */
+    suspend fun replaceAll(
+        hour: Int,
+        minute: Int,
+        vibrateMaxMinutes: Int,
+        repeatIntervalMinutes: Int,
+        snoozePresetsMinutes: List<Int>,
+        blacklistedPackages: Set<String>,
+    ) {
+        val validPresets = snoozePresetsMinutes.takeIf { it.size == 3 && it.all { m -> m > 0 } }
+            ?: listOf(30, 60, 120)
+        store.edit { prefs ->
+            prefs[KEY_HOUR] = hour.coerceIn(0, 23)
+            prefs[KEY_MINUTE] = minute.coerceIn(0, 59)
+            prefs[KEY_VIBRATE_MAX] = vibrateMaxMinutes.coerceIn(1, 10)
+            prefs[KEY_REPEAT_MIN] = repeatIntervalMinutes.coerceIn(5, 60)
+            prefs[KEY_SNOOZE_PRESETS] = validPresets.joinToString(",")
+            prefs[KEY_BLACKLIST] = blacklistedPackages
+            prefs[KEY_SNOOZED_UNTIL] = 0L
+        }
+    }
+
+    suspend fun resetToDefaults() {
+        store.edit { it.clear() }
     }
 
     private companion object {

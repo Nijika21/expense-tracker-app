@@ -12,12 +12,13 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Passphrase-encrypted `.ymbackup` binary container:
- * `[4B magic "YMBK"][1B formatVersion=1][4B iterations][32B salt][12B iv][ciphertext+16B GCM tag]`.
+ * `[4B magic "YMBK"][1B formatVersion=1][4B iterations][32B salt][12B iv][ciphertext+16B GCM tag]`
+ * with the full 53-byte header bound as GCM AAD.
  */
 object BackupCrypto {
 
     const val MIN_PASSPHRASE_LENGTH = 8
-    private val MAGIC = byteArrayOf('Y'.code.toByte(), 'M'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
+    val MAGIC: ByteArray = byteArrayOf('Y'.code.toByte(), 'M'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
     private const val FORMAT_VERSION: Byte = 1
     private const val ITERATIONS = 120_000
     private const val SALT_BYTES = 32
@@ -35,20 +36,24 @@ object BackupCrypto {
         require(passphrase.length >= MIN_PASSPHRASE_LENGTH) { "Passphrase terlalu pendek" }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+        val headerSize = MAGIC.size + 1 + 4 + SALT_BYTES + IV_BYTES
+        val header = ByteBuffer.allocate(headerSize)
+            .put(MAGIC)
+            .put(FORMAT_VERSION)
+            .putInt(ITERATIONS)
+            .put(salt)
+            .put(iv)
+            .array()
         val keyBytes = deriveKey(passphrase, salt, ITERATIONS)
         return try {
             val cipher = Cipher.getInstance(CIPHER_ALGO)
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(header)
             val ciphertext = cipher.doFinal(plainBytes)
-            val headerSize = MAGIC.size + 1 + 4 + SALT_BYTES + IV_BYTES
-            ByteBuffer.allocate(headerSize + ciphertext.size)
-                .put(MAGIC)
-                .put(FORMAT_VERSION)
-                .putInt(ITERATIONS)
-                .put(salt)
-                .put(iv)
-                .put(ciphertext)
-                .array()
+            ByteArray(header.size + ciphertext.size).also { out ->
+                header.copyInto(out, 0)
+                ciphertext.copyInto(out, header.size)
+            }
         } finally {
             Arrays.fill(keyBytes, 0.toByte())
         }
@@ -59,7 +64,8 @@ object BackupCrypto {
         if (blob.size <= headerSize + 16) {
             throw BackupDecryptException("File backup tidak valid atau rusak.")
         }
-        val buf = ByteBuffer.wrap(blob)
+        val header = blob.copyOfRange(0, headerSize)
+        val buf = ByteBuffer.wrap(header)
         val magic = ByteArray(MAGIC.size).also { buf.get(it) }
         if (!magic.contentEquals(MAGIC)) {
             throw BackupDecryptException("Bukan file backup Your Money.")
@@ -74,12 +80,13 @@ object BackupCrypto {
         }
         val salt = ByteArray(SALT_BYTES).also { buf.get(it) }
         val iv = ByteArray(IV_BYTES).also { buf.get(it) }
-        val ciphertext = ByteArray(buf.remaining()).also { buf.get(it) }
+        val ciphertext = blob.copyOfRange(headerSize, blob.size)
 
         val keyBytes = deriveKey(passphrase, salt, iterations)
         return try {
             val cipher = Cipher.getInstance(CIPHER_ALGO)
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.updateAAD(header)
             cipher.doFinal(ciphertext)
         } catch (err: GeneralSecurityException) {
             throw BackupDecryptException("Sandi backup salah atau file rusak.", err)

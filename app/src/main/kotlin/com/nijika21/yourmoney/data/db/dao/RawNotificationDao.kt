@@ -59,4 +59,7 @@ interface RawNotificationDao {
     /** Retention purge; raw notifications are the only rows ever hard-deleted. */
     @Query("DELETE FROM raw_notification WHERE receivedAt < :cutoff")
     suspend fun purgeOlderThan(cutoff: Long): Int
+
+    @Query("DELETE FROM raw_notification")
+    suspend fun deleteAll()
 }

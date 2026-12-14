@@ -31,7 +31,7 @@ interface TransactionDao {
         """
         SELECT * FROM `transaction`
         WHERE deletedAt IS NULL
-        ORDER BY waktu DESC
+        ORDER BY waktu DESC, id ASC
         LIMIT :limit
         """,
     )
@@ -68,7 +68,7 @@ interface TransactionDao {
           AND waktu >= :from AND waktu < :until
           AND (:walletId IS NULL OR walletId = :walletId OR walletTujuanId = :walletId)
           AND (:jenis IS NULL OR jenis = :jenis)
-          AND (:query IS NULL OR keterangan LIKE '%' || :query || '%' OR catatan LIKE '%' || :query || '%')
+          AND (:query IS NULL OR keterangan LIKE '%' || :query || '%' ESCAPE '\' OR catatan LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY waktu DESC, id ASC
         """,
     )

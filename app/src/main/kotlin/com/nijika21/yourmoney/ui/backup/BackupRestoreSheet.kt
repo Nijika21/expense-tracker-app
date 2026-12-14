@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.nijika21.yourmoney.domain.backup.BackupCrypto
@@ -44,13 +48,7 @@ fun BackupRestoreSheetHost(
     onConfirmRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (state.mode == BackupSheetMode.CLOSED) return
-
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-    val shapes = YourMoneyTheme.shapes
-
+    // Hoist SAF launchers above the mode guard so ActivityResult registration stays stable.
     val createDocLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri -> if (uri != null) onExportUriPicked(uri) }
@@ -58,6 +56,13 @@ fun BackupRestoreSheetHost(
     val openDocLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onRestoreUriPicked(uri) }
+
+    if (state.mode == BackupSheetMode.CLOSED) return
+
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -67,7 +72,9 @@ fun BackupRestoreSheetHost(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = dimens.screenPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimens.cardPadding)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(dimens.gapM),
         ) {
@@ -87,18 +94,20 @@ fun BackupRestoreSheetHost(
                 )
             } else if (state.mode == BackupSheetMode.EXPORT) {
                 Text(
-                    "File .ymbackup dienkripsi AES-256-GCM dengan sandi ini. Simpan sandinya baik-baik untuk pindah HP.",
+                    "File .ymbackup dikunci dengan sandi ini. Simpan sandinya baik-baik untuk pindah HP.",
                     style = type.body,
                     color = colors.textSecondary,
                 )
                 PassphraseField(
                     value = state.passphrase,
                     placeholder = "Sandi backup (min. ${BackupCrypto.MIN_PASSPHRASE_LENGTH} karakter)",
+                    imeAction = ImeAction.Next,
                     onValueChange = onPassphraseChange,
                 )
                 PassphraseField(
                     value = state.confirmPassphrase,
                     placeholder = "Ulangi sandi backup",
+                    imeAction = ImeAction.Done,
                     onValueChange = onConfirmPassphraseChange,
                 )
                 if (state.confirmPassphrase.isNotEmpty() && state.passphrase != state.confirmPassphrase) {
@@ -133,6 +142,7 @@ fun BackupRestoreSheetHost(
                     PassphraseField(
                         value = state.passphrase,
                         placeholder = "Masukkan sandi backup",
+                        imeAction = ImeAction.Done,
                         onValueChange = onPassphraseChange,
                     )
                     if (state.previewSummary == null) {
@@ -178,6 +188,7 @@ fun BackupRestoreSheetHost(
 private fun PassphraseField(
     value: String,
     placeholder: String,
+    imeAction: ImeAction,
     onValueChange: (String) -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
@@ -190,7 +201,10 @@ private fun PassphraseField(
         onValueChange = onValueChange,
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = imeAction,
+        ),
         textStyle = type.body.copy(color = colors.textPrimary),
         cursorBrush = SolidColor(colors.accentLime),
         decorationBox = { inner ->

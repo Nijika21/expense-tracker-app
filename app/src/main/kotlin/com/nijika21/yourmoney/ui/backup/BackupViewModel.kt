@@ -11,10 +11,14 @@ import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.ui.format.formatDateTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class BackupSheetMode { CLOSED, EXPORT, RESTORE }
@@ -62,77 +66,99 @@ class BackupViewModel @Inject constructor(
         _uiState.value = BackupUiState()
     }
 
+    /** Clears passphrase and decrypted ledger preview when the app locks. */
+    fun clearSensitiveState() {
+        _uiState.value = BackupUiState()
+    }
+
     fun setPassphrase(value: String) {
-        _uiState.value = _uiState.value.copy(passphrase = value, errorText = null)
+        _uiState.update { it.copy(passphrase = value, errorText = null) }
     }
 
     fun setConfirmPassphrase(value: String) {
-        _uiState.value = _uiState.value.copy(confirmPassphrase = value, errorText = null)
+        _uiState.update { it.copy(confirmPassphrase = value, errorText = null) }
     }
 
     fun onExportUriPicked(uri: Uri, onBackupSaved: () -> Unit) {
         val state = _uiState.value
         if (!state.canPickExportDestination) return
-        _uiState.value = state.copy(busy = true, errorText = null, successText = null)
+        val pass = state.passphrase
+        _uiState.update { it.copy(busy = true, errorText = null, successText = null) }
         viewModelScope.launch {
-            val result = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    backupRepository.exportEncrypted(out, state.passphrase)
-                } ?: error("Gagal membuka tujuan file backup.")
-            }
-            result.onSuccess { stats ->
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    passphrase = "",
-                    confirmPassphrase = "",
-                    successText = "Backup tersimpan (${stats.walletCount} dompet · ${stats.transactionCount} transaksi).",
-                )
+            try {
+                // Mode "wt" truncates existing target files so shorter overwrites never leave trailing bytes.
+                val stats = withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        backupRepository.exportEncrypted(out, pass)
+                    } ?: error("Gagal membuka tujuan file backup.")
+                }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        passphrase = "",
+                        confirmPassphrase = "",
+                        successText = "Backup tersimpan (${stats.walletCount} dompet · ${stats.transactionCount} transaksi).",
+                    )
+                }
                 onBackupSaved()
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    errorText = err.message ?: "Gagal menyimpan backup.",
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        errorText = err.message ?: "Gagal menyimpan backup.",
+                    )
+                }
             }
         }
     }
 
     fun onRestoreUriPicked(uri: Uri) {
-        _uiState.value = _uiState.value.copy(
-            selectedRestoreUri = uri,
-            preview = null,
-            previewSummary = null,
-            errorText = null,
-            successText = null,
-        )
+        _uiState.update {
+            it.copy(
+                selectedRestoreUri = uri,
+                preview = null,
+                previewSummary = null,
+                errorText = null,
+                successText = null,
+            )
+        }
     }
 
     fun decryptAndPreview() {
         val state = _uiState.value
         val uri = state.selectedRestoreUri ?: return
         if (!state.canDecryptRestore) return
-        _uiState.value = state.copy(busy = true, errorText = null)
+        val pass = state.passphrase
+        _uiState.update { it.copy(busy = true, errorText = null) }
         viewModelScope.launch {
-            val result = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    backupRepository.inspectEncrypted(input, state.passphrase)
-                } ?: error("Gagal membaca file backup.")
-            }
-            result.onSuccess { preview ->
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        backupRepository.inspectEncrypted(input, pass)
+                    } ?: error("Gagal membaca file backup.")
+                }
                 val dateStr = formatDateTime(preview.exportedAtMillis, time.zone())
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    preview = preview,
-                    previewSummary = "${preview.walletCount} dompet · ${preview.liveTransactionCount} transaksi · $dateStr",
-                    errorText = null,
-                )
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    preview = null,
-                    previewSummary = null,
-                    errorText = err.message ?: "Sandi salah atau file backup tidak valid.",
-                )
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        preview = preview,
+                        previewSummary = "${preview.walletCount} dompet · ${preview.liveTransactionCount} transaksi · $dateStr",
+                        errorText = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        preview = null,
+                        previewSummary = null,
+                        errorText = err.message ?: "Sandi salah atau file backup tidak valid.",
+                    )
+                }
             }
         }
     }
@@ -140,23 +166,29 @@ class BackupViewModel @Inject constructor(
     fun confirmRestore(onRestored: () -> Unit) {
         val preview = _uiState.value.preview ?: return
         if (_uiState.value.busy) return
-        _uiState.value = _uiState.value.copy(busy = true, errorText = null)
+        _uiState.update { it.copy(busy = true, errorText = null) }
         viewModelScope.launch {
-            val result = runCatching { backupRepository.restoreFromPayload(preview.payload) }
-            result.onSuccess {
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    passphrase = "",
-                    preview = null,
-                    previewSummary = null,
-                    successText = "Data berhasil dipulihkan (${preview.walletCount} dompet · ${preview.liveTransactionCount} transaksi).",
-                )
+            try {
+                backupRepository.restoreFromPayload(preview.payload)
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        passphrase = "",
+                        preview = null,
+                        previewSummary = null,
+                        successText = "Data berhasil dipulihkan (${preview.walletCount} dompet · ${preview.liveTransactionCount} transaksi).",
+                    )
+                }
                 onRestored()
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    errorText = err.message ?: "Gagal memulihkan data.",
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        errorText = err.message ?: "Gagal memulihkan data.",
+                    )
+                }
             }
         }
     }

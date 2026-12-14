@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.domain.security
 
+import java.util.Locale
 import kotlin.math.min
 
 /** Normalized fuzzy matcher for offline PIN recovery answers (Levenshtein <= 1 for length >= 4). */
@@ -15,7 +16,7 @@ object RecoveryMatcher {
     )
 
     fun normalize(input: String): String = input
-        .lowercase()
+        .lowercase(Locale.ROOT)
         .replace(NON_ALNUM, " ")
         .trim()
         .replace(MULTI_SPACE, " ")

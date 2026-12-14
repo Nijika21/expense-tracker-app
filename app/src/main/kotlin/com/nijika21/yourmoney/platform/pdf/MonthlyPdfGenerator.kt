@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import com.nijika21.yourmoney.domain.ledger.MonthlySummaryData
+import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.format.displayKeterangan
@@ -18,6 +19,7 @@ import com.nijika21.yourmoney.ui.format.formatDateTime
 import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.FileNotFoundException
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -87,6 +89,7 @@ class MonthlyPdfGenerator @Inject constructor(
             style = Paint.Style.FILL
         }
 
+        val contentWidth = PAGE_W - MARGIN * 2f
         val monthTitle = summary.yearMonth.format(MONTH_FORMAT)
             .replaceFirstChar { it.uppercase(ID_LOCALE) }
 
@@ -119,7 +122,11 @@ class MonthlyPdfGenerator @Inject constructor(
         canvas.drawText("Sorotan Bulan", MARGIN, y, headingPaint)
         y += 14f
         canvas.drawText(
-            "Rata-rata per hari: ${formatHero(summary.rataRataPerHari)}  ·  Total transaksi: ${summary.jumlahTransaksi}",
+            ellipsize(
+                "Rata-rata per hari: ${formatHero(summary.rataRataPerHari)}  ·  Total transaksi: ${summary.jumlahTransaksi}",
+                bodyPaint,
+                contentWidth,
+            ),
             MARGIN,
             y,
             bodyPaint,
@@ -127,7 +134,7 @@ class MonthlyPdfGenerator @Inject constructor(
         y += 14f
         summary.hariPalingBoros?.let {
             canvas.drawText(
-                "Hari paling boros: ${formatDate(it.date)} (${formatHero(it.totalKeluar)})",
+                ellipsize("Hari paling boros: ${formatDate(it.date)} (${formatHero(it.totalKeluar)})", bodyPaint, contentWidth),
                 MARGIN,
                 y,
                 bodyPaint,
@@ -137,7 +144,11 @@ class MonthlyPdfGenerator @Inject constructor(
         summary.pengeluaranTerbesar?.let {
             val wName = walletNames[it.walletId] ?: it.walletId
             canvas.drawText(
-                "Pengeluaran terbesar: ${it.keterangan.ifBlank { "Keluar" }} ($wName) — ${formatHero(it.nominal)}",
+                ellipsize(
+                    "Pengeluaran terbesar: ${it.keterangan.ifBlank { "Keluar" }} ($wName) — ${formatHero(it.nominal)}",
+                    bodyPaint,
+                    contentWidth,
+                ),
                 MARGIN,
                 y,
                 bodyPaint,
@@ -146,7 +157,11 @@ class MonthlyPdfGenerator @Inject constructor(
         }
         if (summary.totalBiayaAdmin > 0L) {
             canvas.drawText(
-                "Total biaya admin: ${formatHero(summary.totalBiayaAdmin)} (${summary.jumlahTransaksiBiaya} transaksi)",
+                ellipsize(
+                    "Total biaya admin: ${formatHero(summary.totalBiayaAdmin)} (${summary.jumlahTransaksiBiaya} transaksi)",
+                    bodyPaint,
+                    contentWidth,
+                ),
                 MARGIN,
                 y,
                 bodyPaint,
@@ -155,85 +170,137 @@ class MonthlyPdfGenerator @Inject constructor(
         }
         y += 10f
 
-        // Transaction table header
+        val descX = MARGIN + 96f
+        val walletX = MARGIN + 306f
+        val descMaxW = walletX - descX - 8f
+        val walletMaxW = 104f
+
         fun drawTableHeader() {
             canvas.drawText("Daftar Transaksi", MARGIN, y, headingPaint)
             y += 12f
             canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, linePaint)
             y += 14f
             canvas.drawText("Tanggal", MARGIN, y, mutedPaint)
-            canvas.drawText("Keterangan", MARGIN + 98f, y, mutedPaint)
-            canvas.drawText("Dompet", MARGIN + 310f, y, mutedPaint)
+            canvas.drawText("Keterangan", descX, y, mutedPaint)
+            canvas.drawText("Dompet", walletX, y, mutedPaint)
             canvas.drawText("Nominal", PAGE_W - MARGIN, y, amountPaint)
             y += 6f
             canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, linePaint)
             y += 14f
         }
 
-        drawTableHeader()
-
-        for (tx in transactions) {
-            if (y > PAGE_H - MARGIN - 24f) {
-                canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
-                doc.finishPage(page)
-                pageNumber++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create())
-                canvas = page.canvas
-                y = MARGIN
-                drawTableHeader()
-            }
-            val dateStr = formatDateTime(tx.waktu, zone)
-            val label = displayKeterangan(tx.keterangan, tx.jenis).take(34)
-            val walletStr = (walletNames[tx.walletId] ?: tx.walletId).take(14)
-            val amtStr = formatRowAmount(tx.jenis, tx.nominal)
-            val feeNote = tx.biayaAdmin.takeIf { it > 0L }?.let { " (+${Rupiah.grouped(it)})" } ?: ""
-
-            canvas.drawText(dateStr, MARGIN, y, mutedPaint)
-            canvas.drawText("$label$feeNote".take(36), MARGIN + 98f, y, bodyPaint)
-            canvas.drawText(walletStr, MARGIN + 310f, y, bodyPaint)
-            canvas.drawText(amtStr, PAGE_W - MARGIN, y, amountPaint)
+        if (transactions.isEmpty()) {
+            canvas.drawText("Daftar Transaksi", MARGIN, y, headingPaint)
             y += 16f
+            canvas.drawText("Belum ada transaksi pada bulan ini.", MARGIN, y, mutedPaint)
+        } else {
+            drawTableHeader()
+            for (tx in transactions) {
+                if (y > PAGE_H - MARGIN - 24f) {
+                    canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
+                    doc.finishPage(page)
+                    pageNumber++
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create())
+                    canvas = page.canvas
+                    y = MARGIN
+                    drawTableHeader()
+                }
+                val dateStr = formatDateTime(tx.waktu, zone)
+                val baseLabel = displayKeterangan(tx.keterangan, tx.jenis)
+                val feeNote = tx.biayaAdmin.takeIf { it > 0L }?.let { " (+${Rupiah.grouped(it)})" } ?: ""
+                val descStr = if (feeNote.isEmpty()) {
+                    ellipsize(baseLabel, bodyPaint, descMaxW)
+                } else {
+                    val feeW = bodyPaint.measureText(feeNote)
+                    val avail = (descMaxW - feeW).coerceAtLeast(36f)
+                    ellipsize(baseLabel, bodyPaint, avail) + feeNote
+                }
+                val rawWallet = if (tx.jenis == Jenis.PINDAH_DOMPET && tx.walletTujuanId != null) {
+                    "${walletNames[tx.walletId] ?: tx.walletId} \u2192 ${walletNames[tx.walletTujuanId] ?: tx.walletTujuanId}"
+                } else {
+                    walletNames[tx.walletId] ?: tx.walletId
+                }
+                val walletStr = ellipsize(rawWallet, bodyPaint, walletMaxW)
+                val amtStr = formatRowAmount(tx.jenis, tx.nominal)
+
+                canvas.drawText(dateStr, MARGIN, y, mutedPaint)
+                canvas.drawText(descStr, descX, y, bodyPaint)
+                canvas.drawText(walletStr, walletX, y, bodyPaint)
+                canvas.drawText(amtStr, PAGE_W - MARGIN, y, amountPaint)
+                y += 16f
+            }
         }
 
         canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
         doc.finishPage(page)
     }
 
+    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        val ellipsis = "\u2026"
+        val ellipsisW = paint.measureText(ellipsis)
+        val count = paint.breakText(text, true, (maxWidth - ellipsisW).coerceAtLeast(0f), null)
+        return text.take(count.coerceAtLeast(0)).trimEnd() + ellipsis
+    }
+
     private fun saveToDocuments(doc: PdfDocument, fileName: String): Uri {
         val resolver = context.contentResolver
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/Your Money/Riwayat/"
 
-        // Replace existing PDF for the same month to avoid duplicate "(1)" files.
+        // Try overwriting an existing MediaStore row for the same month first.
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
         val existingUri = resolver.query(
-            MediaStore.Files.getContentUri("external"),
+            collection,
             arrayOf(MediaStore.MediaColumns._ID),
             selection,
             arrayOf(fileName, relativePath),
             null,
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val id = cursor.getLong(0)
-                Uri.withAppendedPath(MediaStore.Files.getContentUri("external"), id.toString())
+                Uri.withAppendedPath(collection, cursor.getLong(0).toString())
             } else {
                 null
             }
         }
 
-        val targetUri = existingUri ?: resolver.insert(
-            MediaStore.Files.getContentUri("external"),
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-            },
-        ) ?: error("Gagal membuat file PDF di Documents")
+        if (existingUri != null) {
+            try {
+                resolver.openOutputStream(existingUri, "wt")?.use { out ->
+                    doc.writeTo(out)
+                } ?: throw FileNotFoundException("OutputStream null")
+                return existingUri
+            } catch (_: FileNotFoundException) {
+                runCatching { resolver.delete(existingUri, null, null) }
+            } catch (_: SecurityException) {
+                runCatching { resolver.delete(existingUri, null, null) }
+            }
+        }
 
-        resolver.openOutputStream(targetUri, "wt")?.use { out ->
-            doc.writeTo(out)
-        } ?: error("Gagal menulis file PDF")
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val insertedUri = resolver.insert(collection, values)
+            ?: error("Gagal membuat file PDF di Documents")
 
-        return targetUri
+        return try {
+            resolver.openOutputStream(insertedUri, "wt")?.use { out ->
+                doc.writeTo(out)
+            } ?: error("Gagal menulis file PDF")
+            resolver.update(
+                insertedUri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null,
+            )
+            insertedUri
+        } catch (err: Exception) {
+            runCatching { resolver.delete(insertedUri, null, null) }
+            throw err
+        }
     }
 
     private companion object {

@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
+import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
+import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,8 @@ class AppLockManager @Inject constructor(
     private val securityStore: SecurityStore,
     private val transactionDao: TransactionDao,
     private val database: YourMoneyDatabase,
+    private val reminderSettings: ReminderSettingsRepository,
+    private val reminderScheduler: ReminderScheduler,
 ) {
     private val _gateState = MutableStateFlow<AppGateState>(AppGateState.Loading)
     val gateState: StateFlow<AppGateState> = _gateState.asStateFlow()
@@ -37,7 +41,10 @@ class AppLockManager @Inject constructor(
     private var backgroundedAtElapsedMs: Long = 0L
 
     @Volatile
-    private var suppressNextLockAtElapsedMs: Long = 0L
+    private var suppressRequestedAtElapsedMs: Long = 0L
+
+    @Volatile
+    private var activeSuppressionAtElapsedMs: Long = 0L
 
     @Volatile
     private var pendingDeepLinkSubtitle: String? = null
@@ -46,7 +53,13 @@ class AppLockManager @Inject constructor(
         if (hasReminderDeepLink) {
             pendingDeepLinkSubtitle = "Setelah ini lanjut ke pengingat tunai"
         }
-        val rec = withContext(Dispatchers.IO) { securityStore.read() }
+        val rec = try {
+            withContext(Dispatchers.IO) { securityStore.read() }
+        } catch (_: SecurityStoreCorruptException) {
+            // Fail closed: never bypass PIN or route to migration when security store is unreadable.
+            _gateState.value = AppGateState.Locked(pendingDeepLinkSubtitle)
+            return
+        }
         if (!rec.hasPin || !rec.setupCompleted) {
             val txCount = withContext(Dispatchers.IO) { runCatching { transactionDao.count() }.getOrDefault(0L) }
             _gateState.value = if (txCount > 0L) {
@@ -69,34 +82,48 @@ class AppLockManager @Inject constructor(
         }
     }
 
-    /** Suppresses one auto-lock cycle when launching Android Settings, SAF, or Share sheet (max 2 min). */
+    /** Arms a one-shot lock suppression right before launching Settings, SAF, or Share sheet. */
     fun suppressNextLockOnce() {
-        suppressNextLockAtElapsedMs = SystemClock.elapsedRealtime()
+        suppressRequestedAtElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    fun clearLockSuppression() {
+        suppressRequestedAtElapsedMs = 0L
+        activeSuppressionAtElapsedMs = 0L
     }
 
     fun onAppBackgrounded() {
         if (_gateState.value is AppGateState.Unlocked) {
-            backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
+            backgroundedAtElapsedMs = now
+            val requestedAt = suppressRequestedAtElapsedMs
+            suppressRequestedAtElapsedMs = 0L
+            // Only activate suppression if backgrounding actually followed the external launch.
+            activeSuppressionAtElapsedMs = if (requestedAt > 0L && now - requestedAt <= SUPPRESS_HANDOFF_MS) {
+                now
+            } else {
+                0L
+            }
         }
     }
 
     fun onAppForegrounded() {
+        suppressRequestedAtElapsedMs = 0L
         val current = _gateState.value
         if (current !is AppGateState.Unlocked) return
         val bgAt = backgroundedAtElapsedMs
         backgroundedAtElapsedMs = 0L
+        val suppressedAt = activeSuppressionAtElapsedMs
+        activeSuppressionAtElapsedMs = 0L
         if (bgAt <= 0L) return
 
         val now = SystemClock.elapsedRealtime()
-        val suppressedAt = suppressNextLockAtElapsedMs
-        suppressNextLockAtElapsedMs = 0L
         if (suppressedAt > 0L && now - suppressedAt <= MAX_SUPPRESS_WINDOW_MS) {
             return
         }
 
-        val rec = securityStore.read()
-        if (!rec.hasPin) return
-        val timeoutMs = rec.autoLockSeconds * 1000L
+        if (!securityStore.hasPinCached()) return
+        val timeoutMs = securityStore.autoLockSecondsCached() * 1000L
         if (now - bgAt >= timeoutMs) {
             _gateState.value = AppGateState.Locked(pendingDeepLinkSubtitle)
         }
@@ -105,19 +132,23 @@ class AppLockManager @Inject constructor(
     fun markUnlocked() {
         pendingDeepLinkSubtitle = null
         backgroundedAtElapsedMs = 0L
+        clearLockSuppression()
         _gateState.value = AppGateState.Unlocked
     }
 
     fun lockNow() {
-        if (securityStore.read().hasPin) {
+        if (securityStore.hasPinCached()) {
             _gateState.value = AppGateState.Locked(pendingDeepLinkSubtitle)
         }
     }
 
-    /** Emergency wipe when the user forgot both PIN and all 3 recovery answers. */
+    /** Full destructive wipe before process restart so SQLCipher reboots with a fresh key and DB. */
     suspend fun emergencyWipeAllData() = withContext(Dispatchers.IO) {
-        runCatching { database.clearAllTables() }
+        runCatching { reminderScheduler.cancelAll() }
+        runCatching { reminderSettings.resetToDefaults() }
         securityStore.wipeAll()
+        runCatching { database.close() }
+        runCatching { context.deleteDatabase(YourMoneyDatabase.NAME) }
         context.getSharedPreferences("yourmoney_db", Context.MODE_PRIVATE).edit().clear().commit()
         runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -125,10 +156,11 @@ class AppLockManager @Inject constructor(
         }
         pendingDeepLinkSubtitle = null
         backgroundedAtElapsedMs = 0L
-        _gateState.value = AppGateState.SetupWizard
+        clearLockSuppression()
     }
 
     private companion object {
+        const val SUPPRESS_HANDOFF_MS = 2_500L
         const val MAX_SUPPRESS_WINDOW_MS = 120_000L
     }
 }

@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.ui.riwayat
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -118,30 +119,43 @@ fun RingkasanBulananScreen(
 
             Spacer(Modifier.height(dimens.gapM))
 
-            // Hero total spending card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.card, shapes.card)
-                    .padding(dimens.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(dimens.gapS),
-            ) {
-                Text("Total keluar", style = type.label, color = colors.textSecondary)
-                Text(state.totalKeluar, style = type.titleMoney, color = colors.textPrimary)
-                state.deltaText?.let { delta ->
-                    Text(
-                        text = delta,
-                        style = type.label.copy(fontWeight = FontWeight.W600),
-                        color = if (state.deltaHemat) colors.masuk else colors.keluar,
-                    )
+            // Hero total spending card (single surface with hairline divider, no box-in-box)
+            CardGroup(bordered = false) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(dimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+                ) {
+                    Text("Total keluar", style = type.label, color = colors.textSecondary)
+                    Text(state.totalKeluar, style = type.titleMoney, color = colors.textPrimary)
+                    state.deltaText?.let { delta ->
+                        Text(
+                            text = delta,
+                            style = type.label.copy(fontWeight = FontWeight.W600),
+                            color = if (state.deltaHemat) colors.masuk else colors.keluar,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(dimens.gapXs))
+                RowDivider()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(dimens.cardPadding),
                     horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
                 ) {
-                    MetricSubTile("Masuk", state.totalMasuk, colors.masuk, Modifier.weight(1f))
-                    MetricSubTile("Non-tunai", state.keluarNonTunai, colors.textPrimary, Modifier.weight(1f))
+                    MetricInlineColumn("Masuk", state.totalMasuk, colors.masuk, Modifier.weight(1f))
+                    MetricInlineColumn("Non-tunai", state.keluarNonTunai, colors.textPrimary, Modifier.weight(1f))
+                }
+                RowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Tunai", style = type.label, color = colors.textSecondary, modifier = Modifier.weight(1f))
+                    Text(state.keluarTunai, style = type.bodyMoney, color = colors.textPrimary)
                 }
             }
 
@@ -212,7 +226,7 @@ fun RingkasanBulananScreen(
                         text = if (state.generatingPdf) "Menyimpan…" else "Simpan PDF",
                         accent = state.savedPdfUri == null,
                         enabled = !state.generatingPdf,
-                        shape = shapes.controlCompact,
+                        shape = shapes.pillInner,
                         onClick = {
                             haptics.confirm()
                             onExportPdf()
@@ -223,13 +237,14 @@ fun RingkasanBulananScreen(
                         TonalButton(
                             text = "Bagikan",
                             accent = true,
-                            shape = shapes.controlCompact,
+                            shape = shapes.pillInner,
                             onClick = {
                                 haptics.confirm()
                                 onSharePdf(uri)
                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                     setType("application/pdf")
                                     putExtra(Intent.EXTRA_STREAM, uri)
+                                    clipData = ClipData.newRawUri("", uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 runCatching {
@@ -258,7 +273,7 @@ fun RingkasanBulananScreen(
 }
 
 @Composable
-private fun MetricSubTile(
+private fun MetricInlineColumn(
     label: String,
     value: String,
     valueColor: androidx.compose.ui.graphics.Color,
@@ -269,9 +284,7 @@ private fun MetricSubTile(
     val dimens = YourMoneyTheme.dimens
 
     Column(
-        modifier = modifier
-            .background(colors.surface, YourMoneyTheme.shapes.controlCompact)
-            .padding(dimens.gapM),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
     ) {
         Text(label, style = type.caption, color = colors.textSecondary)

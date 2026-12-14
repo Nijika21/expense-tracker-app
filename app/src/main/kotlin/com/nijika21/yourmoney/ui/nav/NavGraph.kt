@@ -26,8 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -126,7 +128,9 @@ fun YourMoneyNavGraph(
     onOpenNotificationSettings: () -> Unit = {},
     onOpenBatterySettings: () -> Unit = {},
     onSuppressNextLock: () -> Unit = {},
+    onRestartApp: () -> Unit = {},
     openReminderSignal: Int = 0,
+    onReminderSignalConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
 ) {
@@ -137,17 +141,10 @@ fun YourMoneyNavGraph(
     val recoveryState by securityViewModel.recovery.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var lockOverlay by remember { mutableStateOf(LockOverlayScreen.PIN) }
+    var lockOverlay by rememberSaveable { mutableStateOf(LockOverlayScreen.PIN) }
 
-    LaunchedEffect(gateState) {
-        if (gateState is AppGateState.Locked) {
-            lockOverlay = LockOverlayScreen.PIN
-            securityViewModel.refreshAll()
-        }
-    }
-
-    // Single-entry gate: render Setup, Quick Migration, or PIN Gate cleanly above the main graph.
-    when (val gate = gateState) {
+    // Pre-onboarding gates render exclusively before any ledger UI exists.
+    when (gateState) {
         AppGateState.Loading -> {
             Box(modifier.fillMaxSize().background(YourMoneyTheme.colors.background))
             return
@@ -183,56 +180,7 @@ fun YourMoneyNavGraph(
             return
         }
 
-        is AppGateState.Locked -> {
-            when (lockOverlay) {
-                LockOverlayScreen.PIN -> PinGateScreen(
-                    state = pinGateState,
-                    deepLinkSubtitle = gate.deepLinkSubtitle,
-                    biometricAuth = securityViewModel.biometricAuth,
-                    onDigit = securityViewModel::appendPinDigit,
-                    onBackspace = securityViewModel::backspacePin,
-                    onBiometricSuccess = securityViewModel::onBiometricSuccess,
-                    onForgotPin = {
-                        securityViewModel.refreshAll()
-                        lockOverlay = LockOverlayScreen.RECOVERY
-                    },
-                    modifier = modifier,
-                )
-
-                LockOverlayScreen.RECOVERY -> RecoveryVerifyScreen(
-                    state = recoveryState,
-                    onAnswerChange = securityViewModel::updateRecoveryAnswer,
-                    onSubmit = {
-                        securityViewModel.submitRecoveryAnswers {
-                            lockOverlay = LockOverlayScreen.RESET_PIN
-                        }
-                    },
-                    onEmergencyWipe = {
-                        securityViewModel.emergencyWipe {
-                            lockOverlay = LockOverlayScreen.PIN
-                        }
-                    },
-                    onBack = { lockOverlay = LockOverlayScreen.PIN },
-                    modifier = modifier,
-                )
-
-                LockOverlayScreen.RESET_PIN -> ChangeOrResetPinScreen(
-                    requireCurrentPin = false,
-                    onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
-                    onCommitNewPin = { newPin ->
-                        securityViewModel.resetPinFromRecovery(newPin) {
-                            lockOverlay = LockOverlayScreen.PIN
-                            Toast.makeText(context, "PIN baru tersimpan.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onBack = { lockOverlay = LockOverlayScreen.RECOVERY },
-                    modifier = modifier,
-                )
-            }
-            return
-        }
-
-        AppGateState.Unlocked -> Unit
+        is AppGateState.Locked, AppGateState.Unlocked -> Unit
     }
 
     val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
@@ -241,8 +189,17 @@ fun YourMoneyNavGraph(
     val backupViewModel: BackupViewModel = hiltViewModel()
     val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(gateState) {
+        if (gateState is AppGateState.Locked) {
+            lockOverlay = LockOverlayScreen.PIN
+            backupViewModel.clearSensitiveState()
+            securityViewModel.refreshAll()
+        }
+    }
+
     LaunchedEffect(openReminderSignal, gateState) {
         if (openReminderSignal > 0 && gateState is AppGateState.Unlocked) {
+            onReminderSignalConsumed()
             navController.navigate(Destination.REMINDER_PROMPT) {
                 launchSingleTop = true
             }
@@ -258,6 +215,7 @@ fun YourMoneyNavGraph(
             fadeOut(tween(240))
     }
 
+    Box(modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = Destination.MAIN,
@@ -681,6 +639,7 @@ fun YourMoneyNavGraph(
         ) {
             EditRecoveryQuestionsScreen(
                 initialQuestions = securitySettings.recoveryQuestions,
+                onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
                 onSave = { pairs ->
                     securityViewModel.saveRecoveryPairs(pairs) {
                         Toast.makeText(context, "Pertanyaan pemulihan disimpan.", Toast.LENGTH_SHORT).show()
@@ -709,6 +668,71 @@ fun YourMoneyNavGraph(
                 onBack = { navController.popBackStack() },
             )
         }
+    }
+
+    // Full-screen lock overlay above the kept-alive NavHost so tab/scroll/SAF state is preserved across locks.
+    val lockedGate = gateState as? AppGateState.Locked
+    if (lockedGate != null) {
+        BackHandler(enabled = true) {
+            if (lockOverlay == LockOverlayScreen.RESET_PIN) {
+                lockOverlay = LockOverlayScreen.RECOVERY
+            } else if (lockOverlay == LockOverlayScreen.RECOVERY) {
+                lockOverlay = LockOverlayScreen.PIN
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+                },
+        ) {
+            when (lockOverlay) {
+                LockOverlayScreen.PIN -> PinGateScreen(
+                    state = pinGateState,
+                    deepLinkSubtitle = lockedGate.deepLinkSubtitle,
+                    biometricAuth = securityViewModel.biometricAuth,
+                    onDigit = securityViewModel::appendPinDigit,
+                    onBackspace = securityViewModel::backspacePin,
+                    onBiometricSuccess = securityViewModel::onBiometricSuccess,
+                    onForgotPin = {
+                        securityViewModel.refreshAll()
+                        lockOverlay = LockOverlayScreen.RECOVERY
+                    },
+                )
+
+                LockOverlayScreen.RECOVERY -> RecoveryVerifyScreen(
+                    state = recoveryState,
+                    onAnswerChange = securityViewModel::updateRecoveryAnswer,
+                    onSubmit = {
+                        securityViewModel.submitRecoveryAnswers {
+                            lockOverlay = LockOverlayScreen.RESET_PIN
+                        }
+                    },
+                    onEmergencyWipe = {
+                        securityViewModel.emergencyWipe(onRestartApp = onRestartApp)
+                    },
+                    onBack = { lockOverlay = LockOverlayScreen.PIN },
+                )
+
+                LockOverlayScreen.RESET_PIN -> ChangeOrResetPinScreen(
+                    requireCurrentPin = false,
+                    onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
+                    onCommitNewPin = { newPin ->
+                        securityViewModel.resetPinFromRecovery(newPin) {
+                            lockOverlay = LockOverlayScreen.PIN
+                            Toast.makeText(context, "PIN baru tersimpan.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onBack = { lockOverlay = LockOverlayScreen.RECOVERY },
+                )
+            }
+        }
+    }
     }
 }
 

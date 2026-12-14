@@ -8,16 +8,23 @@ import android.util.Base64
 import com.nijika21.yourmoney.domain.security.PinCrypto
 import com.nijika21.yourmoney.domain.security.RecoveryMatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
+import java.util.Arrays
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+
+class SecurityStoreCorruptException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
 
 @Serializable
 data class RecoveryPair(
@@ -52,6 +59,14 @@ data class SecurityRecord(
     }
 }
 
+data class SecuritySnapshot(
+    val record: SecurityRecord,
+    val pinLockoutRemainingSeconds: Long,
+    val recoveryLockoutRemainingSeconds: Long,
+    val pinLockoutUntilElapsedMs: Long,
+    val recoveryLockoutUntilElapsedMs: Long,
+)
+
 sealed interface VerifyPinResult {
     data object Success : VerifyPinResult
     data class Wrong(val attemptsRemainingBeforeLockout: Int) : VerifyPinResult
@@ -70,46 +85,113 @@ class SecurityStore @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lock = Any()
 
-    @Synchronized
-    fun read(): SecurityRecord {
-        val raw = prefs.getString(KEY_BLOB, null) ?: return SecurityRecord()
-        return runCatching {
-            val decrypted = unwrap(raw)
-            json.decodeFromString<SecurityRecord>(decrypted.decodeToString())
-        }.getOrDefault(SecurityRecord())
+    // Lock-free volatile cache so MainActivity.onStart() never blocks on Keystore IPC.
+    @Volatile
+    private var cachedHasPin: Boolean? = null
+
+    @Volatile
+    private var cachedAutoLockSeconds: Int = SecurityRecord.DEFAULT_AUTO_LOCK_SECONDS
+
+    private val _dismissedBannerMonth = MutableStateFlow(prefs.getString(KEY_DISMISSED_BANNER_YM, null))
+    val dismissedBannerMonth: StateFlow<String?> = _dismissedBannerMonth.asStateFlow()
+
+    fun dismissBannerMonth(yearMonth: String) {
+        prefs.edit().putString(KEY_DISMISSED_BANNER_YM, yearMonth).apply()
+        _dismissedBannerMonth.value = yearMonth
     }
 
-    @Synchronized
-    private fun write(record: SecurityRecord) {
-        val plain = json.encodeToString(record).encodeToByteArray()
-        prefs.edit().putString(KEY_BLOB, wrap(plain)).commit()
-    }
+    fun hasPinCached(): Boolean = cachedHasPin ?: prefs.contains(KEY_BLOB)
 
-    @Synchronized
-    fun setPin(pin: String) {
-        val salt = PinCrypto.generateSalt()
-        val verifier = PinCrypto.deriveVerifier(pin, salt)
-        val current = read()
-        write(
-            current.copy(
-                pinSaltBase64 = Base64.encodeToString(salt, Base64.NO_WRAP),
-                pinVerifierBase64 = Base64.encodeToString(verifier, Base64.NO_WRAP),
-                pinIterations = PinCrypto.ITERATIONS,
-                pinFailedAttempts = 0,
-                pinLockoutUntilElapsedMs = 0L,
-                pinLockoutDurationMs = 0L,
-                pinLockoutSavedElapsedMs = 0L,
-            ),
+    fun autoLockSecondsCached(): Int = cachedAutoLockSeconds
+
+    fun read(): SecurityRecord = synchronized(lock) { readLocked() }
+
+    /** Single Keystore decryption returning record + resolved lockout timers. */
+    fun readSnapshot(): SecuritySnapshot = synchronized(lock) {
+        var rec = readLocked()
+        var pinUntil = rec.pinLockoutUntilElapsedMs
+        val pinRemMs = computeRemainingLockoutMs(
+            untilElapsed = rec.pinLockoutUntilElapsedMs,
+            savedElapsed = rec.pinLockoutSavedElapsedMs,
+            durationMs = rec.pinLockoutDurationMs,
+            onRebootRebase = { newUntil, newSaved ->
+                pinUntil = newUntil
+                rec = rec.copy(pinLockoutUntilElapsedMs = newUntil, pinLockoutSavedElapsedMs = newSaved)
+                writeLocked(rec)
+            },
+            onExpired = {
+                pinUntil = 0L
+                rec = rec.copy(
+                    pinLockoutUntilElapsedMs = 0L,
+                    pinLockoutDurationMs = 0L,
+                    pinLockoutSavedElapsedMs = 0L,
+                )
+                writeLocked(rec)
+            },
+        )
+        var recUntil = rec.recoveryLockoutUntilElapsedMs
+        val recRemMs = computeRemainingLockoutMs(
+            untilElapsed = rec.recoveryLockoutUntilElapsedMs,
+            savedElapsed = rec.recoveryLockoutSavedElapsedMs,
+            durationMs = rec.recoveryLockoutDurationMs,
+            onRebootRebase = { newUntil, newSaved ->
+                recUntil = newUntil
+                rec = rec.copy(recoveryLockoutUntilElapsedMs = newUntil, recoveryLockoutSavedElapsedMs = newSaved)
+                writeLocked(rec)
+            },
+            onExpired = {
+                recUntil = 0L
+                rec = rec.copy(
+                    recoveryLockoutUntilElapsedMs = 0L,
+                    recoveryLockoutDurationMs = 0L,
+                    recoveryLockoutSavedElapsedMs = 0L,
+                )
+                writeLocked(rec)
+            },
+        )
+        SecuritySnapshot(
+            record = rec,
+            pinLockoutRemainingSeconds = (pinRemMs + 999L) / 1000L,
+            recoveryLockoutRemainingSeconds = (recRemMs + 999L) / 1000L,
+            pinLockoutUntilElapsedMs = if (pinRemMs > 0L) pinUntil else 0L,
+            recoveryLockoutUntilElapsedMs = if (recRemMs > 0L) recUntil else 0L,
         )
     }
 
-    @Synchronized
-    fun setRecoveryPairs(pairs: List<RecoveryPair>) {
+    fun setPin(pin: String) {
+        // Run PBKDF2 off-lock so foreground lifecycle checks never contend with 120k iterations.
+        val salt = PinCrypto.generateSalt()
+        val verifier = PinCrypto.deriveVerifier(pin, salt)
+        try {
+            val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
+            val verifierB64 = Base64.encodeToString(verifier, Base64.NO_WRAP)
+            synchronized(lock) {
+                val current = readLocked()
+                writeLocked(
+                    current.copy(
+                        pinSaltBase64 = saltB64,
+                        pinVerifierBase64 = verifierB64,
+                        pinIterations = PinCrypto.ITERATIONS,
+                        pinFailedAttempts = 0,
+                        pinLockoutUntilElapsedMs = 0L,
+                        pinLockoutDurationMs = 0L,
+                        pinLockoutSavedElapsedMs = 0L,
+                    ),
+                )
+            }
+        } finally {
+            Arrays.fill(salt, 0)
+            Arrays.fill(verifier, 0)
+        }
+    }
+
+    fun setRecoveryPairs(pairs: List<RecoveryPair>) = synchronized(lock) {
         require(pairs.size == 3) { "Exactly 3 recovery questions are required" }
         val normalized = pairs.map { RecoveryPair(it.question.trim(), RecoveryMatcher.normalize(it.answer)) }
-        write(
-            read().copy(
+        writeLocked(
+            readLocked().copy(
                 recoveryPairs = normalized,
                 recoveryFailedAttempts = 0,
                 recoveryLockoutUntilElapsedMs = 0L,
@@ -119,52 +201,29 @@ class SecurityStore @Inject constructor(
         )
     }
 
-    @Synchronized
-    fun setSetupCompleted(completed: Boolean) {
-        write(read().copy(setupCompleted = completed))
+    fun setSetupCompleted(completed: Boolean) = synchronized(lock) {
+        writeLocked(readLocked().copy(setupCompleted = completed))
     }
 
-    @Synchronized
-    fun setBiometricEnabled(enabled: Boolean) {
-        write(read().copy(biometricEnabled = enabled))
+    fun setBiometricEnabled(enabled: Boolean) = synchronized(lock) {
+        writeLocked(readLocked().copy(biometricEnabled = enabled))
     }
 
-    @Synchronized
-    fun setAutoLockSeconds(seconds: Int) {
-        write(read().copy(autoLockSeconds = seconds.coerceAtLeast(0)))
+    fun setAutoLockSeconds(seconds: Int) = synchronized(lock) {
+        writeLocked(readLocked().copy(autoLockSeconds = seconds.coerceAtLeast(0)))
     }
 
-    @Synchronized
-    fun setLastBackupAtMillis(millis: Long) {
-        write(read().copy(lastBackupAtMillis = millis))
+    fun setLastBackupAtMillis(millis: Long) = synchronized(lock) {
+        writeLocked(readLocked().copy(lastBackupAtMillis = millis))
     }
 
-    /** Returns remaining PIN lockout seconds, resisting reboot/clock tampering. */
-    @Synchronized
-    fun pinLockoutRemainingSeconds(): Long {
-        val rec = read()
-        val remainingMs = computeRemainingLockoutMs(
-            untilElapsed = rec.pinLockoutUntilElapsedMs,
-            savedElapsed = rec.pinLockoutSavedElapsedMs,
-            durationMs = rec.pinLockoutDurationMs,
-        ) { newUntil, newSaved ->
-            write(rec.copy(pinLockoutUntilElapsedMs = newUntil, pinLockoutSavedElapsedMs = newSaved))
-        }
-        return (remainingMs + 999L) / 1000L
-    }
-
-    @Synchronized
-    fun verifyPin(pin: String): VerifyPinResult {
-        val remSec = pinLockoutRemainingSeconds()
-        if (remSec > 0L) return VerifyPinResult.LockedOut(remSec)
-
-        val rec = read()
-        if (!rec.hasPin) return VerifyPinResult.Wrong(0)
-        val salt = Base64.decode(rec.pinSaltBase64, Base64.NO_WRAP)
-        val verifier = Base64.decode(rec.pinVerifierBase64, Base64.NO_WRAP)
-
-        if (PinCrypto.verify(pin, salt, verifier, rec.pinIterations)) {
-            write(
+    /** Clears PIN failed attempt counter after a verified strong biometric unlock. */
+    fun resetPinFailuresOnBiometricUnlock(): Boolean = synchronized(lock) {
+        val snap = readSnapshot()
+        if (snap.pinLockoutRemainingSeconds > 0L) return false
+        val rec = snap.record
+        if (rec.pinFailedAttempts > 0 || rec.pinLockoutUntilElapsedMs > 0L) {
+            writeLocked(
                 rec.copy(
                     pinFailedAttempts = 0,
                     pinLockoutUntilElapsedMs = 0L,
@@ -172,50 +231,76 @@ class SecurityStore @Inject constructor(
                     pinLockoutSavedElapsedMs = 0L,
                 ),
             )
-            return VerifyPinResult.Success
         }
-
-        val failed = rec.pinFailedAttempts + 1
-        val cooldownMs = pinCooldownMillis(failed)
-        val nowElapsed = SystemClock.elapsedRealtime()
-        if (cooldownMs > 0L) {
-            write(
-                rec.copy(
-                    pinFailedAttempts = failed,
-                    pinLockoutUntilElapsedMs = nowElapsed + cooldownMs,
-                    pinLockoutDurationMs = cooldownMs,
-                    pinLockoutSavedElapsedMs = nowElapsed,
-                ),
-            )
-            return VerifyPinResult.LockedOut(cooldownMs / 1000L)
-        }
-
-        write(rec.copy(pinFailedAttempts = failed))
-        return VerifyPinResult.Wrong((5 - failed).coerceAtLeast(1))
+        true
     }
 
-    @Synchronized
-    fun recoveryLockoutRemainingSeconds(): Long {
-        val rec = read()
-        val remainingMs = computeRemainingLockoutMs(
-            untilElapsed = rec.recoveryLockoutUntilElapsedMs,
-            savedElapsed = rec.recoveryLockoutSavedElapsedMs,
-            durationMs = rec.recoveryLockoutDurationMs,
-        ) { newUntil, newSaved ->
-            write(rec.copy(recoveryLockoutUntilElapsedMs = newUntil, recoveryLockoutSavedElapsedMs = newSaved))
+    /** Returns remaining PIN lockout seconds, resisting reboot/clock tampering. */
+    fun pinLockoutRemainingSeconds(): Long = readSnapshot().pinLockoutRemainingSeconds
+
+    fun verifyPin(pin: String): VerifyPinResult {
+        val snap = readSnapshot()
+        if (snap.pinLockoutRemainingSeconds > 0L) {
+            return VerifyPinResult.LockedOut(snap.pinLockoutRemainingSeconds)
         }
-        return (remainingMs + 999L) / 1000L
+        val rec = snap.record
+        if (!rec.hasPin) return VerifyPinResult.Wrong(0)
+
+        val salt = Base64.decode(rec.pinSaltBase64, Base64.NO_WRAP)
+        val verifier = Base64.decode(rec.pinVerifierBase64, Base64.NO_WRAP)
+        val matched = try {
+            PinCrypto.verify(pin, salt, verifier, rec.pinIterations)
+        } finally {
+            Arrays.fill(salt, 0)
+            Arrays.fill(verifier, 0)
+        }
+
+        return synchronized(lock) {
+            val latest = readLocked()
+            if (matched) {
+                writeLocked(
+                    latest.copy(
+                        pinFailedAttempts = 0,
+                        pinLockoutUntilElapsedMs = 0L,
+                        pinLockoutDurationMs = 0L,
+                        pinLockoutSavedElapsedMs = 0L,
+                    ),
+                )
+                VerifyPinResult.Success
+            } else {
+                val failed = latest.pinFailedAttempts + 1
+                val cooldownMs = pinCooldownMillis(failed)
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (cooldownMs > 0L) {
+                    writeLocked(
+                        latest.copy(
+                            pinFailedAttempts = failed,
+                            pinLockoutUntilElapsedMs = nowElapsed + cooldownMs,
+                            pinLockoutDurationMs = cooldownMs,
+                            pinLockoutSavedElapsedMs = nowElapsed,
+                        ),
+                    )
+                    VerifyPinResult.LockedOut(cooldownMs / 1000L)
+                } else {
+                    writeLocked(latest.copy(pinFailedAttempts = failed))
+                    VerifyPinResult.Wrong((5 - failed).coerceAtLeast(1))
+                }
+            }
+        }
     }
 
-    @Synchronized
-    fun verifyRecoveryAnswers(answers: List<String>): VerifyRecoveryResult {
-        val remSec = recoveryLockoutRemainingSeconds()
-        if (remSec > 0L) return VerifyRecoveryResult.Wrong(remSec)
+    fun recoveryLockoutRemainingSeconds(): Long = readSnapshot().recoveryLockoutRemainingSeconds
 
-        val rec = read()
+    fun verifyRecoveryAnswers(answers: List<String>): VerifyRecoveryResult = synchronized(lock) {
+        val snap = readSnapshot()
+        if (snap.recoveryLockoutRemainingSeconds > 0L) {
+            return VerifyRecoveryResult.Wrong(snap.recoveryLockoutRemainingSeconds)
+        }
+
+        val rec = snap.record
         val expected = rec.recoveryPairs.map { it.answer }
         if (RecoveryMatcher.matchesAll(answers, expected)) {
-            write(
+            writeLocked(
                 rec.copy(
                     recoveryFailedAttempts = 0,
                     recoveryLockoutUntilElapsedMs = 0L,
@@ -234,7 +319,7 @@ class SecurityStore @Inject constructor(
         }
         val nowElapsed = SystemClock.elapsedRealtime()
         if (cooldownMs > 0L) {
-            write(
+            writeLocked(
                 rec.copy(
                     recoveryFailedAttempts = failed,
                     recoveryLockoutUntilElapsedMs = nowElapsed + cooldownMs,
@@ -244,17 +329,56 @@ class SecurityStore @Inject constructor(
             )
             return VerifyRecoveryResult.Wrong(cooldownMs / 1000L)
         }
-        write(rec.copy(recoveryFailedAttempts = failed))
+        writeLocked(rec.copy(recoveryFailedAttempts = failed))
         return VerifyRecoveryResult.Wrong(0L)
     }
 
     /** Clears all security preferences and deletes the security Keystore alias (used in emergency wipe). */
-    @Synchronized
-    fun wipeAll() {
+    fun wipeAll() = synchronized(lock) {
         prefs.edit().clear().commit()
+        cachedHasPin = false
+        cachedAutoLockSeconds = SecurityRecord.DEFAULT_AUTO_LOCK_SECONDS
+        _dismissedBannerMonth.value = null
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+        }
+    }
+
+    private fun readLocked(): SecurityRecord {
+        val raw = prefs.getString(KEY_BLOB, null)
+        if (raw == null) {
+            cachedHasPin = false
+            cachedAutoLockSeconds = SecurityRecord.DEFAULT_AUTO_LOCK_SECONDS
+            return SecurityRecord()
+        }
+        val key = existingKeyOrNull()
+            ?: throw SecurityStoreCorruptException("Kunci keamanan tidak tersedia di Keystore.")
+        val decrypted = try {
+            unwrap(raw, key)
+        } catch (e: Exception) {
+            throw SecurityStoreCorruptException("Gagal membuka penyimpanan keamanan.", e)
+        }
+        val rec = try {
+            json.decodeFromString<SecurityRecord>(decrypted.decodeToString())
+        } catch (e: Exception) {
+            throw SecurityStoreCorruptException("Format penyimpanan keamanan rusak.", e)
+        } finally {
+            Arrays.fill(decrypted, 0)
+        }
+        cachedHasPin = rec.hasPin
+        cachedAutoLockSeconds = rec.autoLockSeconds
+        return rec
+    }
+
+    private fun writeLocked(record: SecurityRecord) {
+        val plain = json.encodeToString(record).encodeToByteArray()
+        try {
+            prefs.edit().putString(KEY_BLOB, wrap(plain)).commit()
+            cachedHasPin = record.hasPin
+            cachedAutoLockSeconds = record.autoLockSeconds
+        } finally {
+            Arrays.fill(plain, 0)
         }
     }
 
@@ -263,6 +387,7 @@ class SecurityStore @Inject constructor(
         savedElapsed: Long,
         durationMs: Long,
         onRebootRebase: (newUntil: Long, newSaved: Long) -> Unit,
+        onExpired: () -> Unit,
     ): Long {
         if (durationMs <= 0L || untilElapsed <= 0L) return 0L
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -272,7 +397,12 @@ class SecurityStore @Inject constructor(
             onRebootRebase(rebasedUntil, nowElapsed)
             return durationMs
         }
-        return (untilElapsed - nowElapsed).coerceAtLeast(0L)
+        val remaining = untilElapsed - nowElapsed
+        if (remaining <= 0L) {
+            onExpired()
+            return 0L
+        }
+        return remaining
     }
 
     private fun pinCooldownMillis(failedAttempts: Int): Long = when {
@@ -286,7 +416,7 @@ class SecurityStore @Inject constructor(
 
     private fun wrap(plain: ByteArray): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, existingKeyOrNull() ?: createKey())
         val iv = cipher.iv
         val ct = cipher.doFinal(plain)
         val out = ByteArray(1 + iv.size + ct.size)
@@ -296,7 +426,7 @@ class SecurityStore @Inject constructor(
         return Base64.encodeToString(out, Base64.NO_WRAP)
     }
 
-    private fun unwrap(stored: String): ByteArray {
+    private fun unwrap(stored: String, key: SecretKey): ByteArray {
         val blob = Base64.decode(stored, Base64.NO_WRAP)
         require(blob.size > 1)
         val ivLen = blob[0].toInt() and 0xFF
@@ -304,13 +434,16 @@ class SecurityStore @Inject constructor(
         val iv = blob.copyOfRange(1, 1 + ivLen)
         val ct = blob.copyOfRange(1 + ivLen, blob.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(ct)
     }
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun existingKeyOrNull(): SecretKey? {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
+        return (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+    }
+
+    private fun createKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         gen.init(
             KeyGenParameterSpec.Builder(
@@ -331,6 +464,7 @@ class SecurityStore @Inject constructor(
         const val KEY_ALIAS = "yourmoney_sec_key"
         const val PREFS_NAME = "yourmoney_sec"
         const val KEY_BLOB = "sec_record"
+        const val KEY_DISMISSED_BANNER_YM = "dismissed_monthly_banner_ym"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
     }

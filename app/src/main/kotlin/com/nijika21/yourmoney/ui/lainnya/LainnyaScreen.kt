@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,7 +85,7 @@ fun LainnyaScreen(
         30 -> "30 detik"
         60 -> "1 menit"
         300 -> "5 menit"
-        else -> "${securityState.autoLockSeconds}d"
+        else -> "${securityState.autoLockSeconds} detik"
     }
     val backupSubtitle = if (securityState.lastBackupAtMillis > 0L) {
         formatDateTime(securityState.lastBackupAtMillis, ZoneId.systemDefault())
@@ -188,7 +189,7 @@ fun LainnyaScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = dimens.rowMinHeight)
                                 .rowPressable { onToggleBiometric(!securityState.biometricEnabled) }
-                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             YmIcon(YourMoneyIcons.Fingerprint, tint = colors.textSecondary, size = 20.dp)
@@ -201,12 +202,14 @@ fun LainnyaScreen(
                             )
                             Switch(
                                 checked = securityState.biometricEnabled,
-                                onCheckedChange = onToggleBiometric,
+                                onCheckedChange = null,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = colors.accentLimeInk,
                                     checkedTrackColor = colors.accentLime,
+                                    checkedBorderColor = Color.Transparent,
                                     uncheckedThumbColor = colors.textSecondary,
-                                    uncheckedTrackColor = colors.borderStrong,
+                                    uncheckedTrackColor = colors.surface,
+                                    uncheckedBorderColor = colors.borderStrong,
                                 ),
                             )
                         }
@@ -300,7 +303,7 @@ fun LainnyaScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = dimens.screenPadding)
+                    .padding(horizontal = dimens.cardPadding)
                     .navigationBarsPadding(),
             ) {
                 Text("Kunci otomatis", style = type.screenTitle, color = colors.textPrimary)

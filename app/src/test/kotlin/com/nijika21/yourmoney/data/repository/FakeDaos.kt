@@ -254,6 +254,10 @@ class FakeRawNotificationDao : RawNotificationDao {
         rows[id]?.let { rows[id] = it.copy(parseState = state, parserId = parserId) }
     }
 
+    override suspend fun deleteAll() {
+        rows.clear()
+    }
+
     override fun observeCountByPackage(state: String, since: Long): Flow<List<PackageCount>> =
         flowOf(
             rows.values

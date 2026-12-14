@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.platform.oem
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -7,6 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,32 +22,42 @@ class BatteryOptimizationHelper @Inject constructor(
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    fun batterySettingsIntent(): Intent {
-        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${context.packageName}")
+    /** Launches battery exemption settings with safe fallback chain across OEM ROMs. */
+    fun launchBatterySettings(activityContext: Context): Boolean {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        val intents = listOf(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = pkgUri },
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = pkgUri },
+        )
+        for (intent in intents) {
+            try {
+                activityContext.startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Try next fallback intent.
+            } catch (_: SecurityException) {
+                // OEM ROM blocked direct request; try general settings list.
+            }
         }
-        return if (direct.resolveActivity(context.packageManager) != null) {
-            direct
-        } else {
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        }
+        return false
     }
 
     fun oemBatteryTip(): String {
-        val brand = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+        val brand = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
         return when {
             "infinix" in brand || "tecno" in brand || "itel" in brand ->
                 "Di XOS/HiOS: aktifkan Mulai Otomatis & pilih Tanpa Batasan di Pengelolaan Baterai."
             "xiaomi" in brand || "redmi" in brand || "poco" in brand ->
                 "Di MIUI/HyperOS: aktifkan Autostart & ubah Penghemat Baterai ke Tanpa Batasan."
             "samsung" in brand ->
-                "Di Samsung: ubah Baterai aplikasi ke Tidak Dibatasi agar listener tidak tidur."
+                "Di Samsung: ubah Baterai aplikasi ke Tidak Dibatasi agar pencatat otomatis tetap aktif."
             "oppo" in brand || "realme" in brand || "oneplus" in brand ->
                 "Di ColorOS/Realme UI: izinkan aktivitas latar belakang & mulai otomatis."
             "vivo" in brand || "iqoo" in brand ->
                 "Di FuntouchOS: aktifkan Konsumsi Daya Latar Belakang Tinggi untuk Your Money."
             else ->
-                "Pilih 'Tidak dibatasi' di pengaturan baterai agar notifikasi & pengingat tetap tepat waktu."
+                "Pilih 'Tidak dibatasi' di pengaturan baterai agar pencatat otomatis & pengingat tetap tepat waktu."
         }
     }
 }

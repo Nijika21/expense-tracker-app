@@ -305,21 +305,23 @@ fun DangerButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     shape: Shape = YourMoneyTheme.shapes.control,
 ) {
     val colors = YourMoneyTheme.colors
 
     TactileSurface(
         onClick = onClick,
+        enabled = enabled,
         shape = shape,
-        faceColor = colors.danger,
-        ledgeColor = colors.dangerLedge,
+        faceColor = if (enabled) colors.danger else colors.tonalFace,
+        ledgeColor = if (enabled) colors.dangerLedge else colors.tonalLedge,
         modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
             style = YourMoneyTheme.typography.button,
-            color = colors.keluarInk,
+            color = if (enabled) colors.keluarInk else colors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

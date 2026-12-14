@@ -1,7 +1,7 @@
 package com.nijika21.yourmoney.ui.security
 
+import android.os.CancellationSignal
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,18 +46,36 @@ fun PinGateScreen(
     val dimens = YourMoneyTheme.dimens
     val context = LocalContext.current
 
+    var activeSignal by remember { mutableStateOf<CancellationSignal?>(null) }
+
+    fun cancelBiometric() {
+        activeSignal?.cancel()
+        activeSignal = null
+    }
+
     fun launchBiometric() {
-        if (!state.biometricEnabled || !state.biometricAvailable || state.lockoutRemainingSeconds > 0L) return
-        biometricAuth.authenticate(
+        if (!state.ready || !state.biometricEnabled || !state.biometricAvailable || state.lockoutRemainingSeconds > 0L) return
+        cancelBiometric()
+        activeSignal = biometricAuth.authenticate(
             activityContext = context,
-            onSuccess = onBiometricSuccess,
-            onCancelOrError = {},
+            onSuccess = {
+                activeSignal = null
+                onBiometricSuccess()
+            },
+            onCancelOrError = { activeSignal = null },
         )
     }
 
-    LaunchedEffect(state.biometricEnabled, state.biometricAvailable, state.lockoutRemainingSeconds) {
-        if (state.biometricEnabled && state.biometricAvailable && state.lockoutRemainingSeconds == 0L) {
+    DisposableEffect(Unit) {
+        onDispose { cancelBiometric() }
+    }
+
+    val lockedOut = state.lockoutRemainingSeconds > 0L
+    LaunchedEffect(state.ready, state.biometricEnabled, state.biometricAvailable, lockedOut) {
+        if (state.ready && state.biometricEnabled && state.biometricAvailable && !lockedOut) {
             launchBiometric()
+        } else if (lockedOut) {
+            cancelBiometric()
         }
     }
 
@@ -95,7 +118,7 @@ fun PinGateScreen(
         Spacer(Modifier.height(dimens.gapM))
 
         val statusMessage = when {
-            state.lockoutRemainingSeconds > 0L ->
+            lockedOut ->
                 "Terlalu banyak percobaan. Coba lagi dalam ${formatCountdown(state.lockoutRemainingSeconds)}."
             state.errorText != null -> state.errorText
             else -> ""
@@ -110,7 +133,7 @@ fun PinGateScreen(
                 Text(
                     text = statusMessage,
                     style = type.caption.copy(fontWeight = FontWeight.W600),
-                    color = if (state.lockoutRemainingSeconds > 0L) colors.warning else colors.danger,
+                    color = if (lockedOut) colors.warning else colors.danger,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -119,7 +142,7 @@ fun PinGateScreen(
         Spacer(Modifier.weight(1f))
 
         PinKeypad(
-            enabled = !state.verifying && state.lockoutRemainingSeconds == 0L,
+            enabled = !state.verifying && !lockedOut,
             showBiometric = state.biometricEnabled && state.biometricAvailable,
             onDigit = onDigit,
             onBackspace = onBackspace,
@@ -131,7 +154,10 @@ fun PinGateScreen(
         Box(
             modifier = Modifier
                 .heightIn(min = dimens.touchTarget)
-                .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onForgotPin)
+                .pressable(shape = YourMoneyTheme.shapes.controlCompact) {
+                    cancelBiometric()
+                    onForgotPin()
+                }
                 .padding(horizontal = dimens.cardPadding),
             contentAlignment = Alignment.Center,
         ) {

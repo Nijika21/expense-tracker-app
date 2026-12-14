@@ -105,12 +105,16 @@ class LedgerRepository {
     ): Flow<PagingData<Transaction>> = Pager(
         config = PagingConfig(pageSize = 30, enablePlaceholders = false),
         pagingSourceFactory = {
+            val escapedQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+                ?.replace("\\", "\\\\")
+                ?.replace("%", "\\%")
+                ?.replace("_", "\\_")
             transactionDao.pagingFiltered(
                 from = from,
                 until = until,
                 walletId = walletId,
                 jenis = jenis?.name,
-                query = query?.trim()?.takeIf { it.isNotEmpty() },
+                query = escapedQuery,
             )
         },
     ).flow.map { page -> page.map { it.toDomain() } }
@@ -141,7 +145,7 @@ class LedgerRepository {
             id = UUID.randomUUID().toString(),
             jenis = jenis,
             nominal = nominal,
-            biayaAdmin = effectiveBiayaAdmin(walletId, biayaAdmin),
+            biayaAdmin = effectiveBiayaAdmin(jenis, walletId, biayaAdmin),
             waktu = waktu,
             walletId = walletId,
             walletTujuanId = walletTujuanId,
@@ -153,6 +157,9 @@ class LedgerRepository {
         )
         require(transaction.movesMoneyCoherently) {
             "$jenis with walletTujuanId=$walletTujuanId would not balance"
+        }
+        if (jenis == Jenis.PINDAH_DOMPET) {
+            require(walletId != walletTujuanId) { "Dompet asal dan tujuan tidak boleh sama" }
         }
         transactionDao.insert(transaction.toEntity())
         return transaction
@@ -271,7 +278,7 @@ class LedgerRepository {
         val pindah = survivor.copy(
             jenis = Jenis.PINDAH_DOMPET,
             nominal = transferNominal,
-            biayaAdmin = effectiveBiayaAdmin(outTx.walletId, biayaAdmin),
+            biayaAdmin = effectiveBiayaAdmin(Jenis.PINDAH_DOMPET, outTx.walletId, biayaAdmin),
             walletId = outTx.walletId,
             walletTujuanId = inTx.walletId,
             keterangan = keterangan,
@@ -308,9 +315,11 @@ class LedgerRepository {
         val isManual = current.sumber == Sumber.MANUAL.name
         val effectiveNominal = if (isManual && nominal != null && nominal > 0L) nominal else current.nominal
         val effectiveWallet = if (isManual) walletId else current.walletId
+        if (current.jenis == Jenis.PINDAH_DOMPET.name && effectiveWallet == current.walletTujuanId) return
         val effectiveWaktu = if (isManual) waktu else current.waktu
         val effectiveTanggal = if (isManual) tanggalTransaksi else current.tanggalTransaksi
-        val effectiveBiaya = effectiveBiayaAdmin(effectiveWallet, biayaAdmin ?: current.biayaAdmin)
+        val currentJenis = Jenis.valueOf(current.jenis)
+        val effectiveBiaya = effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
         val unchanged = cleaned == current.catatan &&
             effectiveNominal == current.nominal &&
             effectiveBiaya == current.biayaAdmin &&
@@ -375,8 +384,8 @@ class LedgerRepository {
         walletDao.insertAll(defaultWallets.map { it.toEntity() })
     }
 
-    private fun effectiveBiayaAdmin(walletId: String, biayaAdmin: Long): Long =
-        if (walletId == WalletIds.TUNAI) 0L else biayaAdmin.coerceAtLeast(0L)
+    private fun effectiveBiayaAdmin(jenis: Jenis, walletId: String, biayaAdmin: Long): Long =
+        if (walletId == WalletIds.TUNAI || jenis.isKoreksi) 0L else biayaAdmin.coerceAtLeast(0L)
 
     private companion object {
         val defaultWallets = listOf(

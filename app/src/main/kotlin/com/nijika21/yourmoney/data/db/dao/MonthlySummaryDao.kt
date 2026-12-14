@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MonthlySummaryDao {
@@ -17,9 +16,6 @@ interface MonthlySummaryDao {
 
     @Query("SELECT * FROM monthly_summary WHERE yearMonth = :yearMonth")
     suspend fun byYearMonth(yearMonth: String): MonthlySummaryEntity?
-
-    @Query("SELECT * FROM monthly_summary WHERE yearMonth = :yearMonth")
-    fun observeByYearMonth(yearMonth: String): Flow<MonthlySummaryEntity?>
 
     @Query("SELECT * FROM monthly_summary ORDER BY yearMonth DESC")
     suspend fun all(): List<MonthlySummaryEntity>

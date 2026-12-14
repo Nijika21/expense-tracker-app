@@ -77,6 +77,11 @@ class ReminderScheduler @Inject constructor(
         cancel(REQ_REPEAT, ReminderAlarmReceiver.ACTION_REPEAT_ALARM)
     }
 
+    fun cancelAll() {
+        cancel(REQ_DAILY, ReminderAlarmReceiver.ACTION_DAILY_ALARM)
+        cancelSnoozeAndRepeat()
+    }
+
     private fun scheduleExactOrFallback(requestCode: Int, action: String, triggerAtMillis: Long) {
         val pending = pendingIntent(requestCode, action)
         if (canScheduleExactAlarms()) {

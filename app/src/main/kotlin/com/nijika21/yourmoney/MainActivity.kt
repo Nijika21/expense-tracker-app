@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
@@ -52,7 +53,9 @@ class MainActivity : ComponentActivity() {
                     onOpenNotificationSettings = ::openNotificationSettings,
                     onOpenBatterySettings = ::openBatterySettings,
                     onSuppressNextLock = appLockManager::suppressNextLockOnce,
+                    onRestartApp = ::restartAppCleanly,
                     openReminderSignal = reminderTick,
+                    onReminderSignalConsumed = { openReminderSignal.value = 0 },
                 )
             }
         }
@@ -87,10 +90,19 @@ class MainActivity : ComponentActivity() {
         return false
     }
 
+    /** Clean process restart after emergency wipe so Hilt re-initializes SQLCipher with a fresh key. */
+    private fun restartAppCleanly() {
+        val restartIntent = Intent.makeRestartActivityTask(componentName)
+        startActivity(restartIntent)
+        finishAffinity()
+        Process.killProcess(Process.myPid())
+    }
+
     private fun openListenerSettings() {
         appLockManager.suppressNextLockOnce()
         val intent = Intent(TxNotificationListenerService.settingsIntentAction)
         runCatching { startActivity(intent) }.onFailure {
+            appLockManager.clearLockSuppression()
             Toast.makeText(
                 this,
                 "Buka Pengaturan > Notifikasi > Akses notifikasi secara manual.",
@@ -111,6 +123,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         runCatching { startActivity(intent) }.onFailure {
+            appLockManager.clearLockSuppression()
             Toast.makeText(this, "Buka Pengaturan > Alarm & pengingat.", Toast.LENGTH_LONG).show()
         }
     }
@@ -119,6 +132,7 @@ class MainActivity : ComponentActivity() {
         appLockManager.suppressNextLockOnce()
         val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         runCatching { startActivity(intent) }.onFailure {
+            appLockManager.clearLockSuppression()
             Toast.makeText(this, "Buka Pengaturan > Akses penggunaan aplikasi.", Toast.LENGTH_LONG).show()
         }
     }
@@ -129,14 +143,16 @@ class MainActivity : ComponentActivity() {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         runCatching { startActivity(intent) }.onFailure {
+            appLockManager.clearLockSuppression()
             Toast.makeText(this, "Buka Pengaturan > Notifikasi aplikasi.", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun openBatterySettings() {
         appLockManager.suppressNextLockOnce()
-        val intent = batteryOptimizationHelper.batterySettingsIntent()
-        runCatching { startActivity(intent) }.onFailure {
+        val launched = batteryOptimizationHelper.launchBatterySettings(this)
+        if (!launched) {
+            appLockManager.clearLockSuppression()
             Toast.makeText(this, "Atur optimasi baterai untuk Your Money secara manual.", Toast.LENGTH_LONG).show()
         }
     }

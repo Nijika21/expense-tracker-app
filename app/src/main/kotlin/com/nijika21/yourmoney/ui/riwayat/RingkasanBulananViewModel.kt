@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.ui.riwayat
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -8,18 +9,22 @@ import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.ledger.MonthlySummaryCalculator
-import com.nijika21.yourmoney.domain.ledger.MonthlySummaryData
+import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.pdf.MonthlyPdfGenerator
 import com.nijika21.yourmoney.ui.format.formatDate
 import com.nijika21.yourmoney.ui.format.formatHero
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
@@ -54,19 +59,24 @@ data class RingkasanBulananUiState(
 
 @HiltViewModel
 class RingkasanBulananViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val ledger: LedgerRepository,
     private val summaryDao: MonthlySummaryDao,
     private val pdfGenerator: MonthlyPdfGenerator,
     private val time: TimeProvider,
-    savedState: SavedStateHandle,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-    private var activeMonth: YearMonth = savedState.get<String>("yearMonth")
-        ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-        ?: YearMonth.from(time.today())
+    private var activeMonth: YearMonth = run {
+        val currentMonth = YearMonth.from(time.today())
+        val parsed = savedState.get<String>("yearMonth")
+            ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+            ?: currentMonth
+        if (parsed.isAfter(currentMonth)) currentMonth else parsed
+    }
 
-    private var cachedSummary: MonthlySummaryData? = null
     private var cachedWalletNames: Map<String, String> = emptyMap()
+    private var loadJob: Job? = null
 
     private val _uiState = MutableStateFlow(RingkasanBulananUiState())
     val uiState: StateFlow<RingkasanBulananUiState> = _uiState.asStateFlow()
@@ -80,50 +90,65 @@ class RingkasanBulananViewModel @Inject constructor(
         val next = activeMonth.plusMonths(delta.toLong())
         if (next.isAfter(currentMonth)) return
         activeMonth = next
+        savedState["yearMonth"] = next.toString()
         loadMonth(next)
     }
 
     fun exportPdf() {
-        val summary = cachedSummary ?: return
+        val targetYm = activeMonth
         if (_uiState.value.generatingPdf) return
-        _uiState.value = _uiState.value.copy(generatingPdf = true, pdfError = null)
+        _uiState.update { it.copy(generatingPdf = true, pdfError = null) }
         viewModelScope.launch {
-            val result = runCatching {
+            try {
                 val zone = time.zone()
-                val from = summary.yearMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val until = summary.yearMonth.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val today = time.today()
+                val from = targetYm.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val until = targetYm.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val prevFrom = targetYm.minusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+                // Recompute summary from the same fresh transaction snapshot written to the PDF.
                 val txs = ledger.betweenOnce(from, until)
+                val prevKeluar = PeriodTotals.of(ledger.betweenOnce(prevFrom, from)).keluar
+                val freshSummary = MonthlySummaryCalculator.calculate(targetYm, txs, prevKeluar, zone, today)
                 val uri = withContext(Dispatchers.IO) {
-                    pdfGenerator.generateAndSave(summary, txs, cachedWalletNames, zone)
+                    pdfGenerator.generateAndSave(freshSummary, txs, cachedWalletNames, zone)
                 }
                 summaryDao.upsert(
                     MonthlySummaryEntity(
-                        yearMonth = summary.yearMonth.toString(),
-                        payloadJson = """{"masuk":${summary.totalMasuk},"keluar":${summary.totalKeluar},"count":${summary.jumlahTransaksi}}""",
+                        yearMonth = targetYm.toString(),
+                        payloadJson = """{"masuk":${freshSummary.totalMasuk},"keluar":${freshSummary.totalKeluar},"count":${freshSummary.jumlahTransaksi}}""",
                         pdfUri = uri.toString(),
                         generatedAt = time.nowMillis(),
                     ),
                 )
-                uri
-            }
-            result.onSuccess { uri ->
-                _uiState.value = _uiState.value.copy(
-                    generatingPdf = false,
-                    savedPdfUri = uri,
-                    pdfError = null,
-                )
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    generatingPdf = false,
-                    pdfError = err.message ?: "Gagal membuat PDF",
-                )
+                if (activeMonth == targetYm) {
+                    _uiState.update {
+                        it.copy(
+                            generatingPdf = false,
+                            savedPdfUri = uri,
+                            pdfError = null,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                if (activeMonth == targetYm) {
+                    _uiState.update {
+                        it.copy(
+                            generatingPdf = false,
+                            pdfError = err.message ?: "Gagal membuat PDF",
+                        )
+                    }
+                }
             }
         }
     }
 
     private fun loadMonth(ym: YearMonth) {
-        _uiState.value = _uiState.value.copy(loading = true, pdfError = null)
-        viewModelScope.launch {
+        loadJob?.cancel()
+        _uiState.update { it.copy(loading = true, pdfError = null) }
+        loadJob = viewModelScope.launch {
             val zone = time.zone()
             val today = time.today()
             val from = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -137,11 +162,18 @@ class RingkasanBulananViewModel @Inject constructor(
             val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
             cachedWalletNames = walletNames
 
-            val prevKeluar = MonthlySummaryCalculator.calculate(prevYm, prevTxs, 0L, zone, today).totalKeluar
+            val prevKeluar = PeriodTotals.of(prevTxs).keluar
             val summary = MonthlySummaryCalculator.calculate(ym, txs, prevKeluar, zone, today)
-            cachedSummary = summary
 
             val savedRow = summaryDao.byYearMonth(ym.toString())
+            val validatedPdfUri = savedRow?.pdfUri?.let(Uri::parse)?.takeIf { uri ->
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                    }.getOrDefault(false)
+                }
+            }
+
             val prevName = prevYm.format(MONTH_ONLY).replaceFirstChar { it.uppercase(ID_LOCALE) }
             val delta = summary.deltaPersenVsBulanLalu
             val deltaText = when {
@@ -176,7 +208,7 @@ class RingkasanBulananViewModel @Inject constructor(
                 },
                 keluarNonTunai = Rupiah.grouped(summary.keluarNonTunai),
                 keluarTunai = Rupiah.grouped(summary.keluarTunai),
-                savedPdfUri = savedRow?.pdfUri?.let(Uri::parse),
+                savedPdfUri = validatedPdfUri,
                 pdfDisplayPath = "Documents/Your Money/Riwayat/$ym.pdf",
                 generatingPdf = false,
                 pdfError = null,

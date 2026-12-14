@@ -1,6 +1,5 @@
 package com.nijika21.yourmoney.domain.ledger
 
-import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.WalletIds
 import java.time.Instant
@@ -15,13 +14,6 @@ data class TxHighlight(
     val keterangan: String,
     val walletId: String,
     val nominal: Long,
-)
-
-data class WalletMonthSummary(
-    val walletId: String,
-    val masuk: Long,
-    val keluar: Long,
-    val jumlah: Int,
 )
 
 data class MonthlySummaryData(
@@ -39,7 +31,6 @@ data class MonthlySummaryData(
     val pengeluaranTerbesar: TxHighlight?,
     val totalBiayaAdmin: Long,
     val jumlahTransaksiBiaya: Int,
-    val ringkasanPerWallet: List<WalletMonthSummary>,
 )
 
 /** Computes monthly summary headline, highlights, and channel splits from live transactions. */
@@ -62,8 +53,8 @@ object MonthlySummaryCalculator {
         val rataRata = totals.keluar / daysElapsed
 
         val deltaPersen = if (previousMonthKeluar > 0L) {
-            (((totals.keluar - previousMonthKeluar).toDouble() / previousMonthKeluar.toDouble()) * 100.0)
-                .roundToInt()
+            val pct = ((totals.keluar.toDouble() - previousMonthKeluar.toDouble()) / previousMonthKeluar.toDouble()) * 100.0
+            pct.coerceIn(-9999.0, 9999.0).roundToInt()
         } else {
             null
         }
@@ -74,13 +65,12 @@ object MonthlySummaryCalculator {
         var jumlahBiaya = 0
         val spendByDay = LinkedHashMap<LocalDate, Long>()
         var biggestTx: TxHighlight? = null
-        val walletAcc = LinkedHashMap<String, Triple<Long, Long, Int>>()
 
         for (tx in live) {
-            val txDay = tx.tanggalTransaksi?.let(LocalDate::ofEpochDay)
-                ?: LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
+            // Bucket strictly by transaction timestamp inside the month, consistent with Riwayat grouping.
+            val txDay = LocalDate.ofInstant(Instant.ofEpochMilli(tx.waktu), zone)
 
-            if (tx.biayaAdmin > 0L) {
+            if (!tx.jenis.isKoreksi && tx.biayaAdmin > 0L) {
                 totalBiaya += tx.biayaAdmin
                 jumlahBiaya++
                 if (tx.walletId == WalletIds.TUNAI) keluarTunai += tx.biayaAdmin
@@ -91,7 +81,9 @@ object MonthlySummaryCalculator {
                 val spend = tx.nominal + tx.biayaAdmin
                 if (tx.walletId == WalletIds.TUNAI) keluarTunai += tx.nominal
                 else keluarNonTunai += tx.nominal
-                spendByDay[txDay] = (spendByDay[txDay] ?: 0L) + spend
+                if (YearMonth.from(txDay) == yearMonth) {
+                    spendByDay[txDay] = (spendByDay[txDay] ?: 0L) + spend
+                }
 
                 val currentMax = biggestTx
                 if (currentMax == null || spend > currentMax.nominal) {
@@ -102,21 +94,9 @@ object MonthlySummaryCalculator {
                     )
                 }
             }
-
-            val prev = walletAcc[tx.walletId] ?: Triple(0L, 0L, 0)
-            val addMasuk = if (tx.jenis.countsAsMasuk) tx.nominal else 0L
-            val addKeluar = when {
-                tx.jenis.countsAsKeluar -> tx.nominal + tx.biayaAdmin
-                tx.jenis == Jenis.PINDAH_DOMPET -> tx.biayaAdmin
-                else -> tx.biayaAdmin
-            }
-            walletAcc[tx.walletId] = Triple(prev.first + addMasuk, prev.second + addKeluar, prev.third + 1)
         }
 
         val worstDay = spendByDay.maxByOrNull { it.value }?.let { DayHighlight(it.key, it.value) }
-        val perWallet = walletAcc.map { (id, acc) ->
-            WalletMonthSummary(walletId = id, masuk = acc.first, keluar = acc.second, jumlah = acc.third)
-        }.sortedByDescending { it.keluar }
 
         return MonthlySummaryData(
             yearMonth = yearMonth,
@@ -133,7 +113,6 @@ object MonthlySummaryCalculator {
             pengeluaranTerbesar = biggestTx,
             totalBiayaAdmin = totalBiaya,
             jumlahTransaksiBiaya = jumlahBiaya,
-            ringkasanPerWallet = perWallet,
         )
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,8 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ fun SetupWizardScreen(
             .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
     ) {
         StepProgressBar(currentStep = state.step, totalSteps = SetupWizardViewModel.TOTAL_STEPS)
@@ -130,6 +135,7 @@ fun SetupWizardScreen(
             else -> StepSelfTest(
                 readiness = state.readiness,
                 finishing = state.finishing,
+                errorText = state.errorText,
                 onFinish = onFinish,
                 onBack = onPrev,
             )
@@ -179,7 +185,7 @@ private fun StepWelcome(onNext: () -> Unit) {
         CardGroup(bordered = false) {
             InfoRow("Otomatis & Tunai", "Notifikasi bank/e-wallet dicatat otomatis, tunai lewat pengingat malam.")
             RowDivider()
-            InfoRow("100% Lokal", "Database terenkripsi SQLCipher dengan kunci perangkat keras Android.")
+            InfoRow("100% Lokal", "Data terkunci dan terenkripsi lokal di HP ini.")
         }
         Spacer(Modifier.weight(1f))
         PrimaryButton(text = "Mulai pengaturan", onClick = onNext)
@@ -362,7 +368,10 @@ private fun StepNotificationAccess(
         }
         Spacer(Modifier.weight(1f))
         if (granted) {
-            PrimaryButton(text = "Lanjut", onClick = onNext)
+            Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                TonalButton("Kembali", onClick = onBack, modifier = Modifier.weight(1f))
+                PrimaryButton("Lanjut", onClick = onNext, modifier = Modifier.weight(1f))
+            }
         } else {
             PrimaryButton(text = "Aktifkan akses notifikasi", onClick = onOpenSettings)
             Spacer(Modifier.height(dimens.gapM))
@@ -394,7 +403,7 @@ private fun StepPermissionsAndBattery(
             Text("Pengingat & baterai", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Pastikan pengingat malam dan pendengar notifikasi tidak dimatikan oleh sistem HP.",
+                "Pastikan pengingat malam dan pencatat otomatis tidak dimatikan oleh sistem HP.",
                 style = type.body,
                 color = colors.textSecondary,
             )
@@ -443,11 +452,15 @@ private fun StepOpeningBalances(
                 state.wallets.forEachIndexed { idx, item ->
                     if (idx > 0) RowDivider()
                     val digits = state.saldoInputs[item.wallet.id].orEmpty()
+                    val focusRequester = remember(item.wallet.id) { FocusRequester() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = dimens.rowMinHeight)
-                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            .rowPressable(shape = cardRowShape(idx, state.wallets.lastIndex)) {
+                                focusRequester.requestFocus()
+                            }
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(item.wallet.nama, style = type.rowTitle, color = colors.textPrimary)
@@ -457,24 +470,35 @@ private fun StepOpeningBalances(
                             onValueChange = { onUpdateSaldo(item.wallet.id, it) },
                             singleLine = true,
                             textStyle = type.bodyMoney.copy(
-                                color = if (digits.isEmpty()) colors.textMuted else colors.textPrimary,
+                                color = colors.textPrimary,
                                 textAlign = TextAlign.End,
                             ),
                             cursorBrush = SolidColor(colors.accentLime),
                             visualTransformation = RupiahGroupingTransformation,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = if (idx < state.wallets.lastIndex) ImeAction.Next else ImeAction.Done,
+                            ),
                             decorationBox = { inner ->
-                                if (digits.isEmpty()) {
-                                    Text(
-                                        "Rp 0",
-                                        style = type.bodyMoney.copy(color = colors.textMuted, textAlign = TextAlign.End),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = dimens.touchTarget),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    if (digits.isEmpty()) {
+                                        Text(
+                                            "Rp 0",
+                                            style = type.bodyMoney.copy(color = colors.textMuted, textAlign = TextAlign.End),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                     inner()
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focusRequester),
                         )
                     }
                 }
@@ -492,6 +516,7 @@ private fun StepOpeningBalances(
 private fun StepSelfTest(
     readiness: ReadinessStatus,
     finishing: Boolean,
+    errorText: String?,
     onFinish: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -500,7 +525,7 @@ private fun StepSelfTest(
     val dimens = YourMoneyTheme.dimens
 
     Column(Modifier.fillMaxSize()) {
-        Text("Semua siap dicek", style = type.screenTitle, color = colors.textPrimary)
+        Text("Ringkasan kesiapan", style = type.screenTitle, color = colors.textPrimary)
         Spacer(Modifier.height(dimens.gapS))
         Text(
             "Status fitur utama di perangkatmu saat ini.",
@@ -509,7 +534,7 @@ private fun StepSelfTest(
         )
         Spacer(Modifier.height(dimens.gapL))
         CardGroup(bordered = false) {
-            StatusLine("Database terenkripsi", true)
+            StatusLine("Penyimpanan terenkripsi", true)
             RowDivider()
             StatusLine("Kunci PIN 6 angka", readiness.pinConfigured)
             RowDivider()
@@ -518,6 +543,10 @@ private fun StepSelfTest(
             StatusLine("Alarm tepat waktu", readiness.exactAlarmGranted)
             RowDivider()
             StatusLine("Bebas optimasi baterai", readiness.batteryUnrestricted)
+        }
+        errorText?.let {
+            Spacer(Modifier.height(dimens.gapM))
+            Text(it, style = type.caption, color = colors.danger)
         }
         Spacer(Modifier.weight(1f))
         PrimaryButton(
@@ -573,12 +602,9 @@ fun PermissionReadinessScreen(
 
             SectionHeader("Notifikasi & latar belakang")
             Spacer(Modifier.height(dimens.gapS))
-            CardGroup(bordered = false) {
-                PermissionRow("Akses notifikasi bank", readiness.notificationListenerGranted, cardRowShape(0, 0), onOpenListenerSettings)
-            }
-            Spacer(Modifier.height(dimens.gapM))
             PermissionChecklistCard(
                 readiness = readiness,
+                onOpenListenerSettings = onOpenListenerSettings,
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                 onOpenUsageAccessSettings = onOpenUsageAccessSettings,
@@ -594,17 +620,21 @@ fun PermissionReadinessScreen(
 @Composable
 private fun PermissionChecklistCard(
     readiness: ReadinessStatus,
+    onOpenListenerSettings: (() -> Unit)? = null,
     onOpenNotificationSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
-    val rows = listOf(
-        Triple("Izin notifikasi", readiness.postNotificationsGranted, onOpenNotificationSettings),
-        Triple("Alarm tepat waktu", readiness.exactAlarmGranted, onOpenExactAlarmSettings),
-        Triple("Akses penggunaan aplikasi", readiness.usageAccessGranted, onOpenUsageAccessSettings),
-        Triple("Bebas optimasi baterai", readiness.batteryUnrestricted, onOpenBatterySettings),
-    )
+    val rows = buildList {
+        if (onOpenListenerSettings != null) {
+            add(Triple("Akses notifikasi bank", readiness.notificationListenerGranted, onOpenListenerSettings))
+        }
+        add(Triple("Izin notifikasi", readiness.postNotificationsGranted, onOpenNotificationSettings))
+        add(Triple("Alarm tepat waktu", readiness.exactAlarmGranted, onOpenExactAlarmSettings))
+        add(Triple("Akses penggunaan aplikasi", readiness.usageAccessGranted, onOpenUsageAccessSettings))
+        add(Triple("Bebas optimasi baterai", readiness.batteryUnrestricted, onOpenBatterySettings))
+    }
     CardGroup(bordered = false) {
         rows.forEachIndexed { idx, (label, ok, action) ->
             if (idx > 0) RowDivider()
@@ -669,7 +699,7 @@ private fun StatusLine(label: String, ok: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = dimens.touchTarget)
+            .heightIn(min = dimens.rowMinHeight)
             .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -221,9 +221,9 @@ object YourMoneyIcons {
     val ChevronLeft: ImageVector by lazy {
         strokeIcon("ChevronLeft") {
             strokePath {
-                moveTo(15f, 6f)
+                moveTo(14.5f, 6.5f)
                 lineTo(9f, 12f)
-                lineTo(15f, 18f)
+                lineTo(14.5f, 17.5f)
             }
         }
     }
@@ -260,24 +260,6 @@ object YourMoneyIcons {
                 lineTo(15f, 13f)
                 moveTo(9f, 16.5f)
                 lineTo(13.5f, 16.5f)
-            }
-        }
-    }
-
-    val Share: ImageVector by lazy {
-        strokeIcon("Share") {
-            strokePath {
-                moveTo(12f, 15.5f)
-                lineTo(12f, 4.5f)
-                moveTo(8f, 8.5f)
-                lineTo(12f, 4.5f)
-                lineTo(16f, 8.5f)
-                moveTo(5.5f, 13.5f)
-                lineTo(5.5f, 18f)
-                curveTo(5.5f, 19.1f, 6.4f, 20f, 7.5f, 20f)
-                lineTo(16.5f, 20f)
-                curveTo(17.6f, 20f, 18.5f, 19.1f, 18.5f, 18f)
-                lineTo(18.5f, 13.5f)
             }
         }
     }
