@@ -3,10 +3,13 @@ package com.nijika21.yourmoney.platform.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.nijika21.yourmoney.data.repository.ReminderRepository
 import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
+import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
+import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +21,9 @@ import javax.inject.Inject
 class ReminderAlarmReceiver : BroadcastReceiver() {
 
     @Inject lateinit var settingsRepository: ReminderSettingsRepository
+    @Inject lateinit var reminderRepository: ReminderRepository
     @Inject lateinit var scheduler: ReminderScheduler
+    @Inject lateinit var notifier: ReminderNotifier
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -27,13 +32,21 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             try {
                 val settings = settingsRepository.current()
                 if (action == ACTION_DAILY_ALARM) {
-                    // Always chain tomorrow's exact one-shot alarm immediately.
                     scheduler.scheduleNextDaily(settings.hour, settings.minute)
                 }
                 if (action == ACTION_SNOOZE_ALARM) {
                     settingsRepository.setSnoozedUntil(0L)
                 }
-                ReminderForegroundService.start(context)
+                runCatching { ReminderForegroundService.start(context) }
+                    .onFailure { failure ->
+                        Log.w("YM.Reminder", "FGS start blocked; falling back to notification", failure)
+                        val pending = reminderRepository.rollAndSync(includeToday = true)
+                        if (pending.isNotEmpty()) {
+                            notifier.notify(pending.size, settings.snoozePresetsMinutes)
+                        }
+                    }
+            } catch (failure: Throwable) {
+                Log.e("YM.Reminder", "Alarm receiver failed", failure)
             } finally {
                 pendingResult.finish()
             }
@@ -55,6 +68,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
     @Inject lateinit var reminderRepository: ReminderRepository
     @Inject lateinit var scheduler: ReminderScheduler
     @Inject lateinit var notifier: ReminderNotifier
+    @Inject lateinit var foregroundMonitor: ForegroundAppMonitor
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -73,10 +87,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         val settings = settingsRepository.current()
                         val pending = reminderRepository.pendingDays()
                         if (pending.isNotEmpty()) {
-                            notifier.notify(pending.size, settings.snoozePresetsMinutes)
+                            val held = foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)
+                            notifier.notify(pending.size, settings.snoozePresetsMinutes, heldForBlacklist = held)
                         }
                     }
                 }
+            } catch (failure: Throwable) {
+                Log.e("YM.Reminder", "Action receiver failed", failure)
             } finally {
                 pendingResult.finish()
             }
@@ -90,12 +107,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
     }
 }
 
-/** Re-registers the exact daily alarm after reboot, time/timezone change, or app update. */
+/** Re-registers the daily alarm and any active snooze after reboot, time change, or app update. */
 @AndroidEntryPoint
 class BootAndTimeReceiver : BroadcastReceiver() {
 
     @Inject lateinit var settingsRepository: ReminderSettingsRepository
     @Inject lateinit var scheduler: ReminderScheduler
+    @Inject lateinit var time: TimeProvider
 
     override fun onReceive(context: Context, intent: Intent) {
         val pendingResult = goAsync()
@@ -103,6 +121,13 @@ class BootAndTimeReceiver : BroadcastReceiver() {
             try {
                 val settings = settingsRepository.current()
                 scheduler.scheduleNextDaily(settings.hour, settings.minute)
+                val now = time.nowMillis()
+                when {
+                    settings.snoozedUntilMillis > now -> scheduler.scheduleSnoozeAt(settings.snoozedUntilMillis)
+                    settings.snoozedUntilMillis > 0L -> settingsRepository.setSnoozedUntil(0L)
+                }
+            } catch (failure: Throwable) {
+                Log.e("YM.Reminder", "Boot receiver failed", failure)
             } finally {
                 pendingResult.finish()
             }

@@ -5,17 +5,7 @@ import com.nijika21.yourmoney.domain.model.DailyCashStatus
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/**
- * Pure daily rollover logic for `daily_cash_status` (TDD §3.7).
- *
- * Rules:
- * - Any `MENUNGGU` day older than [MAX_PENDING_DAYS] days is auto-closed to `TIDAK_TERCATAT`.
- * - Any `MENUNGGU` day that now has a cash transaction transitions to `TERCATAT`.
- * - Missing days between the last known day (clamped to 7 days back) and [today] are
- *   backfilled as `MENUNGGU` (or `TERCATAT` if cash was already logged on that day).
- * - On a brand-new install with no existing rows, only [today] is seeded so the user
- *   never inherits 7 phantom overdue days from before installation.
- */
+/** Pure daily rollover logic for `daily_cash_status`. */
 object DayRoller {
 
     const val MAX_PENDING_DAYS: Long = 7L
@@ -30,7 +20,6 @@ object DayRoller {
         val byDate = existing.associateBy { LocalDate.parse(it.date) }
         val updates = mutableListOf<DailyCashStatus>()
 
-        // 1. Settle existing MENUNGGU rows that expired (> 7 days) or got cash logged.
         for ((date, row) in byDate) {
             if (row.status != CashDayStatus.MENUNGGU) continue
             val ageDays = ChronoUnit.DAYS.between(date, today)
@@ -46,9 +35,8 @@ object DayRoller {
             }
         }
 
-        // 2. Backfill any missing dates from the latest recorded day through `endDate`.
         val endDate = if (includeToday) today else today.minusDays(1)
-        val latestKnown = byDate.keys.maxOrNull()
+        val latestKnown = byDate.keys.filter { !it.isAfter(endDate) }.maxOrNull()
         val earliestAllowed = today.minusDays(MAX_PENDING_DAYS - 1)
         val startDate = when {
             latestKnown == null -> if (includeToday) today else return updates

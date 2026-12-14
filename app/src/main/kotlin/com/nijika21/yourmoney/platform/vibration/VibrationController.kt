@@ -11,15 +11,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Alarm-usage waveform vibrator (TDD §3.7).
- * Uses USAGE_ALARM so the silent reminder survives Do-Not-Disturb, and
- * auto-cancels at `maxDurationMillis` so an unattended phone never drains.
- */
+/** Alarm-usage waveform vibrator that survives DND and auto-cancels at [maxDurationMillis]. */
 @Singleton
 class VibrationController @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -33,8 +30,10 @@ class VibrationController @Inject constructor(
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
+    @Synchronized
     fun start(maxDurationMillis: Long, scope: CoroutineScope) {
         stop()
+        if (!scope.isActive) return
         val v = vibrator() ?: return
         if (!v.hasVibrator()) return
 
@@ -60,6 +59,7 @@ class VibrationController @Inject constructor(
         }
     }
 
+    @Synchronized
     fun stop() {
         stopJob?.cancel()
         stopJob = null
@@ -67,7 +67,6 @@ class VibrationController @Inject constructor(
     }
 
     private companion object {
-        // Gentle double-pulse with a 1.3s pause: unmistakable in a pocket, not jarring.
         val WAVEFORM_PATTERN = longArrayOf(0L, 380L, 260L, 380L, 1300L)
     }
 }

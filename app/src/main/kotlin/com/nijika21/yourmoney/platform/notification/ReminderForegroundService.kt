@@ -23,14 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Keeps the daily cash reminder alive until the user answers, snoozes, or
- * every pending day settles (TDD §3.7).
- *
- * Respects the foreground-app blacklist: if a blacklisted app (game, call,
- * camera) is currently open, vibration holds and polls every 5s until the user
- * exits that app.
- */
+/** Keeps the daily cash reminder alive until answered, snoozed, or settled, holding vibration in blacklisted apps. */
 @AndroidEntryPoint
 class ReminderForegroundService : Service() {
 
@@ -51,10 +44,6 @@ class ReminderForegroundService : Service() {
             ACTION_STOP -> {
                 stopReminder()
                 return START_NOT_STICKY
-            }
-            ACTION_REPOST -> {
-                repostIfNeeded()
-                return START_STICKY
             }
             ACTION_TEST -> {
                 startInForeground(pendingCount = 1, snoozePresets = listOf(30, 60, 120))
@@ -93,7 +82,6 @@ class ReminderForegroundService : Service() {
             }
             val count = maxOf(pending.size, 1)
 
-            // Hold vibration if the user is currently inside a blacklisted app.
             if (!forceTest && foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)) {
                 vibrator.stop()
                 notifier.notify(count, settings.snoozePresetsMinutes, heldForBlacklist = true)
@@ -101,8 +89,7 @@ class ReminderForegroundService : Service() {
                     delay(BLACKLIST_POLL_MILLIS)
                 }
                 if (!isActive) return@launch
-                val stillPending = reminderRepository.pendingDays()
-                if (stillPending.isEmpty()) {
+                if (reminderRepository.pendingDays().isEmpty()) {
                     stopReminder()
                     return@launch
                 }
@@ -115,19 +102,6 @@ class ReminderForegroundService : Service() {
             if (!forceTest) {
                 scheduler.scheduleRepeat(settings.repeatIntervalMinutes)
             }
-        }
-    }
-
-    private fun repostIfNeeded() {
-        serviceScope.launch {
-            val settings = settingsRepository.current()
-            val pending = reminderRepository.pendingDays()
-            if (pending.isEmpty()) {
-                stopReminder()
-                return@launch
-            }
-            val held = foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)
-            notifier.notify(pending.size, settings.snoozePresetsMinutes, heldForBlacklist = held)
         }
     }
 
@@ -148,10 +122,9 @@ class ReminderForegroundService : Service() {
     companion object {
         const val ACTION_START = "com.nijika21.yourmoney.action.REMINDER_START"
         const val ACTION_TEST = "com.nijika21.yourmoney.action.REMINDER_TEST"
-        const val ACTION_REPOST = "com.nijika21.yourmoney.action.REMINDER_REPOST"
         const val ACTION_STOP = "com.nijika21.yourmoney.action.REMINDER_STOP"
 
-        private const val BLACKLIST_POLL_MILLIS = 5_000L
+        private const val BLACKLIST_POLL_MILLIS = 15_000L
 
         fun start(context: Context) {
             val intent = Intent(context, ReminderForegroundService::class.java).apply {
@@ -168,10 +141,7 @@ class ReminderForegroundService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ReminderForegroundService::class.java).apply {
-                action = ACTION_STOP
-            }
-            runCatching { context.startService(intent) }
+            runCatching { context.stopService(Intent(context, ReminderForegroundService::class.java)) }
         }
     }
 }

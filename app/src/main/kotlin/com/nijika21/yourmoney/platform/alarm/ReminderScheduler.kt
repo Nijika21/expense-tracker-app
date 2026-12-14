@@ -12,11 +12,7 @@ import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Schedules exact chained one-shot alarms for the daily cash reminder (TDD §3.7).
- * Never uses WorkManager (no exact-time guarantee) and never uses `setRepeating`
- * (drifts under doze).
- */
+/** Schedules exact chained one-shot alarms for the daily cash reminder. */
 @Singleton
 class ReminderScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -31,12 +27,16 @@ class ReminderScheduler @Inject constructor(
         true
     }
 
-    /** Schedules the next occurrence of [hour]:[minute] local time. */
+    /** Schedules the next occurrence of [hour]:[minute] local time with a 30s early-delivery guard. */
     fun scheduleNextDaily(hour: Int, minute: Int) {
         val zone = time.zone()
         val now = LocalDateTime.now(time.clock)
         val targetToday = LocalDateTime.of(now.toLocalDate(), LocalTime.of(hour, minute))
-        val nextTrigger = if (targetToday.isAfter(now)) targetToday else targetToday.plusDays(1)
+        val nextTrigger = if (targetToday.isAfter(now.plusSeconds(EARLY_GUARD_SECONDS))) {
+            targetToday
+        } else {
+            targetToday.plusDays(1)
+        }
         val triggerMillis = nextTrigger.atZone(zone).toInstant().toEpochMilli()
 
         scheduleExactOrFallback(
@@ -49,15 +49,20 @@ class ReminderScheduler @Inject constructor(
     /** Schedules a one-shot snooze alarm [minutes] from now and returns the trigger epoch millis. */
     fun scheduleSnooze(minutes: Int): Long {
         val triggerMillis = time.nowMillis() + minutes.coerceAtLeast(1) * 60_000L
-        scheduleExactOrFallback(
-            requestCode = REQ_SNOOZE,
-            action = ReminderAlarmReceiver.ACTION_SNOOZE_ALARM,
-            triggerAtMillis = triggerMillis,
-        )
+        scheduleSnoozeAt(triggerMillis)
         return triggerMillis
     }
 
-    /** Schedules a repeat nag alarm if the user hasn't answered yet. */
+    /** Schedules a one-shot snooze alarm at an exact future epoch millis (used on reboot restore). */
+    fun scheduleSnoozeAt(triggerAtMillis: Long) {
+        scheduleExactOrFallback(
+            requestCode = REQ_SNOOZE,
+            action = ReminderAlarmReceiver.ACTION_SNOOZE_ALARM,
+            triggerAtMillis = triggerAtMillis,
+        )
+    }
+
+    /** Schedules a repeat nag alarm if the user has not answered yet. */
     fun scheduleRepeat(minutes: Int) {
         val triggerMillis = time.nowMillis() + minutes.coerceAtLeast(1) * 60_000L
         scheduleExactOrFallback(
@@ -75,10 +80,14 @@ class ReminderScheduler @Inject constructor(
     private fun scheduleExactOrFallback(requestCode: Int, action: String, triggerAtMillis: Long) {
         val pending = pendingIntent(requestCode, action)
         if (canScheduleExactAlarms()) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
-        } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact alarm if exact-alarm permission was revoked mid-flight.
+            }
         }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
     }
 
     private fun cancel(requestCode: Int, action: String) {
@@ -101,5 +110,6 @@ class ReminderScheduler @Inject constructor(
         const val REQ_DAILY = 4200
         const val REQ_SNOOZE = 4201
         const val REQ_REPEAT = 4202
+        const val EARLY_GUARD_SECONDS = 30L
     }
 }
