@@ -103,7 +103,7 @@ fun RiwayatScreen(
 
     LaunchedEffect(focusSpotlightFilter) {
         if (focusSpotlightFilter) {
-            val filterIndex = if (state.previousMonthBannerLabel != null) 5 else 4
+            val filterIndex = if (state.previousMonthBannerLabel != null) 2 else 1
             listState.animateScrollToItem(filterIndex)
         }
     }
@@ -172,93 +172,6 @@ fun RiwayatScreen(
                     }
                     Spacer(Modifier.height(dimens.gapM))
                 }
-            }
-
-            item(key = "periodSwitch") {
-                SlidingTrack(
-                    options = RiwayatPeriod.entries.map { it.label },
-                    selectedIndex = state.period.ordinal,
-                    onSelect = { onSelectPeriod(RiwayatPeriod.entries[it]) },
-                )
-                Spacer(Modifier.height(dimens.gapM))
-            }
-
-            item(key = "periodNav") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(dimens.touchTarget)
-                            .semantics { contentDescription = "Periode sebelumnya" }
-                            .pressable(shape = shapes.controlCompact, fill = colors.card) {
-                                haptics.tabTick()
-                                onStepPeriod(-1)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        YmIcon(YourMoneyIcons.ChevronLeft, tint = colors.textPrimary, size = 20.dp)
-                    }
-                    Text(
-                        text = state.periodLabel,
-                        style = type.rowTitle,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(dimens.touchTarget)
-                            .semantics { contentDescription = "Periode berikutnya" }
-                            .pressable(
-                                enabled = state.canGoNext,
-                                shape = shapes.controlCompact,
-                                fill = if (state.canGoNext) colors.card else colors.surface,
-                            ) {
-                                haptics.tabTick()
-                                onStepPeriod(1)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        YmIcon(
-                            YourMoneyIcons.ChevronRight,
-                            tint = if (state.canGoNext) colors.textPrimary else colors.textMuted,
-                            size = 20.dp,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(dimens.gapM))
-            }
-
-            item(key = "summaryCard") {
-                CardGroup(bordered = false) {
-                    SummaryRow("Masuk", state.masuk, colors.masuk)
-                    RowDivider()
-                    SummaryRow("Keluar", state.keluar, colors.keluar)
-                    RowDivider()
-                    SummaryRow(
-                        label = "Selisih",
-                        value = state.selisih,
-                        valueColor = if (state.selisihPositive) colors.textPrimary else colors.keluar,
-                        bold = true,
-                    )
-                }
-                Spacer(Modifier.height(dimens.gapM))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
-                ) {
-                    ChannelSplitCard("Non-tunai", state.keluarNonTunai, Modifier.weight(1f))
-                    ChannelSplitCard("Tunai", state.keluarTunai, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(dimens.gapM))
-                PrimaryButton(
-                    text = "Ringkasan bulanan",
-                    onClick = { onOpenMonthlySummary(state.activeYearMonth) },
-                )
-                Spacer(Modifier.height(dimens.gapL))
             }
 
             item(key = "searchAndFilters") {
@@ -374,6 +287,93 @@ fun RiwayatScreen(
                     }
                 }
                 Spacer(Modifier.height(dimens.gapM))
+            }
+
+            item(key = "periodSwitch") {
+                SlidingTrack(
+                    options = RiwayatPeriod.entries.map { it.label },
+                    selectedIndex = state.period.ordinal,
+                    onSelect = { onSelectPeriod(RiwayatPeriod.entries[it]) },
+                )
+                Spacer(Modifier.height(dimens.gapM))
+            }
+
+            item(key = "periodNav") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Periode sebelumnya" }
+                            .pressable(shape = shapes.controlCompact, fill = colors.card) {
+                                haptics.tabTick()
+                                onStepPeriod(-1)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        YmIcon(YourMoneyIcons.ChevronLeft, tint = colors.textPrimary, size = 20.dp)
+                    }
+                    Text(
+                        text = state.periodLabel,
+                        style = type.rowTitle,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Periode berikutnya" }
+                            .pressable(
+                                enabled = state.canGoNext,
+                                shape = shapes.controlCompact,
+                                fill = if (state.canGoNext) colors.card else colors.surface,
+                            ) {
+                                haptics.tabTick()
+                                onStepPeriod(1)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        YmIcon(
+                            YourMoneyIcons.ChevronRight,
+                            tint = if (state.canGoNext) colors.textPrimary else colors.textMuted,
+                            size = 20.dp,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(dimens.gapM))
+            }
+
+            item(key = "summaryCard") {
+                CardGroup(bordered = false) {
+                    SummaryRow("Masuk", state.masuk, colors.masuk)
+                    RowDivider()
+                    SummaryRow("Keluar", state.keluar, colors.keluar)
+                    RowDivider()
+                    SummaryRow(
+                        label = "Selisih",
+                        value = state.selisih,
+                        valueColor = if (state.selisihPositive) colors.textPrimary else colors.keluar,
+                        bold = true,
+                    )
+                }
+                Spacer(Modifier.height(dimens.gapM))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                ) {
+                    ChannelSplitCard("Non-tunai", state.keluarNonTunai, Modifier.weight(1f))
+                    ChannelSplitCard("Tunai", state.keluarTunai, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(dimens.gapM))
+                PrimaryButton(
+                    text = "Ringkasan bulanan",
+                    onClick = { onOpenMonthlySummary(state.activeYearMonth) },
+                )
+                Spacer(Modifier.height(dimens.gapL))
             }
 
             if (pagedItems.itemCount == 0 && pagedItems.loadState.refresh !is LoadState.Loading) {

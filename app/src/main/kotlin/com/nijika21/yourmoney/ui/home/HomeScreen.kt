@@ -133,6 +133,7 @@ fun HomeScreen(
                         loading = state.loading,
                         style = type.displayMoney,
                         color = colors.textPrimary,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(dimens.cardPadding))
                     Row(
@@ -266,6 +267,7 @@ private fun StatCard(
             loading = loading,
             style = type.statMoney,
             color = valueColor,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

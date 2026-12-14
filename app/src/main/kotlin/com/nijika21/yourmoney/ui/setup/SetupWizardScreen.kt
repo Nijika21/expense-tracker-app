@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -169,6 +171,7 @@ fun SetupWizardScreen(
                     Box(
                         modifier = Modifier
                             .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Kembali" }
                             .pressable(shape = YourMoneyTheme.shapes.controlCompact) {
                                 goToPage(pagerState.currentPage - 1)
                             },
@@ -449,15 +452,15 @@ private fun PageAutoCapture(
                 }
             }
 
-            Spacer(Modifier.height(dimens.gapL))
+            Spacer(Modifier.height(dimens.gapM))
             Text("Catat transaksi otomatis", style = type.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapS))
+            Spacer(Modifier.height(dimens.gapXs))
             Text(
                 "Membaca nominal, tujuan, dan waktu dari notifikasi bank/e-wallet. Data hanya disimpan di perangkat ini.",
                 style = type.body,
                 color = colors.textSecondary,
             )
-            Spacer(Modifier.height(dimens.gapL))
+            Spacer(Modifier.height(dimens.gapM))
 
             CardGroup(bordered = false) {
                 PermissionRow(
@@ -482,7 +485,7 @@ private fun PageAutoCapture(
                 )
             }
 
-            Spacer(Modifier.height(dimens.gapM))
+            Spacer(Modifier.height(dimens.gapS))
             Text(readiness.oemTip, style = type.caption, color = colors.textSecondary)
         }
 

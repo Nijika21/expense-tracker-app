@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -211,6 +212,7 @@ fun YourMoneyNavGraph(
                 LaunchedEffect(gateState) {
                     if (gateState is AppGateState.Unlocked) {
                         hasUnlockedOnce = true
+                        securityViewModel.refreshAll()
                     } else if (gateState is AppGateState.Locked) {
                         lockOverlay = LockOverlayScreen.PIN
                         backupViewModel.clearSensitiveState()
@@ -333,24 +335,33 @@ fun YourMoneyNavGraph(
                     userScrollEnabled = !anySheetOpen && !fabMenuOpen && !tutorialActive,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
-                    when (tabs[page]) {
-                        NavTab.HOME -> HomeScreen(
-                            state = homeState,
-                            pendingReminderCount = reminderPromptState.pendingCount,
-                            onOpenReminder = {
-                                val route = when {
-                                    reminderPromptState.pendingCount > 1 -> Destination.REMINDER_QUEUE
-                                    reminderPromptState.pendingCount == 1 -> Destination.REMINDER_PROMPT
-                                    else -> Destination.REMINDER_SETTINGS
-                                }
-                                navController.navigate(route) { launchSingleTop = true }
+                    val pageActive = pagerState.currentPage == page || pagerState.targetPage == page
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusProperties {
+                                canFocus = pageActive
+                                onEnter = { if (!pageActive) cancelFocusChange() }
                             },
-                            onOpenTransaction = sheetViewModel::open,
-                            onAnswerDuplicate = homeViewModel::answerDuplicate,
-                            onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
-                            focusSpotlightHero = tutorialActive && tutorialStep == 0,
-                            bottomBarClearance = bottomBarClearance,
-                        )
+                    ) {
+                        when (tabs[page]) {
+                            NavTab.HOME -> HomeScreen(
+                                state = homeState,
+                                pendingReminderCount = reminderPromptState.pendingCount,
+                                onOpenReminder = {
+                                    val route = when {
+                                        reminderPromptState.pendingCount > 1 -> Destination.REMINDER_QUEUE
+                                        reminderPromptState.pendingCount == 1 -> Destination.REMINDER_PROMPT
+                                        else -> Destination.REMINDER_SETTINGS
+                                    }
+                                    navController.navigate(route) { launchSingleTop = true }
+                                },
+                                onOpenTransaction = sheetViewModel::open,
+                                onAnswerDuplicate = homeViewModel::answerDuplicate,
+                                onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
+                                focusSpotlightHero = tutorialActive && tutorialStep == 0,
+                                bottomBarClearance = bottomBarClearance,
+                            )
 
                         NavTab.RIWAYAT -> RiwayatScreen(
                             state = riwayatState,
@@ -428,6 +439,7 @@ fun YourMoneyNavGraph(
                             },
                             bottomBarClearance = bottomBarClearance,
                         )
+                        }
                     }
                 }
 

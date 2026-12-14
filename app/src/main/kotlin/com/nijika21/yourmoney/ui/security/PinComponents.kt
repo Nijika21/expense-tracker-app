@@ -56,6 +56,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -323,6 +324,7 @@ private fun PinKey(
             .height(64.dp)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
+                if (!enabled) disabled()
                 onClick {
                     if (enabled) currentOnPress()
                     enabled

@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -105,7 +107,7 @@ fun CollapsingScreenScaffold(
                 .zIndex(1f)
                 .drawBehind {
                     val p = (collapseSource.scrollPx / collapseRangePx).coerceIn(0f, 1f)
-                    val bgAlpha = lerp(0f, 0.96f, ((p - 0.1f) / 0.5f).coerceIn(0f, 1f))
+                    val bgAlpha = lerp(0f, 1f, (p / 0.35f).coerceIn(0f, 1f))
                     drawRect(colors.background.copy(alpha = bgAlpha))
                 }
                 .statusBarsPadding(),
@@ -121,6 +123,7 @@ fun CollapsingScreenScaffold(
                     Box(
                         modifier = Modifier
                             .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Kembali" }
                             .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onBack),
                         contentAlignment = Alignment.Center,
                     ) {

@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -152,6 +154,7 @@ fun ChangeOrResetPinScreen(
             Box(
                 modifier = Modifier
                     .size(dimens.touchTarget)
+                    .semantics { contentDescription = "Kembali" }
                     .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
@@ -253,6 +256,7 @@ fun SetupPinWithRecoveryScreen(
                 Box(
                     modifier = Modifier
                         .size(dimens.touchTarget)
+                        .semantics { contentDescription = "Kembali" }
                         .pressable(shape = YourMoneyTheme.shapes.controlCompact) {
                             if (step == 1) {
                                 digits = ""
@@ -345,15 +349,16 @@ fun SetupPinWithRecoveryScreen(
                 .fillMaxSize()
                 .background(colors.background)
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM)
-                .navigationBarsPadding(),
+                .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .size(dimens.touchTarget)
+                        .semantics { contentDescription = "Kembali" }
                         .pressable(shape = YourMoneyTheme.shapes.controlCompact) { step = 0 },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -425,6 +430,7 @@ fun DisablePinScreen(
             Box(
                 modifier = Modifier
                     .size(dimens.touchTarget)
+                    .semantics { contentDescription = "Kembali" }
                     .pressable(shape = shapes.controlCompact, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
@@ -547,10 +553,10 @@ fun RecoveryVerifyScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = dimens.screenPadding)
-                .navigationBarsPadding(),
+                .padding(horizontal = dimens.screenPadding),
         ) {
             Spacer(Modifier.height(topInset))
             CollapsingLargeTitle("Pulihkan PIN", collapseSource)
@@ -753,6 +759,7 @@ fun EditRecoveryQuestionsScreen(
                 Box(
                     modifier = Modifier
                         .size(dimens.touchTarget)
+                        .semantics { contentDescription = "Kembali" }
                         .pressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onBack),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -835,10 +842,10 @@ fun EditRecoveryQuestionsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = dimens.screenPadding)
-                .navigationBarsPadding(),
+                .padding(horizontal = dimens.screenPadding),
         ) {
             Spacer(Modifier.height(topInset))
             CollapsingLargeTitle("Pertanyaan pemulihan", collapseSource)

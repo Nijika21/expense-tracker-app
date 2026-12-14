@@ -92,7 +92,7 @@ class ReminderPromptViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            reminderRepository.rollAndSync(includeToday = true)
+            reminderRepository.rollAndSync(includeToday = false)
         }
     }
 

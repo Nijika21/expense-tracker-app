@@ -296,7 +296,7 @@ fun CatatScreen(
                     FieldRow(
                         label = "Keterangan",
                         value = state.keterangan,
-                        placeholder = if (pindah) "Contoh: Tarik tunai, top up" else "Contoh: Kopi, parkir",
+                        placeholder = if (pindah) "Wajib · contoh: Tarik tunai, top up" else "Wajib · contoh: Kopi, parkir",
                         onValueChange = onKeterangan,
                         focusRequester = keteranganFocusRequester,
                     )

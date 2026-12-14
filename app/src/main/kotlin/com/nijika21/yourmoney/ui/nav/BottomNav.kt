@@ -152,7 +152,7 @@ fun YourMoneyBottomNavOverlay(
 
         // Unified elevated popup card anchored cleanly centered above the raised FAB
         AnimatedVisibility(
-            visible = fabMenuOpen && !suppressScrim,
+            visible = fabMenuOpen,
             enter = fadeIn(tween(YourMoneyMotion.MODAL_EXIT_MS)) +
                 slideInVertically(tween(YourMoneyMotion.MODAL_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 5 } +
                 scaleIn(

@@ -30,8 +30,8 @@ class DayBadgeTest {
     fun `past logs badge kemarin then 2 and 3 hari yang lalu`() {
         val kemarin = today.minusDays(1)
         assertEquals("kemarin", dayBadge(kemarin.toEpochDay(), millis(today), today, zone))
-        assertEquals("2 hari yang lalu", dayBadge(today.minusDays(2).toEpochDay(), millis(today), today, zone))
-        assertEquals("3 hari yang lalu", dayBadge(today.minusDays(3).toEpochDay(), millis(today), today, zone))
+        assertEquals("2 hari lalu", dayBadge(today.minusDays(2).toEpochDay(), millis(today), today, zone))
+        assertEquals("3 hari lalu", dayBadge(today.minusDays(3).toEpochDay(), millis(today), today, zone))
     }
 
     @Test
@@ -39,7 +39,7 @@ class DayBadgeTest {
         // waktu says yesterday, but the transcribed day says 5 days ago — the
         // real day wins, because that is the column §8.3 wrote.
         val limaHari = today.minusDays(5).toEpochDay()
-        assertEquals("5 hari yang lalu", dayBadge(limaHari, millis(today.minusDays(1)), today, zone))
+        assertEquals("5 hari lalu", dayBadge(limaHari, millis(today.minusDays(1)), today, zone))
     }
 
     @Test
