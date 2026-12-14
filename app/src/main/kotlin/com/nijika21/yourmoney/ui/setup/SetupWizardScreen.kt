@@ -1,7 +1,12 @@
 package com.nijika21.yourmoney.ui.setup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -29,7 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,16 +54,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -66,18 +79,18 @@ import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SectionHeader
-import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
+import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.security.SetupPinWithRecoveryScreen
-import com.nijika21.yourmoney.ui.security.YourMoneyMonogram
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Clean 4-page swipeable "Get Started" onboarding obeying `docs/DESIGN.md`. */
 @Composable
@@ -97,7 +110,9 @@ fun SetupWizardScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = state.pageIndex) { SetupWizardViewModel.PAGE_COUNT }
     var configuringPin by rememberSaveable { mutableStateOf(false) }
@@ -146,6 +161,9 @@ fun SetupWizardScreen(
         goToPage(pagerState.currentPage - 1)
     }
 
+    val showSkip = (pagerState.currentPage == 1 && !state.readiness.notificationListenerGranted) ||
+        (pagerState.currentPage == 2 && !state.draftPinSet)
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -154,7 +172,7 @@ fun SetupWizardScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        // Fixed 56dp top chrome with morphing 4-dot pill indicator.
+        // Balanced 56dp top chrome keeping the 4-dot indicator optically centered across every page.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -162,7 +180,10 @@ fun SetupWizardScreen(
                 .padding(horizontal = dimens.screenPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(dimens.touchTarget), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.widthIn(min = 64.dp).heightIn(min = dimens.touchTarget),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = pagerState.currentPage > 0,
                     enter = fadeIn(),
@@ -172,7 +193,7 @@ fun SetupWizardScreen(
                         modifier = Modifier
                             .size(dimens.touchTarget)
                             .semantics { contentDescription = "Kembali" }
-                            .pressable(shape = YourMoneyTheme.shapes.controlCompact) {
+                            .pressable(shape = shapes.controlCompact) {
                                 goToPage(pagerState.currentPage - 1)
                             },
                         contentAlignment = Alignment.Center,
@@ -181,13 +202,40 @@ fun SetupWizardScreen(
                     }
                 }
             }
+
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 MorphingPageIndicator(
                     pageCount = SetupWizardViewModel.PAGE_COUNT,
                     pagerState = pagerState,
                 )
             }
-            Spacer(Modifier.size(dimens.touchTarget))
+
+            Box(
+                modifier = Modifier.widthIn(min = 64.dp).heightIn(min = dimens.touchTarget),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showSkip,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = dimens.touchTarget)
+                            .pressable(shape = shapes.controlCompact) {
+                                goToPage(pagerState.currentPage + 1)
+                            }
+                            .padding(horizontal = dimens.gapS),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Lewati",
+                            style = type.label.copy(fontWeight = FontWeight.W600),
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
         }
 
         HorizontalPager(
@@ -197,11 +245,15 @@ fun SetupWizardScreen(
         ) { page ->
             when (page) {
                 0 -> PageWelcome(
+                    pagerState = pagerState,
+                    page = 0,
                     restoredFromBackup = state.restoredFromBackup,
                     onStart = { goToPage(1) },
                     onRestoreBackup = onOpenRestoreBackup,
                 )
                 1 -> PageAutoCapture(
+                    pagerState = pagerState,
+                    page = 1,
                     readiness = state.readiness,
                     onOpenListenerSettings = onOpenListenerSettings,
                     onOpenNotificationSettings = onOpenNotificationSettings,
@@ -210,6 +262,8 @@ fun SetupWizardScreen(
                     onNext = { goToPage(2) },
                 )
                 2 -> PageSecurityPin(
+                    pagerState = pagerState,
+                    page = 2,
                     pinConfigured = state.draftPinSet,
                     onConfigurePin = { configuringPin = true },
                     onClearPin = onClearDraftPin,
@@ -223,6 +277,20 @@ fun SetupWizardScreen(
             }
         }
     }
+}
+
+private fun Modifier.onboardingStageParallax(
+    pagerState: PagerState,
+    page: Int,
+): Modifier = graphicsLayer {
+    val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+        .coerceIn(-1f, 1f)
+    val absOffset = abs(offset)
+    translationX = -offset * 24.dp.toPx()
+    val scale = 1f - absOffset * 0.04f
+    scaleX = scale
+    scaleY = scale
+    alpha = (1f - absOffset * 0.55f).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -245,7 +313,7 @@ private fun MorphingPageIndicator(
             .coerceIn(0f, (pageCount - 1).toFloat())
 
         val widths = List(pageCount) { idx ->
-            val distance = kotlin.math.abs(position - idx).coerceIn(0f, 1f)
+            val distance = abs(position - idx).coerceIn(0f, 1f)
             dotHeight + (maxWidth - dotHeight) * (1f - distance)
         }
         val totalW = widths.sum() + gap * (pageCount - 1)
@@ -253,7 +321,7 @@ private fun MorphingPageIndicator(
         val y = (size.height - dotHeight) / 2f
 
         for (idx in 0 until pageCount) {
-            val distance = kotlin.math.abs(position - idx).coerceIn(0f, 1f)
+            val distance = abs(position - idx).coerceIn(0f, 1f)
             val color = lerp(activeColor, idleColor, distance)
             val w = widths[idx]
             drawRoundRect(
@@ -269,6 +337,8 @@ private fun MorphingPageIndicator(
 
 @Composable
 private fun PageWelcome(
+    pagerState: PagerState,
+    page: Int,
     restoredFromBackup: Boolean,
     onStart: () -> Unit,
     onRestoreBackup: () -> Unit,
@@ -283,129 +353,201 @@ private fun PageWelcome(
             .fillMaxSize()
             .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth()
+                .onboardingStageParallax(pagerState, page),
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.height(dimens.gapM))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
-            ) {
-                YourMoneyMonogram()
-                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
-                    Row(
-                        modifier = Modifier
-                            .background(colors.pillOtomatisBg, shapes.chip)
-                            .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
-                        horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        YmIcon(YourMoneyIcons.Bell, tint = colors.pillOtomatisTeks, size = 16.dp)
-                        Text("Otomatis", style = type.pillLabel, color = colors.pillOtomatisTeks)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .background(colors.accentTonalFace, shapes.chip)
-                            .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
-                        horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        YmIcon(YourMoneyIcons.Shield, tint = colors.accentLime, size = 16.dp)
-                        Text("Terenkripsi", style = type.pillLabel, color = colors.accentLime)
-                    }
+            WelcomeLedgerStage()
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (restoredFromBackup) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
+                ) {
+                    YmIcon(YourMoneyIcons.Check, tint = colors.masuk, size = 16.dp)
+                    Text(
+                        text = "Backup dipulihkan",
+                        style = type.caption.copy(fontWeight = FontWeight.W600),
+                        color = colors.masuk,
+                    )
                 }
+                Spacer(Modifier.height(dimens.gapS))
             }
 
-            Spacer(Modifier.height(dimens.gapL))
-            Text("Catatan keuangan pribadi", style = type.screenTitle, color = colors.textPrimary)
+            Text(
+                text = "Semua saldo, satu tempat.",
+                style = type.screenTitle,
+                color = colors.textPrimary,
+            )
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Transaksi bank dan e-wallet dicatat otomatis, pengeluaran tunai cepat dicatat, semua tersimpan terenkripsi di perangkat ini.",
+                text = "Catat otomatis dari notifikasi bank dan e-wallet, tersimpan lokal.",
                 style = type.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(dimens.gapL))
 
-            if (restoredFromBackup) {
-                Row(
+            PrimaryButton(
+                text = if (restoredFromBackup) "Lanjut" else "Mulai",
+                onClick = onStart,
+            )
+            if (!restoredFromBackup) {
+                Spacer(Modifier.height(dimens.gapS))
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.pillOtomatisBg, shapes.control)
-                        .padding(dimens.cardPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+                        .heightIn(min = dimens.touchTarget)
+                        .pressable(shape = shapes.controlCompact, onClick = onRestoreBackup),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    YmIcon(YourMoneyIcons.Check, tint = colors.masuk, size = 20.dp)
                     Text(
-                        "Data backup berhasil dipulihkan.",
-                        style = type.rowTitle,
-                        color = colors.masuk,
+                        text = "Sudah punya backup? Pulihkan",
+                        style = type.label.copy(fontWeight = FontWeight.W600),
+                        color = colors.textSecondary,
                     )
                 }
-                Spacer(Modifier.height(dimens.gapL))
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                FeaturePoint(YourMoneyIcons.Bell, "BCA, GoPay, OVO, dan ShopeePay otomatis")
-                FeaturePoint(YourMoneyIcons.Shield, "100% lokal di perangkat tanpa akun atau cloud")
-                FeaturePoint(YourMoneyIcons.ScaleBalance, "Catat tunai dan samakan saldo dengan cepat")
-            }
-        }
-
-        Spacer(Modifier.height(dimens.gapM))
-        PrimaryButton(text = if (restoredFromBackup) "Lanjut" else "Mulai", onClick = onStart)
-        if (!restoredFromBackup) {
-            Spacer(Modifier.height(dimens.gapS))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = dimens.touchTarget)
-                    .pressable(shape = shapes.controlCompact, onClick = onRestoreBackup),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Pulihkan dari backup",
-                    style = type.label.copy(fontWeight = FontWeight.W600),
-                    color = colors.textSecondary,
-                )
             }
         }
     }
 }
 
+/** Precision miniature ledger artifact showing how Your Money tracks balances and captures rows. */
 @Composable
-private fun FeaturePoint(
-    icon: ImageVector,
-    text: String,
+private fun WelcomeLedgerStage() {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val limeGlow = colors.accentLime.copy(alpha = 0.08f)
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(260.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(limeGlow, Color.Transparent),
+                    center = center,
+                    radius = size.minDimension / 2f,
+                ),
+            )
+        }
+
+        CardGroup(
+            bordered = false,
+            modifier = Modifier.widthIn(max = 312.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(dimens.cardPadding),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.dotSize)
+                            .background(colors.accentLime, CircleShape),
+                    )
+                    Spacer(Modifier.width(dimens.gapS))
+                    Text(
+                        text = "Your Money",
+                        style = type.caption.copy(fontWeight = FontWeight.W700),
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Contoh",
+                        style = type.caption,
+                        color = colors.textMuted,
+                    )
+                }
+                Spacer(Modifier.height(dimens.gapM))
+                Text(
+                    text = "Total saldo",
+                    style = type.heroLabel,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.height(dimens.gapXs))
+                Text(
+                    text = "Rp 4.850.000",
+                    style = type.titleMoney,
+                    color = colors.textPrimary,
+                )
+            }
+
+            RowDivider()
+            SampleLedgerRow(
+                title = "BCA · QRIS",
+                meta = "Otomatis",
+                amount = "\u221235.000",
+                amountColor = colors.keluar,
+            )
+            RowDivider()
+            SampleLedgerRow(
+                title = "GoPay · Top up",
+                meta = "Otomatis",
+                amount = "+200.000",
+                amountColor = colors.masuk,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SampleLedgerRow(
+    title: String,
+    meta: String,
+    amount: String,
+    amountColor: Color,
 ) {
     val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(colors.card, YourMoneyTheme.shapes.controlCompact),
-            contentAlignment = Alignment.Center,
-        ) {
-            YmIcon(icon, tint = colors.accentLime, size = 20.dp)
-        }
-        Text(
-            text = text,
-            style = YourMoneyTheme.typography.body,
-            color = colors.textPrimary,
+        Column(
             modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
+            Text(
+                text = title,
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = meta,
+                style = type.rowMeta,
+                color = colors.masuk,
+            )
+        }
+        Spacer(Modifier.width(dimens.gapM))
+        Text(
+            text = amount,
+            style = type.bodyMoney,
+            color = amountColor,
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PageAutoCapture(
+    pagerState: PagerState,
+    page: Int,
     readiness: ReadinessStatus,
     onOpenListenerSettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
@@ -418,90 +560,249 @@ private fun PageAutoCapture(
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
     val listenerGranted = readiness.notificationListenerGranted
-    val notifAndAlarmGranted = readiness.postNotificationsGranted && readiness.exactAlarmGranted
+    val extrasGranted = readiness.postNotificationsGranted &&
+        readiness.exactAlarmGranted &&
+        readiness.batteryUnrestricted
+    var showExtraSheet by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth()
+                .onboardingStageParallax(pagerState, page),
+            contentAlignment = Alignment.Center,
         ) {
-            // Concise notification preview showing how local capture works.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.card, shapes.card)
-                    .padding(dimens.cardPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
-                    Text("Contoh notifikasi masuk", style = type.caption, color = colors.textMuted)
-                    Text("BCA · Pembayaran QRIS", style = type.rowTitle, color = colors.textPrimary)
-                }
-                Box(
-                    modifier = Modifier
-                        .background(colors.pillOtomatisBg, shapes.chip)
-                        .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
-                ) {
-                    Text("Otomatis", style = type.pillLabel, color = colors.pillOtomatisTeks)
-                }
-            }
+            AutoCaptureStage(granted = listenerGranted)
+        }
 
-            Spacer(Modifier.height(dimens.gapM))
-            Text("Catat transaksi otomatis", style = type.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapXs))
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                "Membaca nominal, tujuan, dan waktu dari notifikasi bank/e-wallet. Data hanya disimpan di perangkat ini.",
+                text = if (listenerGranted) "Notifikasi aktif." else "Catat otomatis.",
+                style = type.screenTitle,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(dimens.gapS))
+            Text(
+                text = if (listenerGranted) {
+                    "Transaksi bank dan e-wallet siap dicatat di perangkat ini."
+                } else {
+                    "Izinkan akses notifikasi agar transaksi bank dan e-wallet tercatat sendiri."
+                },
                 style = type.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(dimens.gapM))
 
-            CardGroup(bordered = false) {
-                PermissionRow(
-                    label = "Akses notifikasi",
-                    granted = listenerGranted,
-                    shape = shapes.cardTop,
-                    onClick = onOpenListenerSettings,
+            // Progressive disclosure trigger for secondary reminder & battery permissions.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = dimens.rowMinHeight)
+                    .background(colors.card, shapes.control)
+                    .rowPressable(shape = shapes.control) { showExtraSheet = true }
+                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Izin alarm & baterai",
+                    style = type.rowTitle,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
-                RowDivider()
-                PermissionRow(
-                    label = if (readiness.postNotificationsGranted) "Alarm tepat waktu" else "Izin notifikasi & pengingat",
-                    granted = notifAndAlarmGranted,
-                    shape = androidx.compose.ui.graphics.RectangleShape,
-                    onClick = if (!readiness.postNotificationsGranted) onOpenNotificationSettings else onOpenExactAlarmSettings,
-                )
-                RowDivider()
-                PermissionRow(
-                    label = "Baterai tidak dibatasi",
-                    granted = readiness.batteryUnrestricted,
-                    shape = shapes.cardBottom,
-                    onClick = onOpenBatterySettings,
-                )
+                if (extrasGranted) {
+                    YmIcon(YourMoneyIcons.Check, tint = colors.masuk, size = 16.dp)
+                    Spacer(Modifier.width(dimens.gapXs))
+                    Text(
+                        text = "Aktif",
+                        style = type.caption.copy(fontWeight = FontWeight.W600),
+                        color = colors.masuk,
+                    )
+                } else {
+                    Text(
+                        text = "Opsional",
+                        style = type.caption,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.width(dimens.gapXs))
+                    YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
+                }
             }
 
-            Spacer(Modifier.height(dimens.gapS))
-            Text(readiness.oemTip, style = type.caption, color = colors.textSecondary)
+            Spacer(Modifier.height(dimens.gapL))
+            PrimaryButton(
+                text = if (listenerGranted) "Lanjut" else "Aktifkan notifikasi",
+                onClick = if (listenerGranted) onNext else onOpenListenerSettings,
+            )
+        }
+    }
+
+    if (showExtraSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showExtraSheet = false },
+            sheetState = sheetState,
+            containerColor = colors.surface,
+            shape = shapes.sheet,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = dimens.screenPadding)
+                    .padding(bottom = dimens.gapL),
+            ) {
+                Text("Izin tambahan", style = type.screenTitle, color = colors.textPrimary)
+                Spacer(Modifier.height(dimens.gapM))
+
+                CardGroup(bordered = false) {
+                    PermissionRow(
+                        label = "Izin notifikasi",
+                        granted = readiness.postNotificationsGranted,
+                        shape = shapes.cardTop,
+                        onClick = onOpenNotificationSettings,
+                    )
+                    RowDivider()
+                    PermissionRow(
+                        label = "Alarm tepat waktu",
+                        granted = readiness.exactAlarmGranted,
+                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        onClick = onOpenExactAlarmSettings,
+                    )
+                    RowDivider()
+                    PermissionRow(
+                        label = "Baterai tidak dibatasi",
+                        granted = readiness.batteryUnrestricted,
+                        shape = shapes.cardBottom,
+                        onClick = onOpenBatterySettings,
+                    )
+                }
+
+                Spacer(Modifier.height(dimens.gapM))
+                Text(readiness.oemTip, style = type.caption, color = colors.textSecondary)
+                Spacer(Modifier.height(dimens.gapL))
+                PrimaryButton(
+                    text = "Selesai",
+                    shape = shapes.controlCompact,
+                    onClick = { showExtraSheet = false },
+                )
+            }
+        }
+    }
+}
+
+/** Minimal two-node capture diagram illustrating local notification-to-ledger parsing. */
+@Composable
+private fun AutoCaptureStage(granted: Boolean) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val transition = rememberInfiniteTransition(label = "capturePulse")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "captureDot",
+    )
+    val accent = if (granted) colors.masuk else colors.accentLime
+    val stemColor = colors.borderStrong
+
+    Column(
+        modifier = Modifier.widthIn(max = 312.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.card, shapes.control)
+                .padding(dimens.cardPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(colors.surface, shapes.controlCompact),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(
+                    icon = if (granted) YourMoneyIcons.Check else YourMoneyIcons.Bell,
+                    tint = accent,
+                    size = 20.dp,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+            ) {
+                Text("BCA · Notifikasi", style = type.caption, color = colors.textSecondary)
+                Text("Pembayaran QRIS", style = type.rowTitle, color = colors.textPrimary)
+            }
         }
 
-        Spacer(Modifier.height(dimens.gapM))
-        if (listenerGranted) {
-            PrimaryButton(text = "Lanjut", onClick = onNext)
-        } else {
-            PrimaryButton(text = "Aktifkan akses notifikasi", onClick = onOpenListenerSettings)
-            Spacer(Modifier.height(dimens.gapM))
-            TonalButton(text = "Nanti saja", onClick = onNext)
+        Canvas(
+            modifier = Modifier
+                .width(24.dp)
+                .height(36.dp),
+        ) {
+            val cx = size.width / 2f
+            drawLine(
+                color = stemColor,
+                start = Offset(cx, 0f),
+                end = Offset(cx, size.height),
+                strokeWidth = 1.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            val dotY = size.height * progress
+            drawCircle(
+                color = accent,
+                radius = 4.dp.toPx(),
+                center = Offset(cx, dotY),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.card, shapes.control)
+                .padding(dimens.cardPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+            ) {
+                Text("Kopi Kenangan", style = type.rowTitle, color = colors.textPrimary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.dotSize)
+                            .background(colors.masuk, CircleShape),
+                    )
+                    Text("Otomatis", style = type.rowMeta, color = colors.masuk)
+                }
+            }
+            Text("\u221228.000", style = type.bodyMoney, color = colors.keluar)
         }
     }
 }
 
 @Composable
 private fun PageSecurityPin(
+    pagerState: PagerState,
+    page: Int,
     pinConfigured: Boolean,
     onConfigurePin: () -> Unit,
     onClearPin: () -> Unit,
@@ -517,74 +818,126 @@ private fun PageSecurityPin(
             .fillMaxSize()
             .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth()
+                .onboardingStageParallax(pagerState, page),
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.height(dimens.gapM))
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .background(
-                        if (pinConfigured) colors.accentTonalFace else colors.card,
-                        CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                YmIcon(
-                    if (pinConfigured) YourMoneyIcons.Check else YourMoneyIcons.Lock,
-                    tint = if (pinConfigured) colors.accentLime else colors.textPrimary,
-                    size = 28.dp,
-                )
-            }
+            PinVaultStage(configured = pinConfigured)
+        }
 
-            Spacer(Modifier.height(dimens.gapL))
-            Text("Kunci dengan PIN", style = type.screenTitle, color = colors.textPrimary)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = if (pinConfigured) "PIN siap digunakan." else "Kunci dengan PIN.",
+                style = type.screenTitle,
+                color = colors.textPrimary,
+            )
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                "Database sudah terenkripsi otomatis. Tambahkan PIN 6 digit sebagai kunci tambahan saat membuka aplikasi.",
+                text = if (pinConfigured) {
+                    "PIN 6 digit dan 3 pertanyaan pemulihan sudah tersimpan."
+                } else {
+                    "Opsional. Tambah kunci 6 digit beserta 3 pertanyaan pemulihan."
+                },
                 style = type.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(dimens.gapL))
 
             if (pinConfigured) {
-                CardGroup(bordered = false) {
-                    StatusLine("PIN 6 digit", true)
-                    RowDivider()
-                    StatusLine("3 pertanyaan pemulihan", true)
+                PrimaryButton(text = "Lanjut", onClick = onNext)
+                Spacer(Modifier.height(dimens.gapS))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = dimens.touchTarget)
+                        .pressable(shape = shapes.controlCompact, onClick = onClearPin),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Batalkan PIN",
+                        style = type.label.copy(fontWeight = FontWeight.W600),
+                        color = colors.textSecondary,
+                    )
                 }
             } else {
-                CardGroup(bordered = false) {
-                    InfoRow("PIN 6 digit", "Mendukung kunci otomatis dan sidik jari perangkat keras.")
-                    RowDivider()
-                    InfoRow("Pemulihan wajib", "Memasang PIN disertai 3 pertanyaan pemulihan agar tidak terkunci.")
-                }
+                PrimaryButton(text = "Pasang PIN", onClick = onConfigurePin)
+            }
+        }
+    }
+}
+
+/** Concentric vault emblem and 6-dot PIN matrix anchored in open obsidian space. */
+@Composable
+private fun PinVaultStage(configured: Boolean) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+    val outerRing = colors.border
+    val innerRing = if (configured) colors.accentLime.copy(alpha = 0.4f) else colors.borderStrong
+    val limeGlow = colors.accentLime.copy(alpha = if (configured) 0.14f else 0.05f)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(dimens.gapL),
+    ) {
+        Box(
+            modifier = Modifier.size(176.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(limeGlow, Color.Transparent),
+                        center = center,
+                        radius = size.minDimension / 2f,
+                    ),
+                )
+                drawCircle(
+                    color = outerRing,
+                    radius = 84.dp.toPx(),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawCircle(
+                    color = innerRing,
+                    radius = 56.dp.toPx(),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .background(
+                        color = if (configured) colors.accentTonalFace else colors.card,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(
+                    icon = if (configured) YourMoneyIcons.Check else YourMoneyIcons.Lock,
+                    tint = if (configured) colors.accentLime else colors.textPrimary,
+                    size = 28.dp,
+                )
             }
         }
 
-        Spacer(Modifier.height(dimens.gapM))
-        if (pinConfigured) {
-            PrimaryButton(text = "Lanjut", onClick = onNext)
-            Spacer(Modifier.height(dimens.gapS))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = dimens.touchTarget)
-                    .pressable(shape = shapes.controlCompact, onClick = onClearPin),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Batalkan PIN",
-                    style = type.label.copy(fontWeight = FontWeight.W600),
-                    color = colors.textSecondary,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(dimens.gapM),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (idx in 0 until 6) {
+                val dotColor = when {
+                    configured -> colors.accentLime
+                    idx < 4 -> colors.accentLime.copy(alpha = 0.45f)
+                    else -> colors.borderStrong
+                }
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(dotColor, CircleShape),
                 )
             }
-        } else {
-            PrimaryButton(text = "Pasang PIN", onClick = onConfigurePin)
-            Spacer(Modifier.height(dimens.gapM))
-            TonalButton(text = "Nanti saja", onClick = onNext)
         }
     }
 }
@@ -598,6 +951,9 @@ private fun PageOpeningBalances(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val liveTotal = remember(state.saldoInputs) {
+        state.saldoInputs.values.sumOf { it.toLongOrNull() ?: 0L }
+    }
 
     Column(
         modifier = Modifier
@@ -609,13 +965,14 @@ private fun PageOpeningBalances(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text("Atur saldo awal", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapS))
+            Text("Saldo awal.", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapS))
             Text(
-                if (state.restoredFromBackup) {
-                    "Data dari file backup sudah siap digunakan."
+                text = if (state.restoredFromBackup) {
+                    "Data backup siap digunakan."
                 } else {
-                    "Opsional. Isi saldo saat ini agar perhitungan langsung sesuai, atau atur nanti di menu Dompet."
+                    "Opsional. Bisa diubah kapan saja di Dompet."
                 },
                 style = type.body,
                 color = colors.textSecondary,
@@ -629,6 +986,15 @@ private fun PageOpeningBalances(
                     StatusLine("Kunci PIN", state.readiness.pinConfigured)
                 }
             } else {
+                SectionHeader("Total saldo awal")
+                Spacer(Modifier.height(dimens.gapXs))
+                Text(
+                    text = formatHero(liveTotal),
+                    style = type.titleMoney,
+                    color = if (liveTotal > 0L) colors.textPrimary else colors.textMuted,
+                )
+                Spacer(Modifier.height(dimens.gapM))
+
                 CardGroup(bordered = false) {
                     state.wallets.forEachIndexed { idx, item ->
                         if (idx > 0) RowDivider()
@@ -694,7 +1060,7 @@ private fun PageOpeningBalances(
 
         Spacer(Modifier.height(dimens.gapM))
         val ctaLabel = when {
-            state.finishing -> "Menyimpan…"
+            state.finishing -> "Menyimpan\u2026"
             state.hasAnyOpeningBalance && !state.restoredFromBackup -> "Simpan & mulai"
             else -> "Masuk ke Your Money"
         }
@@ -739,9 +1105,9 @@ fun PermissionReadinessScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = dimens.screenPadding)
-                .navigationBarsPadding(),
+                .padding(horizontal = dimens.screenPadding),
         ) {
             Spacer(Modifier.height(topInset))
             CollapsingLargeTitle("Izin & baterai", collapseSource)
@@ -800,20 +1166,6 @@ private fun PermissionRow(
             Spacer(Modifier.width(dimens.gapXs))
             YmIcon(YourMoneyIcons.ChevronRight, tint = colors.accentLime, size = 16.dp)
         }
-    }
-}
-
-@Composable
-private fun InfoRow(title: String, body: String) {
-    val colors = YourMoneyTheme.colors
-    val type = YourMoneyTheme.typography
-    val dimens = YourMoneyTheme.dimens
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
-    ) {
-        Text(title, style = type.rowTitle, color = colors.textPrimary)
-        Text(body, style = type.rowMeta, color = colors.textSecondary)
     }
 }
 
