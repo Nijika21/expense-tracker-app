@@ -11,18 +11,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.nijika21.yourmoney.R
 
-/**
- * Plus Jakarta Sans, bundled as the variable .ttf (`res/font/`). The design
- * names one family and weights 500/600/700/800 only — no italic, no fallback
- * to the system sans (an offline cold start is a requirement, so the runtime
- * google-fonts downloader is deliberately not used).
- *
- * Each weight is registered as its own `Font` carrying the matching `wght`
- * variation. A bare single `Font(...)` gives Compose nothing to map a requested
- * weight onto — it falls back to synthetic bolding, which reads thin and off
- * next to real weight masters. Selecting the variable font's true instances is
- * what makes the 800 hero and 700 figures actually render bold on device.
- */
 @OptIn(ExperimentalTextApi::class)
 private fun pjs(weight: FontWeight): Font = Font(
     resId = R.font.plus_jakarta_sans_variable,
@@ -38,119 +26,128 @@ private val AppFontFamily = FontFamily(
     pjs(FontWeight.W800),
 )
 
-/**
- * `tnum` on every money glyph (§7). Without it, digits change width as the
- * amount changes and every column in Riwayat/Dompet jitters while scrolling.
- */
 private const val TABULAR = "tnum"
 
+/**
+ * Strict 3-Size-Max typography (`docs/DESIGN.md` Law #2).
+ *
+ * Only 4 integer sizes exist globally: **12 / 16 / 24 / 40 sp**.
+ * `40.sp` (Hero: Home & Catat) and `24.sp` (Title: non-Hero screens, sheets, dialogs)
+ * are mutually exclusive per screen, guaranteeing at most 3 distinct font sizes
+ * visible on any screen. Hierarchy is carried by weight, color, case, and `tnum`.
+ */
 @Immutable
 data class YourMoneyTypography(
-    /** Hero total, 40/800, −0.03em tracking. */
+    // Tier 1: Hero — 40.sp / 48.sp (Home balance & Catat nominal only)
     val displayMoney: TextStyle,
-    /** Catat nominal, 46/800. */
     val catatMoney: TextStyle,
-    /** Headline inside notifications/setup cards, 22/700. */
-    val titleMoney: TextStyle,
-    /** Screen title (Riwayat, Dompet, Pengaturan), 26/800, −0.02em. */
+
+    // Tier 2: Title — 24.sp / 32.sp (Screen titles, sheet headers & amounts)
     val screenTitle: TextStyle,
-    /** Stat figure (Masuk/Keluar cards), 19/700. */
+    val titleMoney: TextStyle,
+
+    // Tier 3: Body / UI — 16.sp / 20.sp (prose: 24.sp)
     val statMoney: TextStyle,
-    /** Row amount / wallet balance, 15/700. */
     val bodyMoney: TextStyle,
-    /** Row title, 15/600. */
-    val rowTitle: TextStyle,
-    /** Row meta line, 12/500. */
-    val rowMeta: TextStyle,
-    /** Plain body copy, 15/400. */
-    val body: TextStyle,
-    /** Form label, 14/500. */
-    val label: TextStyle,
-    /** Small tracked label ("Perkiraan total"), 12/600, +0.02em. */
-    val heroLabel: TextStyle,
-    /** Stat card label (MASUK / KELUAR), 11/600 uppercase, +0.06em. */
-    val statLabel: TextStyle,
-    /** Pill tag ("otomatis" / "manual"), 11/600, sentence case. */
-    val pillLabel: TextStyle,
-    /** Section header (ONLINE / TUNAI), 11.5/700 uppercase, +0.08em. */
-    val sectionTitle: TextStyle,
-    /** Segmented track / minitrack text, 13.5/600. */
-    val segment: TextStyle,
-    /** Main button, 15.5/700. */
     val button: TextStyle,
-    /** Caption / footnote, 12.5/500, 1.6 line. */
+    val rowTitle: TextStyle,
+    val segment: TextStyle,
+    val label: TextStyle,
+    val body: TextStyle,
+
+    // Tier 4: Meta — 12.sp / 16.sp
+    val sectionTitle: TextStyle,
+    val statLabel: TextStyle,
+    val heroLabel: TextStyle,
+    val pillLabel: TextStyle,
+    val rowMeta: TextStyle,
     val caption: TextStyle,
 )
 
+private val HeroMoneyStyle = TextStyle(
+    fontFamily = AppFontFamily,
+    fontWeight = FontWeight.W800,
+    fontSize = 40.sp,
+    lineHeight = 48.sp,
+    letterSpacing = (-0.03f).em,
+    fontFeatureSettings = TABULAR,
+)
+
 val YourMoneyDefaultTypography = YourMoneyTypography(
-    displayMoney = TextStyle(
+    displayMoney = HeroMoneyStyle,
+    catatMoney = HeroMoneyStyle,
+    screenTitle = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W800,
-        fontSize = 40.sp,
-        lineHeight = 46.sp,
-        letterSpacing = (-0.03f).em,
-        fontFeatureSettings = TABULAR,
-    ),
-    catatMoney = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W800,
-        fontSize = 46.sp,
-        lineHeight = 52.sp,
-        letterSpacing = (-0.03f).em,
-        fontFeatureSettings = TABULAR,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.02f).em,
     ),
     titleMoney = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W700,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.02f).em,
         fontFeatureSettings = TABULAR,
     ),
-    screenTitle = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W800,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.02f).em,
-    ),
     statMoney = TextStyle(
         fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W700,
-        fontSize = 19.sp,
-        lineHeight = 24.sp,
+        fontWeight = FontWeight.W800,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
         fontFeatureSettings = TABULAR,
     ),
     bodyMoney = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W700,
-        fontSize = 15.sp,
+        fontSize = 16.sp,
         lineHeight = 20.sp,
         fontFeatureSettings = TABULAR,
+    ),
+    button = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.W700,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
     ),
     rowTitle = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W600,
-        fontSize = 15.sp,
+        fontSize = 16.sp,
         lineHeight = 20.sp,
     ),
-    rowMeta = TextStyle(
+    segment = TextStyle(
         fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W500,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    body = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W400,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontWeight = FontWeight.W600,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
     ),
     label = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W500,
-        fontSize = 14.sp,
+        fontSize = 16.sp,
         lineHeight = 20.sp,
+    ),
+    body = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.W400,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+    ),
+    sectionTitle = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.W700,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.06f.em,
+    ),
+    statLabel = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.W600,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.06f.em,
     ),
     heroLabel = TextStyle(
         fontFamily = AppFontFamily,
@@ -159,42 +156,22 @@ val YourMoneyDefaultTypography = YourMoneyTypography(
         lineHeight = 16.sp,
         letterSpacing = 0.02f.em,
     ),
-    statLabel = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W600,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.06f.em,
-    ),
     pillLabel = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W600,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
-    sectionTitle = TextStyle(
+    rowMeta = TextStyle(
         fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W700,
-        fontSize = 11.5f.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.08f.em,
-    ),
-    segment = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W600,
-        fontSize = 13.5f.sp,
-        lineHeight = 18.sp,
-    ),
-    button = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.W700,
-        fontSize = 15.5f.sp,
-        lineHeight = 20.sp,
+        fontWeight = FontWeight.W500,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
     caption = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.W500,
-        fontSize = 12.5f.sp,
-        lineHeight = 20.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
 )

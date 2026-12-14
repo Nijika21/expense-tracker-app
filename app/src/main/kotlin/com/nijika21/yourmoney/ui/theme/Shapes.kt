@@ -1,38 +1,43 @@
 package com.nijika21.yourmoney.ui.theme
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
+/**
+ * Concentric radius system (`docs/DESIGN.md` Law #5): `R_inner = max(0, R_outer - padding)`.
+ *
+ * Strictly 5 radii (`8, 12, 16, 24, 28` dp) plus `CircleShape`:
+ * - `sheet` (28 top) / `dialog` (28 all 4 corners) - 16 pad -> `controlCompact` (12)
+ * - `card` (24) - 0 pad -> `cardTop` / `cardBottom` (24)
+ * - `card` (24) - 12 pad -> `controlCompact` (12)
+ * - `minitrack` (12) - 4 pad -> `pillInner` (8)
+ * - `segmentTrack` (16) - 4 pad -> `controlCompact` (12)
+ */
 @Immutable
 data class YourMoneyShapes(
-    val card: Shape = RoundedCornerShape(20.dp),
-    // A full-bleed row at the top or bottom edge of a CardGroup needs its own
-    // matching corners — CardGroup clips to `card`, and a row's default
-    // rectangular press wash gets hard-cropped by that clip otherwise.
-    val cardTop: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-    val cardBottom: Shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-    val cardSmall: Shape = RoundedCornerShape(14.dp),
-    val button: Shape = RoundedCornerShape(16.dp),
-    val chip: Shape = RoundedCornerShape(999.dp),
+    val pillInner: Shape = RoundedCornerShape(8.dp),
+    val controlCompact: Shape = RoundedCornerShape(12.dp),
+    val control: Shape = RoundedCornerShape(16.dp),
+    val card: Shape = RoundedCornerShape(24.dp),
+    val cardTop: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    val cardBottom: Shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
     val sheet: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    val field: Shape = RoundedCornerShape(14.dp),
-    // Design radii added in the §7 §1 setup: the 22r list cards that hold
-    // transaction rows, the 24r Dompet wallet card, the 18r lime "Catat"
-    // CTA on Home, and Catat's 16r Tunai/Non-Tunai segment track with its
-    // 12r active pill and 14r Keluar/Masuk minitrack.
-    val cardList: Shape = RoundedCornerShape(22.dp),
-    val cardWallet: Shape = RoundedCornerShape(24.dp),
-    val ctaLime: Shape = RoundedCornerShape(18.dp),
-    val segmentTrack: Shape = RoundedCornerShape(16.dp),
+    val dialog: Shape = RoundedCornerShape(28.dp),
+    val chip: Shape = CircleShape,
+
+    // Semantic aliases mapped onto the 5 concentric radii
+    val cardSmall: Shape = RoundedCornerShape(12.dp),
+    val field: Shape = RoundedCornerShape(12.dp),
+    val minitrack: Shape = RoundedCornerShape(12.dp),
     val segmentPill: Shape = RoundedCornerShape(12.dp),
-    val minitrack: Shape = RoundedCornerShape(14.dp),
+    val button: Shape = RoundedCornerShape(16.dp),
+    val ctaLime: Shape = RoundedCornerShape(16.dp),
+    val segmentTrack: Shape = RoundedCornerShape(16.dp),
+    val cardList: Shape = RoundedCornerShape(24.dp),
+    val cardWallet: Shape = RoundedCornerShape(24.dp),
 )
 
-/**
- * Note: the design canvas's 38px "frame radius" and its drop shadow are
- * artefacts of the mockup frame and must not ship (TDD §7). They are
- * deliberately absent from this token set.
- */
 val YourMoneyDefaultShapes = YourMoneyShapes()
