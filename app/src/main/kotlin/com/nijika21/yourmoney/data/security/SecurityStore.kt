@@ -97,12 +97,20 @@ class SecurityStore @Inject constructor(
     private val _dismissedBannerMonth = MutableStateFlow(prefs.getString(KEY_DISMISSED_BANNER_YM, null))
     val dismissedBannerMonth: StateFlow<String?> = _dismissedBannerMonth.asStateFlow()
 
+    private val _tutorialPending = MutableStateFlow(prefs.getBoolean(KEY_TUTORIAL_PENDING, false))
+    val tutorialPending: StateFlow<Boolean> = _tutorialPending.asStateFlow()
+
     fun dismissBannerMonth(yearMonth: String) {
         prefs.edit().putString(KEY_DISMISSED_BANNER_YM, yearMonth).apply()
         _dismissedBannerMonth.value = yearMonth
     }
 
-    fun hasPinCached(): Boolean = cachedHasPin ?: prefs.contains(KEY_BLOB)
+    fun setTutorialPending(pending: Boolean) {
+        prefs.edit().putBoolean(KEY_TUTORIAL_PENDING, pending).apply()
+        _tutorialPending.value = pending
+    }
+
+    fun hasPinCached(): Boolean = cachedHasPin ?: prefs.getBoolean(KEY_HAS_PIN_HINT, false)
 
     fun autoLockSecondsCached(): Int = cachedAutoLockSeconds
 
@@ -193,6 +201,60 @@ class SecurityStore @Inject constructor(
         writeLocked(
             readLocked().copy(
                 recoveryPairs = normalized,
+                recoveryFailedAttempts = 0,
+                recoveryLockoutUntilElapsedMs = 0L,
+                recoveryLockoutDurationMs = 0L,
+                recoveryLockoutSavedElapsedMs = 0L,
+            ),
+        )
+    }
+
+    /** Atomically stores PIN verifier and 3 normalized recovery questions in one write. */
+    fun setPinWithRecovery(pin: String, pairs: List<RecoveryPair>) {
+        require(pairs.size == 3) { "Exactly 3 recovery questions are required" }
+        val normalized = pairs.map { RecoveryPair(it.question.trim(), RecoveryMatcher.normalize(it.answer)) }
+        val salt = PinCrypto.generateSalt()
+        val verifier = PinCrypto.deriveVerifier(pin, salt)
+        try {
+            val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
+            val verifierB64 = Base64.encodeToString(verifier, Base64.NO_WRAP)
+            synchronized(lock) {
+                val current = readLocked()
+                writeLocked(
+                    current.copy(
+                        pinSaltBase64 = saltB64,
+                        pinVerifierBase64 = verifierB64,
+                        pinIterations = PinCrypto.ITERATIONS,
+                        recoveryPairs = normalized,
+                        pinFailedAttempts = 0,
+                        pinLockoutUntilElapsedMs = 0L,
+                        pinLockoutDurationMs = 0L,
+                        pinLockoutSavedElapsedMs = 0L,
+                        recoveryFailedAttempts = 0,
+                        recoveryLockoutUntilElapsedMs = 0L,
+                        recoveryLockoutDurationMs = 0L,
+                        recoveryLockoutSavedElapsedMs = 0L,
+                    ),
+                )
+            }
+        } finally {
+            Arrays.fill(salt, 0)
+            Arrays.fill(verifier, 0)
+        }
+    }
+
+    /** Removes PIN, recovery pairs, and biometric toggle when disabling PIN lock. */
+    fun clearPinAndRecovery() = synchronized(lock) {
+        writeLocked(
+            readLocked().copy(
+                pinSaltBase64 = "",
+                pinVerifierBase64 = "",
+                recoveryPairs = emptyList(),
+                biometricEnabled = false,
+                pinFailedAttempts = 0,
+                pinLockoutUntilElapsedMs = 0L,
+                pinLockoutDurationMs = 0L,
+                pinLockoutSavedElapsedMs = 0L,
                 recoveryFailedAttempts = 0,
                 recoveryLockoutUntilElapsedMs = 0L,
                 recoveryLockoutDurationMs = 0L,
@@ -343,6 +405,7 @@ class SecurityStore @Inject constructor(
         cachedHasPin = false
         cachedAutoLockSeconds = SecurityRecord.DEFAULT_AUTO_LOCK_SECONDS
         _dismissedBannerMonth.value = null
+        _tutorialPending.value = false
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
@@ -378,7 +441,10 @@ class SecurityStore @Inject constructor(
     private fun writeLocked(record: SecurityRecord) {
         val plain = json.encodeToString(record).encodeToByteArray()
         try {
-            prefs.edit().putString(KEY_BLOB, wrap(plain)).commit()
+            prefs.edit()
+                .putString(KEY_BLOB, wrap(plain))
+                .putBoolean(KEY_HAS_PIN_HINT, record.hasPin)
+                .commit()
             cachedHasPin = record.hasPin
             cachedAutoLockSeconds = record.autoLockSeconds
         } finally {
@@ -468,7 +534,9 @@ class SecurityStore @Inject constructor(
         const val KEY_ALIAS = "yourmoney_sec_key"
         const val PREFS_NAME = "yourmoney_sec"
         const val KEY_BLOB = "sec_record"
+        const val KEY_HAS_PIN_HINT = "has_pin_hint"
         const val KEY_DISMISSED_BANNER_YM = "dismissed_monthly_banner_ym"
+        const val KEY_TUTORIAL_PENDING = "tutorial_pending"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
     }

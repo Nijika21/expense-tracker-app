@@ -71,11 +71,13 @@ import com.nijika21.yourmoney.ui.riwayat.RingkasanBulananViewModel
 import com.nijika21.yourmoney.ui.riwayat.RiwayatScreen
 import com.nijika21.yourmoney.ui.riwayat.RiwayatViewModel
 import com.nijika21.yourmoney.ui.security.ChangeOrResetPinScreen
+import com.nijika21.yourmoney.ui.security.DisablePinScreen
 import com.nijika21.yourmoney.ui.security.EditRecoveryQuestionsScreen
 import com.nijika21.yourmoney.ui.security.PinGateScreen
 import com.nijika21.yourmoney.ui.security.QuickPinMigrationScreen
 import com.nijika21.yourmoney.ui.security.RecoveryVerifyScreen
 import com.nijika21.yourmoney.ui.security.SecurityViewModel
+import com.nijika21.yourmoney.ui.security.SetupPinWithRecoveryScreen
 import com.nijika21.yourmoney.ui.setup.PermissionReadinessScreen
 import com.nijika21.yourmoney.ui.setup.SetupWizardScreen
 import com.nijika21.yourmoney.ui.setup.SetupWizardViewModel
@@ -96,7 +98,9 @@ object Destination {
     const val REMINDER_SETTINGS = "reminder_settings"
     private const val RINGKASAN_BASE = "ringkasan_bulanan"
     const val RINGKASAN_BULANAN = "$RINGKASAN_BASE?yearMonth={yearMonth}"
+    const val SETUP_PIN = "setup_pin"
     const val CHANGE_PIN = "change_pin"
+    const val DISABLE_PIN = "disable_pin"
     const val EDIT_RECOVERY = "edit_recovery"
     const val PERMISSION_READINESS = "permission_readiness"
 
@@ -140,88 +144,87 @@ fun YourMoneyNavGraph(
     val pinGateState by securityViewModel.pinGate.collectAsStateWithLifecycle()
     val securitySettings by securityViewModel.settings.collectAsStateWithLifecycle()
     val recoveryState by securityViewModel.recovery.collectAsStateWithLifecycle()
+    val backupViewModel: BackupViewModel = hiltViewModel()
+    val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var lockOverlay by rememberSaveable { mutableStateOf(LockOverlayScreen.PIN) }
     var hasUnlockedOnce by rememberSaveable { mutableStateOf(false) }
-
-    // Pre-onboarding gates render exclusively before any ledger UI exists.
-    when (gateState) {
-        AppGateState.Loading -> {
-            Box(modifier.fillMaxSize().background(YourMoneyTheme.colors.background))
-            return
-        }
-
-        AppGateState.SetupWizard -> {
-            val setupVm: SetupWizardViewModel = hiltViewModel()
-            val setupState by setupVm.uiState.collectAsStateWithLifecycle()
-            SetupWizardScreen(
-                state = setupState,
-                onRefreshReadiness = setupVm::refreshReadiness,
-                onNext = setupVm::nextStep,
-                onPrev = setupVm::prevStep,
-                onPinCreated = setupVm::setDraftPin,
-                onRecoverySaved = setupVm::setDraftRecovery,
-                onUpdateSaldo = setupVm::updateSaldoInput,
-                onFinish = setupVm::finishSetup,
-                onOpenListenerSettings = onOpenListenerSettings,
-                onOpenNotificationSettings = onOpenNotificationSettings,
-                onOpenExactAlarmSettings = onOpenExactAlarmSettings,
-                onOpenUsageAccessSettings = onOpenUsageAccessSettings,
-                onOpenBatterySettings = onOpenBatterySettings,
-                modifier = modifier,
-            )
-            return
-        }
-
-        AppGateState.QuickPinMigration -> {
-            QuickPinMigrationScreen(
-                onComplete = securityViewModel::completeQuickPinMigration,
-                modifier = modifier,
-            )
-            return
-        }
-
-        is AppGateState.Locked, AppGateState.Unlocked -> Unit
-    }
-
-    val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
-    val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
-    val dompetViewModel: DompetViewModel = hiltViewModel()
-    val backupViewModel: BackupViewModel = hiltViewModel()
-    val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
-
-    LaunchedEffect(gateState) {
-        if (gateState is AppGateState.Unlocked) {
-            hasUnlockedOnce = true
-        } else if (gateState is AppGateState.Locked) {
-            lockOverlay = LockOverlayScreen.PIN
-            backupViewModel.clearSensitiveState()
-            securityViewModel.refreshAll()
-        }
-    }
-
-    LaunchedEffect(openReminderSignal, gateState) {
-        if (openReminderSignal > 0 && gateState is AppGateState.Unlocked) {
-            onReminderSignalConsumed()
-            navController.navigate(Destination.REMINDER_PROMPT) {
-                launchSingleTop = true
-            }
-        }
-    }
-
-    val subEnter = {
-        slideInHorizontally(tween(YourMoneyMotion.ROUTE_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 4 } +
-            fadeIn(tween(YourMoneyMotion.COLOR_MS))
-    }
-    val subExit = {
-        slideOutHorizontally(tween(YourMoneyMotion.ROUTE_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it / 4 } +
-            fadeOut(tween(240))
-    }
-
-    val lockedGate = gateState as? AppGateState.Locked
+    var onSetupRestoreComplete by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     Box(modifier.fillMaxSize()) {
+        when (gateState) {
+            AppGateState.Loading -> {
+                Box(Modifier.fillMaxSize().background(YourMoneyTheme.colors.background))
+            }
+
+            AppGateState.SetupWizard -> {
+                val setupVm: SetupWizardViewModel = hiltViewModel()
+                val setupState by setupVm.uiState.collectAsStateWithLifecycle()
+                SetupWizardScreen(
+                    state = setupState,
+                    onRefreshReadiness = setupVm::refreshReadiness,
+                    onPageChanged = setupVm::setPage,
+                    onPinAndRecoverySaved = setupVm::setDraftPinWithRecovery,
+                    onClearDraftPin = setupVm::clearDraftPin,
+                    onUpdateSaldo = setupVm::updateSaldoInput,
+                    onOpenRestoreBackup = {
+                        onSetupRestoreComplete = setupVm::markRestoredFromBackup
+                        backupViewModel.openRestore()
+                    },
+                    onFinish = setupVm::finishSetup,
+                    onOpenListenerSettings = onOpenListenerSettings,
+                    onOpenNotificationSettings = onOpenNotificationSettings,
+                    onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            AppGateState.QuickPinMigration -> {
+                QuickPinMigrationScreen(
+                    onComplete = securityViewModel::completeQuickPinMigration,
+                    onSkip = securityViewModel::skipQuickPinMigration,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            is AppGateState.Locked, AppGateState.Unlocked -> {
+                val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
+                val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
+                val dompetViewModel: DompetViewModel = hiltViewModel()
+
+                LaunchedEffect(gateState) {
+                    if (gateState is AppGateState.Unlocked) {
+                        hasUnlockedOnce = true
+                    } else if (gateState is AppGateState.Locked) {
+                        lockOverlay = LockOverlayScreen.PIN
+                        backupViewModel.clearSensitiveState()
+                        securityViewModel.refreshAll()
+                    }
+                }
+
+                LaunchedEffect(openReminderSignal, gateState) {
+                    if (openReminderSignal > 0 && gateState is AppGateState.Unlocked) {
+                        onReminderSignalConsumed()
+                        navController.navigate(Destination.REMINDER_PROMPT) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+
+                val subEnter = {
+                    slideInHorizontally(tween(YourMoneyMotion.ROUTE_ENTER_MS, easing = YourMoneyMotion.EmphasizedDecelerate)) { it / 4 } +
+                        fadeIn(tween(YourMoneyMotion.COLOR_MS))
+                }
+                val subExit = {
+                    slideOutHorizontally(tween(YourMoneyMotion.ROUTE_EXIT_MS, easing = YourMoneyMotion.EmphasizedAccelerate)) { it / 4 } +
+                        fadeOut(tween(240))
+                }
+
+                val lockedGate = gateState as? AppGateState.Locked
+
+                Box(Modifier.fillMaxSize()) {
         // Defer NavHost creation until first unlock; clear semantics when re-locked so no ledger data leaks.
         if (hasUnlockedOnce) {
             Box(
@@ -332,8 +335,14 @@ fun YourMoneyNavGraph(
                             onOpenReminderPrompt = {
                                 navController.navigate(Destination.REMINDER_PROMPT) { launchSingleTop = true }
                             },
+                            onOpenSetupPin = {
+                                navController.navigate(Destination.SETUP_PIN) { launchSingleTop = true }
+                            },
                             onOpenChangePin = {
                                 navController.navigate(Destination.CHANGE_PIN) { launchSingleTop = true }
+                            },
+                            onOpenDisablePin = {
+                                navController.navigate(Destination.DISABLE_PIN) { launchSingleTop = true }
                             },
                             onOpenEditRecovery = {
                                 navController.navigate(Destination.EDIT_RECOVERY) { launchSingleTop = true }
@@ -347,6 +356,15 @@ fun YourMoneyNavGraph(
                             onOpenRestoreBackup = backupViewModel::openRestore,
                             onOpenPermissionReadiness = {
                                 navController.navigate(Destination.PERMISSION_READINESS) { launchSingleTop = true }
+                            },
+                            onReplayTutorial = {
+                                securityViewModel.replayTutorial()
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        NavTab.HOME.ordinal,
+                                        animationSpec = YourMoneyMotion.pagerTabSpring,
+                                    )
+                                }
                             },
                             onOpenDiagnostics = {
                                 navController.navigate(Destination.DIAGNOSTICS) { launchSingleTop = true }
@@ -414,23 +432,6 @@ fun YourMoneyNavGraph(
                     onSaldoAsliInput = dompetViewModel::setSaldoAsliInputReconcile,
                     onCocokkanSaldo = dompetViewModel::cocokkanSaldo,
                     onDismiss = dompetViewModel::dismissReconcile,
-                )
-
-                BackupRestoreSheetHost(
-                    state = backupState,
-                    defaultFileName = backupViewModel.defaultBackupFileName(),
-                    onSuppressNextLock = onSuppressNextLock,
-                    onPassphraseChange = backupViewModel::setPassphrase,
-                    onConfirmPassphraseChange = backupViewModel::setConfirmPassphrase,
-                    onExportUriPicked = { uri ->
-                        backupViewModel.onExportUriPicked(uri) { securityViewModel.refreshAll() }
-                    },
-                    onRestoreUriPicked = backupViewModel::onRestoreUriPicked,
-                    onDecryptPreview = backupViewModel::decryptAndPreview,
-                    onConfirmRestore = {
-                        backupViewModel.confirmRestore { securityViewModel.refreshAll() }
-                    },
-                    onDismiss = backupViewModel::dismiss,
                 )
             }
         }
@@ -630,6 +631,22 @@ fun YourMoneyNavGraph(
         }
 
         composable(
+            route = Destination.SETUP_PIN,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            SetupPinWithRecoveryScreen(
+                onComplete = { pin, pairs ->
+                    securityViewModel.setupPinWithRecovery(pin, pairs) {
+                        Toast.makeText(context, "PIN berhasil dipasang.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                },
+                onCancel = { navController.popBackStack() },
+            )
+        }
+
+        composable(
             route = Destination.CHANGE_PIN,
             enterTransition = { subEnter() },
             popExitTransition = { subExit() },
@@ -640,6 +657,23 @@ fun YourMoneyNavGraph(
                 onCommitNewPin = { newPin ->
                     securityViewModel.saveNewPin(newPin) {
                         Toast.makeText(context, "PIN berhasil diubah.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.DISABLE_PIN,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            DisablePinScreen(
+                onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
+                onConfirmDisable = {
+                    securityViewModel.disablePin {
+                        Toast.makeText(context, "PIN berhasil dimatikan.", Toast.LENGTH_SHORT).show()
                         navController.popBackStack()
                     }
                 },
@@ -749,6 +783,34 @@ fun YourMoneyNavGraph(
             }
         }
     }
+    }
+            }
+        }
+        if (gateState !is AppGateState.Locked && gateState !is AppGateState.Loading) {
+            BackupRestoreSheetHost(
+                state = backupState,
+                defaultFileName = backupViewModel.defaultBackupFileName(),
+                onSuppressNextLock = onSuppressNextLock,
+                onPassphraseChange = backupViewModel::setPassphrase,
+                onConfirmPassphraseChange = backupViewModel::setConfirmPassphrase,
+                onExportUriPicked = { uri ->
+                    backupViewModel.onExportUriPicked(uri) { securityViewModel.refreshAll() }
+                },
+                onRestoreUriPicked = backupViewModel::onRestoreUriPicked,
+                onDecryptPreview = backupViewModel::decryptAndPreview,
+                onConfirmRestore = {
+                    backupViewModel.confirmRestore {
+                        securityViewModel.refreshAll()
+                        onSetupRestoreComplete?.invoke()
+                        onSetupRestoreComplete = null
+                    }
+                },
+                onDismiss = {
+                    onSetupRestoreComplete = null
+                    backupViewModel.dismiss()
+                },
+            )
+        }
     }
 }
 

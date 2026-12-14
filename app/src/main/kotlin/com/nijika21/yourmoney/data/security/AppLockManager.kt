@@ -60,13 +60,18 @@ class AppLockManager @Inject constructor(
             _gateState.value = AppGateState.Locked(pendingDeepLinkSubtitle)
             return
         }
-        if (!rec.hasPin || !rec.setupCompleted) {
+        if (!rec.setupCompleted) {
             val txCount = withContext(Dispatchers.IO) { runCatching { transactionDao.count() }.getOrDefault(0L) }
             _gateState.value = if (txCount > 0L) {
                 AppGateState.QuickPinMigration
             } else {
                 AppGateState.SetupWizard
             }
+            return
+        }
+        if (!rec.hasPin) {
+            pendingDeepLinkSubtitle = null
+            _gateState.value = AppGateState.Unlocked
             return
         }
         if (_gateState.value !is AppGateState.Unlocked) {
@@ -93,7 +98,7 @@ class AppLockManager @Inject constructor(
     }
 
     fun onAppBackgrounded() {
-        if (_gateState.value is AppGateState.Unlocked) {
+        if (_gateState.value is AppGateState.Unlocked && securityStore.hasPinCached()) {
             val now = SystemClock.elapsedRealtime()
             backgroundedAtElapsedMs = now
             val requestedAt = suppressRequestedAtElapsedMs

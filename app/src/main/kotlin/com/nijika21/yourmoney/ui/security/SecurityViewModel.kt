@@ -37,6 +37,7 @@ data class PinGateUiState(
 )
 
 data class SecuritySettingsUiState(
+    val hasPin: Boolean = false,
     val biometricAvailable: Boolean = false,
     val biometricEnabled: Boolean = false,
     val autoLockSeconds: Int = 30,
@@ -61,6 +62,7 @@ class SecurityViewModel @Inject constructor(
 ) : ViewModel() {
 
     val gateState: StateFlow<AppGateState> = lockManager.gateState
+    val tutorialPending: StateFlow<Boolean> = securityStore.tutorialPending
 
     private val _pinGate = MutableStateFlow(PinGateUiState())
     val pinGate: StateFlow<PinGateUiState> = _pinGate.asStateFlow()
@@ -110,6 +112,7 @@ class SecurityViewModel @Inject constructor(
                 )
             }
             _settings.value = SecuritySettingsUiState(
+                hasPin = rec.hasPin,
                 biometricAvailable = bioAvail,
                 biometricEnabled = rec.biometricEnabled && bioAvail,
                 autoLockSeconds = rec.autoLockSeconds,
@@ -279,8 +282,7 @@ class SecurityViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.Default) {
-                    securityStore.setPin(pin)
-                    securityStore.setRecoveryPairs(pairs)
+                    securityStore.setPinWithRecovery(pin, pairs)
                     securityStore.setSetupCompleted(true)
                 }
                 refreshAll()
@@ -289,6 +291,56 @@ class SecurityViewModel @Inject constructor(
                 mutationInFlight = false
             }
         }
+    }
+
+    fun skipQuickPinMigration() {
+        if (mutationInFlight) return
+        mutationInFlight = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { securityStore.setSetupCompleted(true) }
+                refreshAll()
+                lockManager.markUnlocked()
+            } finally {
+                mutationInFlight = false
+            }
+        }
+    }
+
+    fun setupPinWithRecovery(pin: String, pairs: List<RecoveryPair>, onDone: () -> Unit) {
+        if (mutationInFlight) return
+        mutationInFlight = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.Default) { securityStore.setPinWithRecovery(pin, pairs) }
+                refreshAll()
+                onDone()
+            } finally {
+                mutationInFlight = false
+            }
+        }
+    }
+
+    fun disablePin(onDone: () -> Unit) {
+        if (mutationInFlight) return
+        mutationInFlight = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { securityStore.clearPinAndRecovery() }
+                refreshAll()
+                onDone()
+            } finally {
+                mutationInFlight = false
+            }
+        }
+    }
+
+    fun markTutorialDone() {
+        securityStore.setTutorialPending(false)
+    }
+
+    fun replayTutorial() {
+        securityStore.setTutorialPending(true)
     }
 
     fun resetPinFromRecovery(newPin: String, onDone: () -> Unit) {

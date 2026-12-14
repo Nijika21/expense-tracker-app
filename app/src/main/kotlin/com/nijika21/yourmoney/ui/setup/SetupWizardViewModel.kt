@@ -42,13 +42,18 @@ data class ReadinessStatus(
 )
 
 data class SetupWizardUiState(
-    val step: Int = 1,
+    val pageIndex: Int = 0,
     val readiness: ReadinessStatus = ReadinessStatus(),
+    val draftPinSet: Boolean = false,
+    val restoredFromBackup: Boolean = false,
     val wallets: List<WalletWithBalance> = emptyList(),
     val saldoInputs: Map<String, String> = emptyMap(),
     val finishing: Boolean = false,
     val errorText: String? = null,
-)
+) {
+    val hasAnyOpeningBalance: Boolean
+        get() = saldoInputs.values.any { (it.toLongOrNull() ?: 0L) > 0L }
+}
 
 @HiltViewModel
 class SetupWizardViewModel @Inject constructor(
@@ -66,17 +71,9 @@ class SetupWizardViewModel @Inject constructor(
 
     private var draftPin: String = ""
     private var draftRecovery: List<RecoveryPair> = emptyList()
-    private var walletsLoaded: Boolean = false
     private var refreshJob: Job? = null
 
     init {
-        refreshReadiness()
-    }
-
-    /** Lazy-loads wallets only when the wizard needs opening balances, avoiding unnecessary DB work on standalone readiness screen. */
-    fun ensureWalletsLoaded() {
-        if (walletsLoaded) return
-        walletsLoaded = true
         viewModelScope.launch {
             runCatching { ledger.seedWalletsIfEmpty() }
             val wallets = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
@@ -87,6 +84,7 @@ class SetupWizardViewModel @Inject constructor(
                 )
             }
         }
+        refreshReadiness()
     }
 
     fun refreshReadiness() {
@@ -115,25 +113,45 @@ class SetupWizardViewModel @Inject constructor(
         }
     }
 
-    fun nextStep() {
-        val next = (_uiState.value.step + 1).coerceAtMost(TOTAL_STEPS)
-        _uiState.update { it.copy(step = next, errorText = null) }
-        if (next == 6) ensureWalletsLoaded()
-        refreshReadiness()
+    fun setPage(index: Int) {
+        _uiState.update { it.copy(pageIndex = index.coerceIn(0, PAGE_COUNT - 1), errorText = null) }
     }
 
-    fun prevStep() {
-        _uiState.update { it.copy(step = (it.step - 1).coerceAtLeast(1), errorText = null) }
-    }
-
-    fun setDraftPin(pin: String) {
+    fun setDraftPinWithRecovery(pin: String, pairs: List<RecoveryPair>) {
         draftPin = pin
-        nextStep()
+        draftRecovery = pairs
+        _uiState.update {
+            it.copy(
+                draftPinSet = true,
+                readiness = it.readiness.copy(pinConfigured = true),
+                pageIndex = 3,
+                errorText = null,
+            )
+        }
     }
 
-    fun setDraftRecovery(pairs: List<RecoveryPair>) {
-        draftRecovery = pairs
-        nextStep()
+    fun clearDraftPin() {
+        draftPin = ""
+        draftRecovery = emptyList()
+        _uiState.update {
+            it.copy(
+                draftPinSet = false,
+                readiness = it.readiness.copy(pinConfigured = false),
+            )
+        }
+    }
+
+    fun markRestoredFromBackup() {
+        viewModelScope.launch {
+            val wallets = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(
+                    restoredFromBackup = true,
+                    wallets = wallets,
+                    pageIndex = 1,
+                )
+            }
+        }
     }
 
     fun updateSaldoInput(walletId: String, raw: String) {
@@ -146,21 +164,23 @@ class SetupWizardViewModel @Inject constructor(
         _uiState.update { it.copy(finishing = true, errorText = null) }
         viewModelScope.launch {
             try {
+                val restored = _uiState.value.restoredFromBackup
                 withContext(Dispatchers.Default) {
-                    val existing = runCatching { securityStore.read() }.getOrNull()
-                    val hasPinReady = draftPin.length == 6 || existing?.hasPin == true
-                    val hasRecoveryReady = draftRecovery.size == 3 || existing?.recoveryPairs?.size == 3
-                    require(hasPinReady && hasRecoveryReady) {
-                        "PIN dan 3 pertanyaan pemulihan wajib diisi terlebih dahulu."
+                    if (draftPin.length == 6) {
+                        require(draftRecovery.size == 3) {
+                            "Pertanyaan pemulihan wajib diisi saat memasang PIN."
+                        }
+                        securityStore.setPinWithRecovery(draftPin, draftRecovery)
                     }
-                    if (draftPin.length == 6) securityStore.setPin(draftPin)
-                    if (draftRecovery.size == 3) securityStore.setRecoveryPairs(draftRecovery)
                     securityStore.setSetupCompleted(true)
+                    securityStore.setTutorialPending(!restored)
                 }
-                for ((walletId, digits) in _uiState.value.saldoInputs) {
-                    val amount = digits.toLongOrNull() ?: 0L
-                    if (amount > 0L) {
-                        runCatching { ledger.setSaldoAwal(walletId, amount) }
+                if (!restored) {
+                    for ((walletId, digits) in _uiState.value.saldoInputs) {
+                        val amount = digits.toLongOrNull() ?: 0L
+                        if (amount > 0L) {
+                            runCatching { ledger.setSaldoAwal(walletId, amount) }
+                        }
                     }
                 }
                 lockManager.markUnlocked()
@@ -178,6 +198,6 @@ class SetupWizardViewModel @Inject constructor(
     }
 
     companion object {
-        const val TOTAL_STEPS = 7
+        const val PAGE_COUNT = 4
     }
 }

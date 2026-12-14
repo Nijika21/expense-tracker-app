@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -60,7 +61,9 @@ fun LainnyaScreen(
     onOpenReminderSettings: () -> Unit,
     onOpenReminderQueue: () -> Unit,
     onOpenReminderPrompt: () -> Unit,
+    onOpenSetupPin: () -> Unit,
     onOpenChangePin: () -> Unit,
+    onOpenDisablePin: () -> Unit,
     onOpenEditRecovery: () -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onSelectAutoLockSeconds: (Int) -> Unit,
@@ -68,6 +71,7 @@ fun LainnyaScreen(
     onOpenExportBackup: () -> Unit,
     onOpenRestoreBackup: () -> Unit,
     onOpenPermissionReadiness: () -> Unit,
+    onReplayTutorial: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
@@ -167,61 +171,79 @@ fun LainnyaScreen(
             Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 SectionHeader("Keamanan")
                 CardGroup(bordered = false) {
-                    MenuRow(
-                        icon = YourMoneyIcons.Lock,
-                        title = "Ubah PIN",
-                        value = "6 digit",
-                        shape = shapes.cardTop,
-                        onClick = onOpenChangePin,
-                    )
-                    RowDivider()
-                    MenuRow(
-                        icon = YourMoneyIcons.Shield,
-                        title = "Pertanyaan pemulihan",
-                        value = if (securityState.recoveryQuestions.size == 3) "Aktif" else "Atur",
-                        shape = RectangleShape,
-                        onClick = onOpenEditRecovery,
-                    )
-                    if (securityState.biometricAvailable) {
+                    if (!securityState.hasPin) {
+                        MenuRow(
+                            icon = YourMoneyIcons.Lock,
+                            title = "Pasang PIN",
+                            value = "Belum aktif",
+                            shape = shapes.card,
+                            onClick = onOpenSetupPin,
+                        )
+                    } else {
+                        MenuRow(
+                            icon = YourMoneyIcons.Lock,
+                            title = "Ubah PIN",
+                            value = "6 digit",
+                            shape = shapes.cardTop,
+                            onClick = onOpenChangePin,
+                        )
                         RowDivider()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = dimens.rowMinHeight)
-                                .rowPressable { onToggleBiometric(!securityState.biometricEnabled) }
-                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            YmIcon(YourMoneyIcons.Fingerprint, tint = colors.textSecondary, size = 20.dp)
-                            Spacer(Modifier.width(dimens.gapM))
-                            Text(
-                                "Buka dengan sidik jari",
-                                style = type.rowTitle,
-                                color = colors.textPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(
-                                checked = securityState.biometricEnabled,
-                                onCheckedChange = null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.accentLimeInk,
-                                    checkedTrackColor = colors.accentLime,
-                                    checkedBorderColor = Color.Transparent,
-                                    uncheckedThumbColor = colors.textSecondary,
-                                    uncheckedTrackColor = colors.surface,
-                                    uncheckedBorderColor = colors.borderStrong,
-                                ),
-                            )
+                        MenuRow(
+                            icon = YourMoneyIcons.Shield,
+                            title = "Pertanyaan pemulihan",
+                            value = if (securityState.recoveryQuestions.size == 3) "Aktif" else "Atur",
+                            shape = RectangleShape,
+                            onClick = onOpenEditRecovery,
+                        )
+                        if (securityState.biometricAvailable) {
+                            RowDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = dimens.rowMinHeight)
+                                    .rowPressable { onToggleBiometric(!securityState.biometricEnabled) }
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YmIcon(YourMoneyIcons.Fingerprint, tint = colors.textSecondary, size = 20.dp)
+                                Spacer(Modifier.width(dimens.gapM))
+                                Text(
+                                    "Buka dengan sidik jari",
+                                    style = type.rowTitle,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = securityState.biometricEnabled,
+                                    onCheckedChange = null,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = colors.accentLimeInk,
+                                        checkedTrackColor = colors.accentLime,
+                                        checkedBorderColor = Color.Transparent,
+                                        uncheckedThumbColor = colors.textSecondary,
+                                        uncheckedTrackColor = colors.surface,
+                                        uncheckedBorderColor = colors.borderStrong,
+                                    ),
+                                )
+                            }
                         }
+                        RowDivider()
+                        MenuRow(
+                            icon = YourMoneyIcons.Clock,
+                            title = "Kunci otomatis",
+                            value = autoLockLabel,
+                            shape = RectangleShape,
+                            onClick = { pickAutoLock = true },
+                        )
+                        RowDivider()
+                        MenuRow(
+                            icon = YourMoneyIcons.Lock,
+                            title = "Matikan PIN",
+                            shape = shapes.cardBottom,
+                            titleColor = colors.danger,
+                            onClick = onOpenDisablePin,
+                        )
                     }
-                    RowDivider()
-                    MenuRow(
-                        icon = YourMoneyIcons.Clock,
-                        title = "Kunci otomatis",
-                        value = autoLockLabel,
-                        shape = shapes.cardBottom,
-                        onClick = { pickAutoLock = true },
-                    )
                 }
             }
 
@@ -264,6 +286,14 @@ fun LainnyaScreen(
                         title = "Izin & baterai",
                         shape = shapes.cardTop,
                         onClick = onOpenPermissionReadiness,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Compass,
+                        title = "Panduan aplikasi",
+                        value = "Tur singkat",
+                        shape = RectangleShape,
+                        onClick = onReplayTutorial,
                     )
                     RowDivider()
                     MenuRow(
@@ -346,6 +376,7 @@ private fun MenuRow(
     onClick: () -> Unit,
     value: String? = null,
     badgeCount: Int = 0,
+    titleColor: Color = YourMoneyTheme.colors.textPrimary,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -361,14 +392,16 @@ private fun MenuRow(
     ) {
         YmIcon(
             icon = icon,
-            tint = colors.textSecondary,
+            tint = if (titleColor == colors.danger) colors.danger else colors.textSecondary,
             size = 20.dp,
         )
         Spacer(Modifier.width(dimens.gapM))
         Text(
             text = title,
             style = type.rowTitle,
-            color = colors.textPrimary,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (badgeCount > 0) {
