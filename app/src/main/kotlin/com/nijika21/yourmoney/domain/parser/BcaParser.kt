@@ -179,9 +179,9 @@ class BcaParser : NotificationParser {
          * at all, which is safe only because the phrase in front of it anchors it.
          */
         val cashOperations: List<Pair<Regex, CashMovement>> = listOf(
-            Regex("""Berhasil\s*[-–—]?\s*Tarik\s+Tunai\s+([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
+            Regex("""Berhasil\s*[-–—]?\s*Tarik\s+Tunai\s+(?:(?:Rp|IDR)\s*)?([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
                 tarikTunai,
-            Regex("""Berhasil\s*[-–—]?\s*Setor\s+Tunai\s+([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
+            Regex("""Berhasil\s*[-–—]?\s*Setor\s+Tunai\s+(?:(?:Rp|IDR)\s*)?([\d.,]*\d)""", RegexOption.IGNORE_CASE) to
                 setorTunai,
         )
 
