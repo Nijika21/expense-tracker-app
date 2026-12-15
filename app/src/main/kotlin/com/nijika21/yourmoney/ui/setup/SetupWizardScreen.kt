@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.nijika21.yourmoney.data.security.RecoveryPair
+import com.nijika21.yourmoney.domain.model.WalletCatalog
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.ui.components.AddCustomWalletSheet
@@ -83,6 +84,7 @@ import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
+import com.nijika21.yourmoney.ui.components.SearchInputBox
 import com.nijika21.yourmoney.ui.components.SectionHeader
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
@@ -104,7 +106,8 @@ fun SetupWizardScreen(
     onRefreshReadiness: () -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleBuiltInWallet: (String) -> Unit,
-    onAddCustomWallet: (String, WalletJenis) -> String?,
+    onSearchQueryChanged: (String) -> Unit,
+    onAddCustomWallet: (String, WalletJenis, String?) -> String?,
     onRemoveCustomWallet: (String) -> Unit,
     onConfirmWallets: () -> Unit,
     onChooseCashOnly: () -> Unit,
@@ -270,6 +273,7 @@ fun SetupWizardScreen(
                 SetupPage.WALLETS -> PageSelectWallets(
                     state = state,
                     onToggleBuiltIn = onToggleBuiltInWallet,
+                    onSearchQueryChanged = onSearchQueryChanged,
                     onAddCustom = onAddCustomWallet,
                     onRemoveCustom = onRemoveCustomWallet,
                     onNext = onConfirmWallets,
@@ -572,7 +576,8 @@ private fun SampleLedgerRow(
 private fun PageSelectWallets(
     state: SetupWizardUiState,
     onToggleBuiltIn: (String) -> Unit,
-    onAddCustom: (String, WalletJenis) -> String?,
+    onSearchQueryChanged: (String) -> Unit,
+    onAddCustom: (String, WalletJenis, String?) -> String?,
     onRemoveCustom: (String) -> Unit,
     onNext: () -> Unit,
     onCashOnly: () -> Unit,
@@ -583,31 +588,52 @@ private fun PageSelectWallets(
     val shapes = YourMoneyTheme.shapes
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
 
-    val totalRows = state.builtInOptions.size + state.customWallets.size + 1
+    val query = state.searchQuery.trim().lowercase()
+    val filteredOptions = remember(state.builtInOptions, query) {
+        if (query.isEmpty()) {
+            state.builtInOptions
+        } else {
+            state.builtInOptions.filter { it.nama.lowercase().contains(query) }
+        }
+    }
+    val filteredCustoms = remember(state.customWallets, query) {
+        if (query.isEmpty()) {
+            state.customWallets
+        } else {
+            state.customWallets.filter { it.nama.lowercase().contains(query) }
+        }
+    }
+    val totalRows = filteredOptions.size + filteredCustoms.size + 1
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = dimens.screenPadding, vertical = dimens.gapM),
     ) {
+        Spacer(Modifier.height(dimens.gapS))
+        Text("Pilih dompet", style = type.screenTitle, color = colors.textPrimary)
+        Spacer(Modifier.height(dimens.gapS))
+        Text(
+            text = "Tunai selalu aktif. Pilih bank atau e-wallet yang digunakan.",
+            style = type.body,
+            color = colors.textSecondary,
+        )
+        Spacer(Modifier.height(dimens.gapM))
+        SearchInputBox(
+            value = state.searchQuery,
+            onValueChange = onSearchQueryChanged,
+            placeholder = "Cari bank atau e-wallet",
+        )
+        Spacer(Modifier.height(dimens.gapM))
+
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Spacer(Modifier.height(dimens.gapS))
-            Text("Pilih dompet", style = type.screenTitle, color = colors.textPrimary)
-            Spacer(Modifier.height(dimens.gapS))
-            Text(
-                text = "Tunai selalu aktif. Pilih bank atau e-wallet yang digunakan.",
-                style = type.body,
-                color = colors.textSecondary,
-            )
-            Spacer(Modifier.height(dimens.gapL))
-
             CardGroup(bordered = false) {
                 var rowIdx = 0
-                state.builtInOptions.forEach { opt ->
+                filteredOptions.forEach { opt ->
                     if (rowIdx > 0) RowDivider()
                     val selected = opt.id in state.selectedBuiltInIds
                     val meta = if (opt.detected) "Terpasang · Otomatis" else "Otomatis"
@@ -622,12 +648,13 @@ private fun PageSelectWallets(
                     rowIdx++
                 }
 
-                state.customWallets.forEach { custom ->
+                filteredCustoms.forEach { custom ->
                     if (rowIdx > 0) RowDivider()
                     val jenisLabel = if (custom.jenis == WalletJenis.BANK) "Bank" else "E-wallet"
+                    val modeLabel = if (custom.linkedPackageName != null) "Notifikasi" else "Manual"
                     CustomWalletRow(
                         nama = custom.nama,
-                        meta = "Manual · $jenisLabel",
+                        meta = "$modeLabel · $jenisLabel",
                         onRemove = { onRemoveCustom(custom.id) },
                     )
                     rowIdx++
@@ -652,12 +679,16 @@ private fun PageSelectWallets(
                         color = colors.accentLime,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "Manual",
-                        style = type.caption,
-                        color = colors.textMuted,
-                    )
+                    YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
                 }
+            }
+            if (filteredOptions.isEmpty() && filteredCustoms.isEmpty()) {
+                Spacer(Modifier.height(dimens.gapS))
+                Text(
+                    text = "Tidak ditemukan di katalog. Tambah lewat tombol di atas.",
+                    style = type.caption,
+                    color = colors.textMuted,
+                )
             }
         }
 
@@ -686,6 +717,7 @@ private fun PageSelectWallets(
         AddCustomWalletSheet(
             onSubmit = onAddCustom,
             onDismiss = { showAddSheet = false },
+            launchableApps = state.launchableApps,
         )
     }
 }
@@ -747,7 +779,7 @@ private fun WalletSelectRow(
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 14.dp)
+                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 16.dp)
             }
         }
     }
@@ -795,7 +827,7 @@ private fun CustomWalletRow(
                 .pressable(shape = shapes.controlCompact, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
-            YmIcon(YourMoneyIcons.Close, tint = colors.textMuted, size = 18.dp)
+            YmIcon(YourMoneyIcons.Close, tint = colors.textMuted, size = 20.dp)
         }
     }
 }
@@ -965,7 +997,12 @@ private fun previewSpecFor(walletId: String?): CapturePreviewSpec = when (wallet
     WalletIds.GOPAY -> CapturePreviewSpec("GoPay · Notifikasi", "Pembayaran berhasil", "GoFood", "\u221232.000")
     WalletIds.OVO -> CapturePreviewSpec("OVO · Notifikasi", "Pembayaran berhasil", "Alfamart", "\u221218.500")
     WalletIds.SHOPEEPAY -> CapturePreviewSpec("ShopeePay · Notifikasi", "Pembayaran QRIS", "Bakmi GM", "\u221245.000")
-    else -> CapturePreviewSpec("BCA · Notifikasi", "Pembayaran QRIS", "Kopi Kenangan", "\u221228.000")
+    WalletIds.DANA -> CapturePreviewSpec("DANA · Notifikasi", "Pembayaran berhasil", "Indomaret", "\u221224.000")
+    WalletIds.JAGO -> CapturePreviewSpec("Bank Jago · Notifikasi", "Pembayaran QRIS", "Fore Coffee", "\u221235.000")
+    else -> {
+        val nama = walletId?.let { WalletCatalog.byId(it)?.nama } ?: "BCA"
+        CapturePreviewSpec("$nama · Notifikasi", "Pembayaran QRIS", "Kopi Kenangan", "\u221228.000")
+    }
 }
 
 /** Minimal two-node capture diagram illustrating local notification-to-ledger parsing. */

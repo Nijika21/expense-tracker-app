@@ -21,6 +21,7 @@ import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.TransactionSort
 import com.nijika21.yourmoney.domain.model.Wallet
+import com.nijika21.yourmoney.domain.model.WalletCatalog
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
@@ -36,6 +37,7 @@ data class CustomWalletSpec(
     val id: String,
     val nama: String,
     val jenis: WalletJenis,
+    val linkedPackageName: String? = null,
 )
 
 /** Read/write gateway for wallets, transactions, and reconciliation events. */
@@ -94,14 +96,19 @@ class LedgerRepository {
             urutan = row.urutan,
             packageHint = row.packageHint,
             aktif = row.aktif,
+            reportedBalance = row.reportedBalance,
+            reportedBalanceAt = row.reportedBalanceAt,
         ),
         saldo = row.saldo,
         pernahOtomatis = row.pernahOtomatis,
     )
 
-    /** Returns false only when the wallet exists and is explicitly deactivated. */
-    suspend fun isWalletActive(walletId: String): Boolean =
-        walletDao.isActive(walletId) != false
+    /** Returns true when the wallet is active (or DB is completely unseeded in unit tests). */
+    suspend fun isWalletActive(walletId: String): Boolean {
+        val active = walletDao.isActive(walletId)
+        if (active != null) return active
+        return walletDao.allIds().isEmpty()
+    }
 
     /** Soft-archives or re-activates a wallet; Tunai always remains active. */
     suspend fun setWalletAktif(walletId: String, aktif: Boolean) {
@@ -109,12 +116,50 @@ class LedgerRepository {
         walletDao.setAktif(walletId, aktif)
     }
 
-    /** Adds a manual custom wallet (or re-activates an archived wallet with the same name). */
-    suspend fun addCustomWallet(nama: String, jenis: WalletJenis): Wallet = inTransaction {
+    /** Activates a catalog preset wallet (inserting it on demand if not yet in the database). */
+    suspend fun activatePresetWallet(presetId: String): Wallet = inTransaction {
+        val preset = requireNotNull(WalletCatalog.byId(presetId)) { "Preset dompet tidak dikenal." }
+        val existing = walletDao.all().firstOrNull { it.id == preset.id }
+        if (existing != null) {
+            if (!existing.aktif) walletDao.setAktif(existing.id, true)
+            return@inTransaction Wallet(
+                id = existing.id,
+                nama = existing.nama,
+                jenis = WalletJenis.valueOf(existing.jenis),
+                terhubung = existing.terhubung,
+                saldoAwal = existing.saldoAwal,
+                urutan = existing.urutan,
+                packageHint = existing.packageHint,
+                aktif = true,
+                reportedBalance = existing.reportedBalance,
+                reportedBalanceAt = existing.reportedBalanceAt,
+            )
+        }
+        val created = Wallet(
+            id = preset.id,
+            nama = preset.nama,
+            jenis = preset.jenis,
+            terhubung = true,
+            saldoAwal = 0L,
+            urutan = preset.urutan,
+            packageHint = preset.primaryPackage,
+            aktif = true,
+        )
+        walletDao.insert(created.toEntity())
+        created
+    }
+
+    /** Adds a custom wallet (manual or linked to an installed app package) or re-activates an archived match. */
+    suspend fun addCustomWallet(
+        nama: String,
+        jenis: WalletJenis,
+        linkedPackageName: String? = null,
+    ): Wallet = inTransaction {
         val cleaned = nama.trim().take(MAX_WALLET_NAME_LEN)
         require(cleaned.isNotEmpty()) { "Nama dompet wajib diisi." }
         require(jenis != WalletJenis.CASH) { "Dompet tunai sudah tersedia." }
 
+        val cleanedPkg = linkedPackageName?.trim()?.takeIf { it.isNotEmpty() }
         val existing = walletDao.all()
         val match = existing.firstOrNull { it.nama.equals(cleaned, ignoreCase = true) }
         if (match != null) {
@@ -132,41 +177,67 @@ class LedgerRepository {
             )
         }
 
-        val nextOrder = (walletDao.maxUrutan() ?: defaultWallets.size) + 1
+        val nextOrder = maxOf(walletDao.maxUrutan() ?: WalletCatalog.presets.size, WalletCatalog.presets.size) + 1
         val wallet = Wallet(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             nama = cleaned,
             jenis = jenis,
-            terhubung = false,
+            terhubung = cleanedPkg != null,
             saldoAwal = 0L,
             urutan = nextOrder,
-            packageHint = null,
+            packageHint = cleanedPkg,
             aktif = true,
         )
         walletDao.insert(wallet.toEntity())
         wallet
     }
 
-    /** Atomically applies onboarding wallet selections, custom manual wallets, and optional opening balances. */
+    /** Atomically applies onboarding preset selections, custom wallets, and optional opening balances. */
     suspend fun applyOnboardingSelection(
         selectedBuiltInIds: Set<String>,
         customWallets: List<CustomWalletSpec> = emptyList(),
         saldoAwalById: Map<String, Long> = emptyMap(),
     ): Map<String, String> = inTransaction {
-        ensureDefaultWalletsExist()
-        for (wallet in defaultWallets) {
-            val active = wallet.id == WalletIds.TUNAI || wallet.id in selectedBuiltInIds
-            walletDao.setAktif(wallet.id, active)
-        }
-
+        ensureTunaiExists()
         val existing = walletDao.all().toMutableList()
+        val existingById = existing.associateBy { it.id }
+
+        // Activate selected catalog presets (inserting on demand); deactivate unselected existing presets.
+        val catalogIds = WalletCatalog.presets.mapTo(HashSet()) { it.id }
+        for (preset in WalletCatalog.presets) {
+            val wanted = preset.id in selectedBuiltInIds
+            val row = existingById[preset.id]
+            if (wanted) {
+                if (row == null) {
+                    val created = Wallet(
+                        id = preset.id,
+                        nama = preset.nama,
+                        jenis = preset.jenis,
+                        terhubung = true,
+                        saldoAwal = 0L,
+                        urutan = preset.urutan,
+                        packageHint = preset.primaryPackage,
+                        aktif = true,
+                    ).toEntity()
+                    walletDao.insert(created)
+                    existing += created
+                } else if (!row.aktif) {
+                    walletDao.setAktif(row.id, true)
+                }
+            } else if (row != null && row.aktif) {
+                walletDao.setAktif(row.id, false)
+            }
+        }
+        walletDao.setAktif(WalletIds.TUNAI, true)
+
         val keptCustomIds = HashSet<String>()
         val resolvedIds = HashMap<String, String>()
-        var nextOrder = (walletDao.maxUrutan() ?: defaultWallets.size) + 1
+        var nextOrder = maxOf(walletDao.maxUrutan() ?: WalletCatalog.presets.size, WalletCatalog.presets.size) + 1
 
         for (spec in customWallets) {
             val cleaned = spec.nama.trim().take(MAX_WALLET_NAME_LEN)
             if (cleaned.isEmpty() || spec.jenis == WalletJenis.CASH) continue
+            val cleanedPkg = spec.linkedPackageName?.trim()?.takeIf { it.isNotEmpty() }
             val existingMatch = existing.firstOrNull {
                 it.id == spec.id || it.nama.equals(cleaned, ignoreCase = true)
             }
@@ -179,10 +250,10 @@ class LedgerRepository {
                     id = spec.id.ifBlank { "custom_${UUID.randomUUID().toString().take(8)}" },
                     nama = cleaned,
                     jenis = spec.jenis,
-                    terhubung = false,
+                    terhubung = cleanedPkg != null,
                     saldoAwal = 0L,
                     urutan = nextOrder++,
-                    packageHint = null,
+                    packageHint = cleanedPkg,
                     aktif = true,
                 )
                 val entity = created.toEntity()
@@ -193,9 +264,8 @@ class LedgerRepository {
             }
         }
 
-        val builtInIds = defaultWallets.mapTo(HashSet()) { it.id }
         for (row in existing) {
-            if (row.id !in builtInIds && row.id !in keptCustomIds && row.aktif) {
+            if (row.id != WalletIds.TUNAI && row.id !in catalogIds && row.id !in keptCustomIds && row.aktif) {
                 walletDao.setAktif(row.id, false)
             }
         }
@@ -284,10 +354,12 @@ class LedgerRepository {
             require(walletId != walletTujuanId) { "Dompet asal dan tujuan tidak boleh sama" }
         }
         transactionDao.insert(transaction.toEntity())
+        walletDao.clearReportedBalance(walletId)
+        walletTujuanId?.let { walletDao.clearReportedBalance(it) }
         return transaction
     }
 
-    /** Records a parser-generated transaction with provenance and no user note. */
+    /** Records a parser-generated transaction with provenance and updates optional bank-reported balance hints. */
     suspend fun catatOtomatis(
         parsed: ParsedTransaction,
         parserId: String,
@@ -313,6 +385,12 @@ class LedgerRepository {
             "${parsed.jenis} from parser $parserId would not balance"
         }
         transactionDao.insert(transaction.toEntity())
+        if (parsed.reportedBalance != null) {
+            walletDao.updateReportedBalance(parsed.walletId, parsed.reportedBalance, parsed.waktu)
+        } else {
+            walletDao.clearReportedBalance(parsed.walletId)
+        }
+        parsed.walletTujuanId?.let { walletDao.clearReportedBalance(it) }
         return transaction
     }
 
@@ -506,19 +584,23 @@ class LedgerRepository {
                     transactionId = koreksi?.id,
                 ),
             )
+            walletDao.clearReportedBalance(walletId)
             koreksi
         }
 
-    /** Atomically ensures built-in wallets exist without overwriting user-selected active flags or custom wallets. */
+    /** Seeds initial wallets only on a brand-new empty DB; never overwrites or pollutes existing upgrades. */
     suspend fun seedWalletsIfEmpty() = inTransaction {
-        ensureDefaultWalletsExist()
+        val existing = walletDao.allIds().toSet()
+        if (existing.isEmpty()) {
+            walletDao.insertAll(defaultWallets.map { it.toEntity() })
+        } else if (WalletIds.TUNAI !in existing) {
+            walletDao.insert(tunaiWallet.toEntity())
+        }
     }
 
-    private suspend fun ensureDefaultWalletsExist() {
-        val existing = walletDao.allIds().toSet()
-        val missing = defaultWallets.filter { it.id !in existing }
-        if (missing.isNotEmpty()) {
-            walletDao.insertAll(missing.map { it.toEntity() })
+    private suspend fun ensureTunaiExists() {
+        if (WalletIds.TUNAI !in walletDao.allIds()) {
+            walletDao.insert(tunaiWallet.toEntity())
         }
     }
 
@@ -527,6 +609,15 @@ class LedgerRepository {
 
     private companion object {
         const val MAX_WALLET_NAME_LEN = 24
+        val tunaiWallet = Wallet(
+            id = WalletIds.TUNAI,
+            nama = "Tunai",
+            jenis = WalletJenis.CASH,
+            terhubung = false,
+            saldoAwal = 0,
+            urutan = 100,
+            packageHint = null,
+        )
         val defaultWallets = listOf(
             Wallet(
                 id = WalletIds.BCA,

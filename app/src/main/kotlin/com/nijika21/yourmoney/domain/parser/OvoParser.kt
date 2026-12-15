@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.domain.parser
 
+import com.nijika21.yourmoney.domain.capture.SensitiveContentGuard
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.WalletIds
@@ -13,6 +14,10 @@ class OvoParser : NotificationParser {
     override val packages: Set<String> = setOf("ovo.id")
 
     override fun parse(raw: RawNotification): ParseOutcome {
+        if (raw.packageName !in packages) return ParseOutcome.NotMine
+        if (SensitiveContentGuard.isSensitive(raw.title, raw.text, raw.bigText)) return ParseOutcome.Ignored
+        if (SensitiveContentGuard.isFailedAttempt(raw.title, raw.text, raw.bigText)) return ParseOutcome.Ignored
+
         val body = raw.body() ?: return ParseOutcome.NotMine
 
         // Check fee before topup because fee copy also mentions "top up".

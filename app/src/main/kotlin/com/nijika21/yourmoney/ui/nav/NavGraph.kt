@@ -65,6 +65,9 @@ import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
 import com.nijika21.yourmoney.ui.home.HomeViewModel
 import com.nijika21.yourmoney.ui.lainnya.LainnyaScreen
+import com.nijika21.yourmoney.ui.lainnya.ParserRulesScreen
+import com.nijika21.yourmoney.ui.lainnya.ParserRulesViewModel
+import com.nijika21.yourmoney.ui.review.NotificationReviewSheet
 import com.nijika21.yourmoney.ui.reminder.AntreanTertunggakScreen
 import com.nijika21.yourmoney.ui.reminder.KonfirmasiNolScreen
 import com.nijika21.yourmoney.ui.reminder.PengaturanPengingatScreen
@@ -112,6 +115,7 @@ object Destination {
     const val DISABLE_PIN = "disable_pin"
     const val EDIT_RECOVERY = "edit_recovery"
     const val PERMISSION_READINESS = "permission_readiness"
+    const val PARSER_RULES = "parser_rules"
 
     fun ringkasanBulanan(yearMonth: String? = null): String =
         if (yearMonth.isNullOrBlank()) RINGKASAN_BASE else "$RINGKASAN_BASE?yearMonth=$yearMonth"
@@ -175,6 +179,7 @@ fun YourMoneyNavGraph(
                     onRefreshReadiness = setupVm::refreshReadiness,
                     onPageChanged = setupVm::setPage,
                     onToggleBuiltInWallet = setupVm::toggleBuiltInWallet,
+                    onSearchQueryChanged = setupVm::updateSearchQuery,
                     onAddCustomWallet = setupVm::addCustomWallet,
                     onRemoveCustomWallet = setupVm::removeCustomWallet,
                     onConfirmWallets = setupVm::confirmWalletSelectionAndAdvance,
@@ -275,6 +280,7 @@ fun YourMoneyNavGraph(
             val walletSheetState by dompetViewModel.sheet.collectAsStateWithLifecycle()
             val reconcileState by dompetViewModel.reconcile.collectAsStateWithLifecycle()
             val manageWalletsState by dompetViewModel.manageSheet.collectAsStateWithLifecycle()
+            val dompetReview by dompetViewModel.activeReview.collectAsStateWithLifecycle()
 
             val riwayatViewModel: RiwayatViewModel = hiltViewModel()
             val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
@@ -290,7 +296,7 @@ fun YourMoneyNavGraph(
             val spotlightRegistry = remember { SpotlightRegistry() }
 
             val anySheetOpen = sheetState.terbuka || walletSheetState.terbuka || reconcileState.terbuka ||
-                manageWalletsState.terbuka ||
+                manageWalletsState.terbuka || dompetReview != null ||
                 backupState.mode != com.nijika21.yourmoney.ui.backup.BackupSheetMode.CLOSED
 
             LaunchedEffect(pendingTabAfterPop) {
@@ -367,6 +373,11 @@ fun YourMoneyNavGraph(
                                 onOpenTransaction = sheetViewModel::open,
                                 onAnswerDuplicate = homeViewModel::answerDuplicate,
                                 onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
+                                onRefreshDetectedApps = homeViewModel::refreshDetectedNewApps,
+                                onActivateDetectedWallet = homeViewModel::activateDetectedWallet,
+                                onDismissDetectedWallet = homeViewModel::dismissDetectedWallet,
+                                onConfirmReview = homeViewModel::confirmReview,
+                                onIgnoreReview = homeViewModel::ignoreReview,
                                 focusSpotlightHero = tutorialActive && tutorialStep == 0,
                                 bottomBarClearance = bottomBarClearance,
                             )
@@ -395,6 +406,7 @@ fun YourMoneyNavGraph(
                             onOpenWallet = dompetViewModel::openWallet,
                             onSamakanSaldo = dompetViewModel::openReconcile,
                             onKelolaDompet = dompetViewModel::openManageWallets,
+                            onDismissGap = dompetViewModel::dismissCaptureGap,
                             focusSpotlightSamakan = tutorialActive && tutorialStep == 5,
                             bottomBarClearance = bottomBarClearance,
                         )
@@ -433,6 +445,9 @@ fun YourMoneyNavGraph(
                             onOpenRestoreBackup = backupViewModel::openRestore,
                             onOpenPermissionReadiness = {
                                 navController.navigate(Destination.PERMISSION_READINESS) { launchSingleTop = true }
+                            },
+                            onOpenParserRules = {
+                                navController.navigate(Destination.PARSER_RULES) { launchSingleTop = true }
                             },
                             onReplayTutorial = {
                                 securityViewModel.replayTutorial()
@@ -503,6 +518,7 @@ fun YourMoneyNavGraph(
                     state = walletSheetState,
                     onSaldoAwalInput = dompetViewModel::setSaldoAwalInput,
                     onSimpanSaldoAwal = dompetViewModel::simpanSaldoAwal,
+                    onOpenReview = dompetViewModel::openReviewForWallet,
                     onDismiss = dompetViewModel::dismissWallet,
                 )
 
@@ -518,9 +534,19 @@ fun YourMoneyNavGraph(
                 ManageWalletsSheetHost(
                     state = manageWalletsState,
                     onToggleWallet = dompetViewModel::toggleWalletAktif,
+                    onActivatePreset = dompetViewModel::activatePresetWallet,
                     onAddCustomWallet = dompetViewModel::addCustomWallet,
                     onDismiss = dompetViewModel::dismissManageWallets,
                 )
+
+                dompetReview?.let { item ->
+                    NotificationReviewSheet(
+                        item = item,
+                        onConfirm = dompetViewModel::confirmReview,
+                        onIgnore = dompetViewModel::ignoreReview,
+                        onDismiss = dompetViewModel::dismissReview,
+                    )
+                }
 
                 if (tutorialActive && !anySheetOpen) {
                     SpotlightTutorialOverlay(
@@ -723,7 +749,24 @@ fun YourMoneyNavGraph(
             DiagnosticsScreen(
                 state = state,
                 onOpenListenerSettings = onOpenListenerSettings,
+                onToggleDiscoveryScan = viewModel::toggleDiscoveryScan,
                 onClearDiscovered = viewModel::clearDiscovered,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.PARSER_RULES,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            val vm: ParserRulesViewModel = hiltViewModel()
+            val state by vm.uiState.collectAsStateWithLifecycle()
+            ParserRulesScreen(
+                state = state,
+                onDeleteRule = vm::deleteRule,
+                onSampleChange = vm::setSampleInput,
+                onRunTest = vm::runLocalTest,
                 onBack = { navController.popBackStack() },
             )
         }

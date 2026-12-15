@@ -1,23 +1,31 @@
 package com.nijika21.yourmoney.domain.parser
 
+import com.nijika21.yourmoney.domain.capture.SensitiveContentGuard
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.AmountNormalizer
 
-/** Parses BCA mobile notifications (ATM cash ops, Financial Diary, and BI-Fast). */
+/** Parses BCA mobile and myBCA notifications (ATM cash ops, EN/ID Financial Diary, BI-Fast). */
 class BcaParser : NotificationParser {
 
     override val id: String = "bca"
-    override val version: Int = 1
-    override val packages: Set<String> = setOf("com.bca")
+    override val version: Int = 2
+    override val packages: Set<String> = setOf("com.bca", "com.bca.mybca.omni.android")
 
     override fun parse(raw: RawNotification): ParseOutcome {
-        val body = raw.body() ?: return ParseOutcome.NotMine
+        if (raw.packageName !in packages) return ParseOutcome.NotMine
+        if (SensitiveContentGuard.isSensitive(raw.title, raw.text, raw.bigText)) return ParseOutcome.Ignored
+        if (SensitiveContentGuard.isFailedAttempt(raw.title, raw.text, raw.bigText)) return ParseOutcome.Ignored
 
-        cashOperation(body, raw)?.let { return it }
-        financialDiary(body, raw)?.let { return it }
-        biFast(body, raw)?.let { return it }
+        val body = raw.body() ?: return ParseOutcome.NotMine
+        val clean = body.replace(multiSpace, " ").trim()
+
+        cashOperation(clean, raw)?.let { return it }
+        financialDiary(clean, raw)?.let { return it }
+        myBcaEnglish(clean, raw)?.let { return it }
+        myBcaIndonesian(clean, raw)?.let { return it }
+        biFast(clean, raw)?.let { return it }
 
         return ParseOutcome.NotMine
     }
@@ -60,7 +68,6 @@ class BcaParser : NotificationParser {
             return movement.toOutcome(nominal, raw)
         }
 
-        // Restrict counterparty search to text between the amount and "di kategori" / first sentence.
         val counterpartySlice = if (kategoriMatch != null) {
             afterHead.substring(0, kategoriMatch.range.first)
         } else {
@@ -82,6 +89,111 @@ class BcaParser : NotificationParser {
         )
     }
 
+    private fun myBcaEnglish(body: String, raw: RawNotification): ParseOutcome? {
+        enReceivedWithSender.find(body)?.let { m ->
+            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return null
+            val sender = trimTrailingNoise(m.groupValues[2])
+            val category = trimTrailingNoise(m.groupValues[3])
+            if (isCashCategory(category)) return setorTunai.toOutcome(nominal, raw)
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = Jenis.MASUK,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = sender.ifEmpty { category.ifEmpty { "Transfer masuk" } },
+                    transferCandidate = true,
+                ),
+            )
+        }
+        enReceivedNoSender.find(body)?.let { m ->
+            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return null
+            val category = trimTrailingNoise(m.groupValues[2])
+            if (isCashCategory(category)) return setorTunai.toOutcome(nominal, raw)
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = Jenis.MASUK,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = category.ifEmpty { "Transfer masuk" },
+                    transferCandidate = true,
+                ),
+            )
+        }
+        enSpent.find(body)?.let { m ->
+            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return null
+            val target = trimTrailingNoise(m.groupValues[2])
+            if (isCashCategory(target)) return tarikTunai.toOutcome(nominal, raw)
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = Jenis.KELUAR,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = target.ifEmpty { "Pengeluaran BCA" },
+                    transferCandidate = target.contains("transfer", ignoreCase = true),
+                ),
+            )
+        }
+        return null
+    }
+
+    private fun myBcaIndonesian(body: String, raw: RawNotification): ParseOutcome? {
+        idReceived.find(body)?.let { m ->
+            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return null
+            val sender = trimTrailingNoise(m.groupValues[2])
+            val category = trimTrailingNoise(m.groupValues[3])
+            if (isCashCategory(category)) return setorTunai.toOutcome(nominal, raw)
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = Jenis.MASUK,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = sender.ifEmpty { category.ifEmpty { "Transfer masuk" } },
+                    transferCandidate = true,
+                ),
+            )
+        }
+        idSpent.find(body)?.let { m ->
+            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return null
+            val target = trimTrailingNoise(m.groupValues[2])
+            if (isCashCategory(target)) return tarikTunai.toOutcome(nominal, raw)
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = Jenis.KELUAR,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = target.ifEmpty { "Pengeluaran BCA" },
+                    transferCandidate = target.contains("transfer", ignoreCase = true),
+                ),
+            )
+        }
+        catatanFinansialShort.find(body)?.let { m ->
+            val masuk = m.groupValues[1].equals("Pemasukan", ignoreCase = true)
+            val nominal = AmountNormalizer.parse(m.groupValues[2]) ?: return null
+            val counterparty = trimTrailingNoise(m.groupValues[3])
+            return ParseOutcome.Parsed(
+                ParsedTransaction(
+                    jenis = if (masuk) Jenis.MASUK else Jenis.KELUAR,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = WalletIds.BCA,
+                    keterangan = counterparty.ifEmpty { if (masuk) "Pemasukan BCA" else "Pengeluaran BCA" },
+                    transferCandidate = true,
+                ),
+            )
+        }
+        return null
+    }
+
+    private fun isCashCategory(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("tunai") || lower.contains("cash") || lower.contains("atm")
+    }
+
     private data class CashMovement(val from: String, val to: String, val keterangan: String) {
         fun toOutcome(nominal: Long, raw: RawNotification) = ParseOutcome.Parsed(
             ParsedTransaction(
@@ -97,6 +209,7 @@ class BcaParser : NotificationParser {
     }
 
     private companion object {
+        val multiSpace = Regex("""\s+""")
         val setorTunai = CashMovement(WalletIds.TUNAI, WalletIds.BCA, "Setor tunai")
         val tarikTunai = CashMovement(WalletIds.BCA, WalletIds.TUNAI, "Tarik tunai")
 
@@ -108,14 +221,35 @@ class BcaParser : NotificationParser {
         )
 
         val diaryHead = Regex(
-            """Financial\s+Diary:\s*(Pemasukan|Pengeluaran)\s+sebesar\s+IDR\s*([\d.,]*\d)""",
+            """Financial\s+Diary:\s*(Pemasukan|Pengeluaran)\s+sebesar\s+(?:IDR|Rp\.?)\s*([\d.,]*\d)""",
+            RegexOption.IGNORE_CASE,
+        )
+        val diaryKategori = Regex("""di\s+kategori\s+([^.\n]+)""", RegexOption.IGNORE_CASE)
+        val diaryCounterparty = Regex("""\s(?:dari|ke)\s+(.+)""", RegexOption.IGNORE_CASE)
+
+        val enReceivedWithSender = Regex(
+            """You\s+received\s+(?:IDR|Rp\.?)\s*([\d.,]*\d)\s+from\s+(.+?)\s+at\s+(.+?)(?:\s+category)?\.?$""",
+            RegexOption.IGNORE_CASE,
+        )
+        val enReceivedNoSender = Regex(
+            """You\s+received\s+(?:IDR|Rp\.?)\s*([\d.,]*\d)\s+at\s+(.+?)(?:\s+category)?\.?$""",
+            RegexOption.IGNORE_CASE,
+        )
+        val enSpent = Regex(
+            """You\s+spent\s+(?:IDR|Rp\.?)\s*([\d.,]*\d)\s+at\s+(.+?)(?:\s+category)?\.?$""",
             RegexOption.IGNORE_CASE,
         )
 
-        val diaryKategori = Regex("""di\s+kategori\s+([^.\n]+)""", RegexOption.IGNORE_CASE)
-
-        val diaryCounterparty = Regex(
-            """\s(?:dari|ke)\s+(.+)""",
+        val idReceived = Regex(
+            """(?:Anda|Kamu)\s+(?:telah\s+)?menerima\s+(?:Rp\.?|IDR)\s*([\d.,]*\d)(?:\s+dari\s+(.+?))?\s+(?:pada|di)\s+(?:kategori\s+)?(.+?)\.?$""",
+            RegexOption.IGNORE_CASE,
+        )
+        val idSpent = Regex(
+            """(?:Anda|Kamu)\s+(?:telah\s+)?(?:mengeluarkan|membelanjakan|bertransaksi)\s+(?:Rp\.?|IDR)\s*([\d.,]*\d)\s+(?:pada|di|untuk)\s+(?:kategori\s+)?(.+?)\.?$""",
+            RegexOption.IGNORE_CASE,
+        )
+        val catatanFinansialShort = Regex(
+            """^(Pemasukan|Pengeluaran)\s+(?:Rp\.?|IDR)\s*([\d.,]*\d)(?:\s+(?:dari|ke|di)\s+(.+?))?(?:\s+pada\s+\d|$)""",
             RegexOption.IGNORE_CASE,
         )
 

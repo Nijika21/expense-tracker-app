@@ -81,11 +81,15 @@ fun DompetScreen(
     onOpenWallet: (String) -> Unit,
     onSamakanSaldo: () -> Unit,
     onKelolaDompet: () -> Unit,
+    onDismissGap: (String) -> Unit = {},
     focusSpotlightSamakan: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
 ) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
     val scrollState = rememberScrollState()
     val collapseSource = rememberCollapseSource(scrollState)
 
@@ -116,6 +120,39 @@ fun DompetScreen(
             CollapsingLargeTitle("Dompet", collapseSource)
             Spacer(Modifier.height(dimens.gapL))
 
+            state.activeGap?.let { gap ->
+                CardGroup {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(dimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+                    ) {
+                        Text(gap.title, style = type.rowTitle, color = colors.warning)
+                        Text(gap.detail, style = type.caption, color = colors.textSecondary)
+                        Spacer(Modifier.height(dimens.gapXs))
+                        Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                            TonalButton(
+                                text = "Tutup",
+                                shape = shapes.controlCompact,
+                                onClick = { onDismissGap(gap.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PrimaryButton(
+                                text = "Samakan saldo",
+                                shape = shapes.controlCompact,
+                                onClick = {
+                                    onDismissGap(gap.id)
+                                    onSamakanSaldo()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(dimens.gapL))
+            }
+
             SectionHeader("Perkiraan saldo")
             Spacer(Modifier.height(dimens.gapS))
 
@@ -137,7 +174,7 @@ fun DompetScreen(
                 onClick = onSamakanSaldo,
                 modifier = Modifier.spotlightTarget(SpotlightTarget.DOMPET_SAMAKAN),
             )
-            Spacer(Modifier.height(dimens.gapS))
+            Spacer(Modifier.height(dimens.gapM))
             TonalButton(
                 text = "Kelola dompet",
                 onClick = onKelolaDompet,
@@ -151,7 +188,8 @@ fun DompetScreen(
 fun ManageWalletsSheetHost(
     state: ManageWalletsSheetState,
     onToggleWallet: (String, Boolean) -> Unit,
-    onAddCustomWallet: (String, WalletJenis) -> String?,
+    onActivatePreset: (String) -> Unit,
+    onAddCustomWallet: (String, WalletJenis, String?) -> String?,
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -180,25 +218,27 @@ fun ManageWalletsSheetHost(
             Text("Kelola dompet", style = type.screenTitle, color = colors.textPrimary)
             Spacer(Modifier.height(dimens.gapM))
 
-            SectionHeader("Otomatis")
-            Spacer(Modifier.height(dimens.gapS))
-            CardGroup(bordered = false) {
-                val lastIdx = state.automatedWallets.lastIndex
-                state.automatedWallets.forEachIndexed { idx, item ->
-                    if (idx > 0) RowDivider()
-                    val meta = if (item.detected) "Terpasang · Otomatis" else "Otomatis"
-                    ManageWalletRow(
-                        nama = item.nama,
-                        meta = meta,
-                        metaAccent = item.detected,
-                        aktif = item.aktif,
-                        shape = cardRowShape(idx, lastIdx),
-                        onClick = { onToggleWallet(item.id, !item.aktif) },
-                    )
+            if (state.automatedWallets.isNotEmpty()) {
+                SectionHeader("Otomatis")
+                Spacer(Modifier.height(dimens.gapS))
+                CardGroup(bordered = false) {
+                    val lastIdx = state.automatedWallets.lastIndex
+                    state.automatedWallets.forEachIndexed { idx, item ->
+                        if (idx > 0) RowDivider()
+                        val meta = if (item.detected) "Terpasang · Otomatis" else "Otomatis"
+                        ManageWalletRow(
+                            nama = item.nama,
+                            meta = meta,
+                            metaAccent = item.detected,
+                            aktif = item.aktif,
+                            shape = cardRowShape(idx, lastIdx),
+                            onClick = { onToggleWallet(item.id, !item.aktif) },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(dimens.gapL))
             }
 
-            Spacer(Modifier.height(dimens.gapL))
             SectionHeader("Dompet lain")
             Spacer(Modifier.height(dimens.gapS))
             CardGroup(bordered = false) {
@@ -229,16 +269,12 @@ fun ManageWalletsSheetHost(
                 ) {
                     YmIcon(YourMoneyIcons.Plus, tint = colors.accentLime, size = 20.dp)
                     Text(
-                        text = "Tambah dompet lain",
+                        text = "Tambah dompet",
                         style = type.rowTitle,
                         color = colors.accentLime,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "Manual",
-                        style = type.caption,
-                        color = colors.textMuted,
-                    )
+                    YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
                 }
             }
 
@@ -261,6 +297,10 @@ fun ManageWalletsSheetHost(
         AddCustomWalletSheet(
             onSubmit = onAddCustomWallet,
             onDismiss = { showAddSheet = false },
+            availablePresets = state.availablePresets,
+            detectedPresetIds = state.detectedPresetIds,
+            launchableApps = state.launchableApps,
+            onActivatePreset = onActivatePreset,
         )
     }
 }
@@ -322,7 +362,7 @@ private fun ManageWalletRow(
             contentAlignment = Alignment.Center,
         ) {
             if (aktif) {
-                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 14.dp)
+                YmIcon(YourMoneyIcons.Check, tint = colors.accentLimeInk, size = 16.dp)
             }
         }
     }
@@ -334,6 +374,7 @@ fun WalletDetailSheetHost(
     state: WalletSheetState,
     onSaldoAwalInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
+    onOpenReview: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -350,6 +391,7 @@ fun WalletDetailSheetHost(
             state = state,
             onSaldoAwalInput = onSaldoAwalInput,
             onSimpanSaldoAwal = onSimpanSaldoAwal,
+            onOpenReview = onOpenReview,
         )
     }
 }
@@ -359,6 +401,7 @@ private fun WalletDetail(
     state: WalletSheetState,
     onSaldoAwalInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
+    onOpenReview: (String) -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -378,6 +421,17 @@ private fun WalletDetail(
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
             Text(state.walletNama, style = type.screenTitle, color = colors.textPrimary)
             Text("Saldo ${state.saldoSaatIni}", style = type.rowMeta, color = colors.textSecondary)
+            state.reportedBalanceHint?.let { hint ->
+                Text(hint, style = type.caption, color = colors.warning)
+            }
+        }
+
+        if (state.belumTerbaca > 0 && state.walletId != null) {
+            TonalButton(
+                text = "Cek ${state.belumTerbaca} notifikasi belum terbaca",
+                shape = shapes.controlCompact,
+                onClick = { onOpenReview(state.walletId) },
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
@@ -539,6 +593,13 @@ private fun ReconcileCocokkan(
                 onValueChange = onSaldoAsliInput,
                 placeholder = "Saldo asli",
             )
+            if (state.reportedBalanceValue != null && state.reportedBalanceLabel != null) {
+                TonalButton(
+                    text = "Isi dari notifikasi · ${state.reportedBalanceLabel}",
+                    shape = shapes.controlCompact,
+                    onClick = { onSaldoAsliInput(state.reportedBalanceValue.toString()) },
+                )
+            }
         }
 
         PrimaryButton(

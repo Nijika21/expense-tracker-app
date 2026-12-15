@@ -7,12 +7,17 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.nijika21.yourmoney.data.repository.AllowlistCache
+import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.CaptureResult
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.di.ApplicationScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -32,13 +37,35 @@ class TxNotificationListenerService : NotificationListenerService() {
 
     @Inject lateinit var parsingRepository: ParsingRepository
 
+    @Inject lateinit var allowlistCache: AllowlistCache
+
+    @Inject lateinit var captureHealthRepository: CaptureHealthRepository
+
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
+
+    private var heartbeatJob: Job? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "Listener connected; capture is live.")
-        Log.i(TAG, "Shade backfill: starting.")
+        scope.launch {
+            runCatching { allowlistCache.refreshNow() }
+            runCatching { captureHealthRepository.onListenerConnected() }
+                .onFailure { Log.e(TAG, "Health connect hook failed", it) }
+        }
+        startHeartbeat()
         backfillFromShade()
+    }
+
+    private fun startHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                delay(CaptureHealthRepository.HEARTBEAT_INTERVAL_MILLIS)
+                runCatching { captureHealthRepository.recordHeartbeat() }
+                    .onFailure { Log.w(TAG, "Heartbeat write failed", it) }
+            }
+        }
     }
 
     /**
@@ -101,17 +128,16 @@ class TxNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        // Worth a log: on OEM skins this is the symptom of the app being
-        // battery-killed, which is exactly what setup step 4 exists to prevent.
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         Log.w(TAG, "Listener disconnected — capture is DOWN until it reconnects.")
 
-        // Ask for the binding back instead of waiting to be offered it. Left
-        // alone the system rebinds on its own schedule, which on this OEM can be
-        // a long time — and every notification posted while unbound is
-        // unrecoverable unless it is still in the shade when we return. The whole
-        // architecture around this file (shade backfill, repair sweeps, setup
-        // step 4) assumes XOS kills us; this is the one lever that was not being
-        // pulled.
+        val stillEnabled = isEnabled(this)
+        scope.launch {
+            runCatching { captureHealthRepository.onListenerDisconnected(stillEnabled) }
+                .onFailure { Log.e(TAG, "Health disconnect hook failed", it) }
+        }
+
         runCatching {
             requestRebind(ComponentName(this, TxNotificationListenerService::class.java))
         }.onFailure { Log.e(TAG, "requestRebind failed", it) }
@@ -162,8 +188,11 @@ class TxNotificationListenerService : NotificationListenerService() {
      */
     private fun StatusBarNotification.toPayload(): Payload? {
         if (packageName == this@TxNotificationListenerService.packageName) return null
+        val notif = notification ?: return null
+        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        if (!allowlistCache.shouldAcceptOnBinder(packageName)) return null
 
-        val extras = notification?.extras
+        val extras = notif.extras
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()

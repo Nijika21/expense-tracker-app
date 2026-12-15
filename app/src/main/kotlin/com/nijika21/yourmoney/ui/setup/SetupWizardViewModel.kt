@@ -12,11 +12,13 @@ import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.security.AppLockManager
 import com.nijika21.yourmoney.data.security.RecoveryPair
 import com.nijika21.yourmoney.data.security.SecurityStore
+import com.nijika21.yourmoney.domain.model.WalletCatalog
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
+import com.nijika21.yourmoney.platform.apps.LaunchableApp
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import com.nijika21.yourmoney.platform.oem.BatteryOptimizationHelper
 import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
@@ -54,6 +56,7 @@ data class CustomWalletDraft(
     val id: String,
     val nama: String,
     val jenis: WalletJenis,
+    val linkedPackageName: String? = null,
 )
 
 data class OpeningBalanceWalletItem(
@@ -81,6 +84,8 @@ data class SetupWizardUiState(
     val builtInOptions: List<BuiltInWalletOption> = defaultBuiltInOptions,
     val selectedBuiltInIds: Set<String> = emptySet(),
     val customWallets: List<CustomWalletDraft> = emptyList(),
+    val searchQuery: String = "",
+    val launchableApps: List<LaunchableApp> = emptyList(),
     val saldoInputs: Map<String, String> = emptyMap(),
     val finishing: Boolean = false,
     val errorText: String? = null,
@@ -89,7 +94,7 @@ data class SetupWizardUiState(
         get() = if (restoredFromBackup) {
             restoredWallets.any { it.wallet.terhubung && it.wallet.aktif }
         } else {
-            selectedBuiltInIds.isNotEmpty()
+            selectedBuiltInIds.isNotEmpty() || customWallets.any { it.linkedPackageName != null }
         }
 
     val firstSelectedAutomatedId: String?
@@ -123,12 +128,9 @@ data class SetupWizardUiState(
         get() = activeBalanceWallets.any { (saldoInputs[it.id]?.toLongOrNull() ?: 0L) > 0L }
 
     companion object {
-        val defaultBuiltInOptions: List<BuiltInWalletOption> = listOf(
-            BuiltInWalletOption(WalletIds.BCA, "BCA", WalletJenis.BANK),
-            BuiltInWalletOption(WalletIds.GOPAY, "GoPay", WalletJenis.EWALLET),
-            BuiltInWalletOption(WalletIds.OVO, "OVO", WalletJenis.EWALLET),
-            BuiltInWalletOption(WalletIds.SHOPEEPAY, "ShopeePay", WalletJenis.EWALLET),
-        )
+        val defaultBuiltInOptions: List<BuiltInWalletOption> = WalletCatalog.presets.map { preset ->
+            BuiltInWalletOption(preset.id, preset.nama, preset.jenis)
+        }
     }
 }
 
@@ -158,12 +160,16 @@ class SetupWizardViewModel @Inject constructor(
             val detected = runCatching {
                 installedWalletDetector.detectInstalledWalletIds()
             }.getOrDefault(emptySet())
+            val apps = runCatching {
+                installedWalletDetector.loadLaunchableApps()
+            }.getOrDefault(emptyList())
             _uiState.update { state ->
-                val updatedOptions = state.builtInOptions.map { opt ->
-                    opt.copy(detected = opt.id in detected)
-                }
+                val updatedOptions = state.builtInOptions
+                    .map { opt -> opt.copy(detected = opt.id in detected) }
+                    .sortedWith(compareByDescending<BuiltInWalletOption> { it.detected })
                 state.copy(
                     builtInOptions = updatedOptions,
+                    launchableApps = apps,
                     selectedBuiltInIds = if (userModifiedSelection) {
                         state.selectedBuiltInIds
                     } else {
@@ -224,7 +230,15 @@ class SetupWizardViewModel @Inject constructor(
         }
     }
 
-    fun addCustomWallet(nama: String, jenis: WalletJenis): String? {
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query.take(40)) }
+    }
+
+    fun addCustomWallet(
+        nama: String,
+        jenis: WalletJenis,
+        linkedPackageName: String? = null,
+    ): String? {
         val cleaned = nama.trim().take(24)
         if (cleaned.isEmpty()) return "Nama dompet wajib diisi."
         val state = _uiState.value
@@ -241,6 +255,7 @@ class SetupWizardViewModel @Inject constructor(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             nama = cleaned,
             jenis = jenis,
+            linkedPackageName = linkedPackageName?.trim()?.takeIf { it.isNotEmpty() },
         )
         _uiState.update { it.copy(customWallets = it.customWallets + draft, errorText = null) }
         return null
@@ -286,7 +301,9 @@ class SetupWizardViewModel @Inject constructor(
         val snapshot = _uiState.value
         if (snapshot.restoredFromBackup) return
         val builtIns = snapshot.selectedBuiltInIds
-        val customs = snapshot.customWallets.map { CustomWalletSpec(it.id, it.nama, it.jenis) }
+        val customs = snapshot.customWallets.map {
+            CustomWalletSpec(it.id, it.nama, it.jenis, it.linkedPackageName)
+        }
         viewModelScope.launch {
             runCatching {
                 ledger.applyOnboardingSelection(
@@ -355,7 +372,9 @@ class SetupWizardViewModel @Inject constructor(
                         .mapValues { (_, digits) -> digits.toLongOrNull() ?: 0L }
                     ledger.applyOnboardingSelection(
                         selectedBuiltInIds = snapshot.selectedBuiltInIds,
-                        customWallets = snapshot.customWallets.map { CustomWalletSpec(it.id, it.nama, it.jenis) },
+                        customWallets = snapshot.customWallets.map {
+                            CustomWalletSpec(it.id, it.nama, it.jenis, it.linkedPackageName)
+                        },
                         saldoAwalById = saldoMap,
                     )
                 }

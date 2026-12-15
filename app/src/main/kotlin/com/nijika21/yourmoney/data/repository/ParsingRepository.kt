@@ -2,18 +2,25 @@ package com.nijika21.yourmoney.data.repository
 
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
+import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.TransactionSignal
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
 import com.nijika21.yourmoney.domain.model.DupState
+import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.ParseState
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.parser.CustomRuleAction
 import com.nijika21.yourmoney.domain.parser.Deduplicator
+import com.nijika21.yourmoney.domain.parser.NotificationTemplateEngine
 import com.nijika21.yourmoney.domain.parser.ParseOutcome
+import com.nijika21.yourmoney.domain.parser.ParsedTransaction
 import com.nijika21.yourmoney.domain.parser.ParserRegistry
+import com.nijika21.yourmoney.domain.parser.body
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +53,7 @@ class ParsingRepository {
     private val rawDao: RawNotificationDao
     private val ledger: LedgerRepository
     private val registry: ParserRegistry
+    private val customRuleDao: CustomParserRuleDao?
     private val time: TimeProvider
     private val db: YourMoneyDatabase?
 
@@ -54,12 +62,14 @@ class ParsingRepository {
         rawDao: RawNotificationDao,
         ledger: LedgerRepository,
         registry: ParserRegistry,
+        customRuleDao: CustomParserRuleDao,
         time: TimeProvider,
         db: YourMoneyDatabase,
     ) {
         this.rawDao = rawDao
         this.ledger = ledger
         this.registry = registry
+        this.customRuleDao = customRuleDao
         this.time = time
         this.db = db
     }
@@ -69,10 +79,12 @@ class ParsingRepository {
         ledger: LedgerRepository,
         registry: ParserRegistry,
         time: TimeProvider,
+        customRuleDao: CustomParserRuleDao? = null,
     ) {
         this.rawDao = rawDao
         this.ledger = ledger
         this.registry = registry
+        this.customRuleDao = customRuleDao
         this.time = time
         this.db = null
     }
@@ -178,40 +190,136 @@ class ParsingRepository {
         return run
     }
 
+    /** Confirms an unrecognized notification, optionally teaching a reusable template rule and re-parsing queued raws. */
+    suspend fun confirmReviewNotification(
+        raw: RawNotification,
+        walletId: String,
+        jenis: Jenis,
+        nominal: Long,
+        keterangan: String,
+        rememberPattern: Boolean,
+        customTemplate: String? = null,
+    ): Boolean = gate.withLock {
+        if (nominal <= 0L || keterangan.isBlank()) return@withLock false
+        if (ledger.sudahAdaUntukRaw(raw.id)) {
+            rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
+            return@withLock true
+        }
+        val written = inTransaction {
+            val tx = ledger.catatOtomatis(
+                parsed = ParsedTransaction(
+                    jenis = jenis,
+                    nominal = nominal,
+                    waktu = raw.postTime,
+                    walletId = walletId,
+                    keterangan = keterangan.trim(),
+                    transferCandidate = false,
+                ),
+                parserId = "user-review",
+                parserVersion = 1,
+                rawNotificationId = raw.id,
+            )
+            rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
+            if (rememberPattern && customRuleDao != null) {
+                val body = raw.body().orEmpty()
+                val tpl = customTemplate?.takeIf { NotificationTemplateEngine.validate(it) == null }
+                    ?: NotificationTemplateEngine.synthesizeFromSample(body, keterangan)
+                if (tpl != null) {
+                    customRuleDao.upsert(
+                        CustomParserRuleEntity(
+                            id = UUID.randomUUID().toString(),
+                            walletId = walletId,
+                            packageName = raw.packageName,
+                            titleContains = null,
+                            templatePattern = tpl,
+                            action = if (jenis == Jenis.MASUK) CustomRuleAction.MASUK.name else CustomRuleAction.KELUAR.name,
+                            createdAt = time.nowMillis(),
+                        ),
+                    )
+                }
+            }
+            tx
+        }
+        resolve(written, ParseRun(parsed = 1))
+        if (rememberPattern && customRuleDao != null) {
+            for (entity in rawDao.byState(ParseState.UNRECOGNIZED.name, 200)) {
+                attemptParse(entity.toDomain(), ParseRun())
+            }
+        }
+        true
+    }
+
+    /** Marks an unrecognized notification as ignored, optionally saving an ignore rule for similar promos. */
+    suspend fun ignoreReviewNotification(raw: RawNotification, rememberIgnore: Boolean = false) = gate.withLock {
+        rawDao.markState(raw.id, ParseState.IGNORED.name, "user-ignore")
+        if (rememberIgnore && customRuleDao != null) {
+            val tpl = NotificationTemplateEngine.synthesizeIgnorePattern(raw.body().orEmpty())
+            if (tpl != null) {
+                customRuleDao.upsert(
+                    CustomParserRuleEntity(
+                        id = UUID.randomUUID().toString(),
+                        walletId = "",
+                        packageName = raw.packageName,
+                        titleContains = null,
+                        templatePattern = tpl,
+                        action = CustomRuleAction.IGNORE.name,
+                        createdAt = time.nowMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
     private suspend fun parseOne(raw: RawNotification, run: ParseRun): ParseRun {
         if (ledger.sudahAdaUntukRaw(raw.id)) {
             rawDao.markState(raw.id, ParseState.PARSED.name, raw.parserId)
             return run
         }
 
+        // Tier 1: Built-in verified parsers
         val attempt = registry.parse(raw)
-        val parser = attempt.parser
+        var parserId = attempt.parser?.id
+        var parserVersion = attempt.parser?.version ?: 1
+        var outcome = attempt.outcome
 
-        return when (val outcome = attempt.outcome) {
+        // Tier 2: User-taught safe template rules
+        if (outcome is ParseOutcome.NotMine && customRuleDao != null) {
+            val rules = customRuleDao.forPackage(raw.packageName).map { it.toDomain() }
+            if (rules.isNotEmpty()) {
+                val customOutcome = NotificationTemplateEngine.match(raw, rules)
+                if (customOutcome !is ParseOutcome.NotMine) {
+                    outcome = customOutcome
+                    parserId = "custom-template"
+                    parserVersion = 1
+                }
+            }
+        }
+
+        return when (val resolved = outcome) {
             is ParseOutcome.Parsed -> {
-                requireNotNull(parser) { "a Parsed outcome must name its parser" }
-                val destId = outcome.tx.walletTujuanId
-                val walletActive = ledger.isWalletActive(outcome.tx.walletId) &&
+                val effectiveParserId = parserId ?: "builtin"
+                val destId = resolved.tx.walletTujuanId
+                val walletActive = ledger.isWalletActive(resolved.tx.walletId) &&
                     (destId == null || ledger.isWalletActive(destId))
                 if (!walletActive) {
-                    rawDao.markState(raw.id, ParseState.IGNORED.name, parser.id)
+                    rawDao.markState(raw.id, ParseState.IGNORED.name, effectiveParserId)
                     return run.copy(ignored = run.ignored + 1)
                 }
                 val written = inTransaction {
                     val tx = ledger.catatOtomatis(
-                        parsed = outcome.tx,
-                        parserId = parser.id,
-                        parserVersion = parser.version,
+                        parsed = resolved.tx,
+                        parserId = effectiveParserId,
+                        parserVersion = parserVersion,
                         rawNotificationId = raw.id,
                     )
-                    rawDao.markState(raw.id, ParseState.PARSED.name, parser.id)
+                    rawDao.markState(raw.id, ParseState.PARSED.name, effectiveParserId)
                     tx
                 }
                 resolve(written, run.copy(parsed = run.parsed + 1))
             }
 
             ParseOutcome.Ignored -> {
-                rawDao.markState(raw.id, ParseState.IGNORED.name, parser?.id)
+                rawDao.markState(raw.id, ParseState.IGNORED.name, parserId)
                 run.copy(ignored = run.ignored + 1)
             }
 

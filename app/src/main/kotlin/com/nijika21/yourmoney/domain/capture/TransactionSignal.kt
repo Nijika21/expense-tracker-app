@@ -61,18 +61,21 @@ object TransactionSignal {
         "dikirim",
         "diterima",
         "barusan bayar",
-        "pembayaran",
         "pemasukan",
         "pengeluaran",
         "financial diary",
-        "transfer",
-        "top up",
-        "topup",
-        "tarik",
-        "setor",
-        "debit",
-        "kredit",
-        "saldo",
+        "catatan finansial",
+        "tarik tunai",
+        "setor tunai",
+        "terpotong",
+        "dipotong",
+        "received",
+        "spent",
+        "have paid",
+        "you've paid",
+        "has sent",
+        "transferred",
+        "topped up",
     )
 
     /**
@@ -123,17 +126,15 @@ object TransactionSignal {
     )
 
     fun classify(title: String?, text: String?, bigText: String?): CaptureSignal {
+        if (SensitiveContentGuard.isSensitive(title, text, bigText)) return CaptureSignal.BUKAN
+        if (SensitiveContentGuard.isFailedAttempt(title, text, bigText)) return CaptureSignal.BUKAN
+
         val haystack = listOfNotNull(title, text, bigText)
             .joinToString(separator = " ")
             .lowercase()
 
         if (!amountPattern.containsMatchIn(haystack)) return CaptureSignal.BUKAN
 
-        // Completion wins over the promo veto, and the order matters: GoPay
-        // appends reward copy to genuine receipts ("Pembayaran berhasil! ...
-        // kamu dapet 10 poin"), so vetoing on a promo word first would drop real
-        // transactions. The errors are not symmetric — a false positive costs a
-        // glance at the M3 queue, a false negative loses a transaction silently.
         if (completionPhrases.any { it in haystack }) return CaptureSignal.TRANSAKSI
         if (promoPattern.containsMatchIn(haystack)) return CaptureSignal.BUKAN
 

@@ -2,6 +2,8 @@ package com.nijika21.yourmoney.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
+import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
@@ -9,6 +11,8 @@ import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
+import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.DailyCashStatusEntity
 import com.nijika21.yourmoney.data.db.entity.DiscoveredSourceEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
@@ -26,8 +30,10 @@ import com.nijika21.yourmoney.data.db.entity.WalletEntity
         MonthlySummaryEntity::class,
         ReconcileEventEntity::class,
         DiscoveredSourceEntity::class,
+        CustomParserRuleEntity::class,
+        CaptureGapEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class YourMoneyDatabase : RoomDatabase() {
@@ -38,6 +44,8 @@ abstract class YourMoneyDatabase : RoomDatabase() {
     abstract fun discoveredSourceDao(): DiscoveredSourceDao
     abstract fun reconcileDao(): ReconcileDao
     abstract fun monthlySummaryDao(): MonthlySummaryDao
+    abstract fun customParserRuleDao(): CustomParserRuleDao
+    abstract fun captureGapDao(): CaptureGapDao
 
     companion object {
         const val NAME = "yourmoney.db"

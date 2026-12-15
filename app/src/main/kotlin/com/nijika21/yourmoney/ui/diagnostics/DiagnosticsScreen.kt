@@ -1,5 +1,9 @@
 package com.nijika21.yourmoney.ui.diagnostics
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,12 +37,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
 import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.domain.capture.CaptureSignal
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
+import com.nijika21.yourmoney.domain.capture.PayloadRedactor
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -44,6 +53,7 @@ import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
@@ -61,6 +71,7 @@ private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM 
 fun DiagnosticsScreen(
     state: DiagnosticsUiState,
     onOpenListenerSettings: () -> Unit,
+    onToggleDiscoveryScan: (Boolean) -> Unit,
     onClearDiscovered: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -69,11 +80,19 @@ fun DiagnosticsScreen(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
 
     var showOtherApps by remember { mutableStateOf(false) }
     var showIgnored by remember { mutableStateOf(false) }
+
+    fun copyRedactedSample(raw: RawNotification) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val sample = PayloadRedactor.formatRedactedSample(raw)
+        cm.setPrimaryClip(ClipData.newPlainText("Sampel notifikasi aman", sample))
+        Toast.makeText(context, "Sampel aman disalin.", Toast.LENGTH_SHORT).show()
+    }
 
     CollapsingScreenScaffold(
         collapseSource = collapseSource,
@@ -102,9 +121,54 @@ fun DiagnosticsScreen(
             item(key = "listener_status") {
                 ListenerStatusCard(
                     enabled = state.listenerEnabled,
+                    connected = state.listenerConnected,
                     capturedCount = state.capturedCount,
                     onOpenListenerSettings = onOpenListenerSettings,
                 )
+            }
+
+            item(key = "discovery_toggle") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = dimens.rowMinHeight)
+                        .background(colors.card, shapes.card)
+                        .rowPressable(shape = shapes.card) {
+                            onToggleDiscoveryScan(!state.discoveryScanEnabled)
+                        }
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                    ) {
+                        Text("Pindai aplikasi lain", style = type.rowTitle, color = colors.textPrimary)
+                        Text(
+                            "Aktifkan sementara untuk melihat paket aplikasi di luar daftar dompet.",
+                            style = type.caption,
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(dimens.gapM))
+                    Switch(
+                        checked = state.discoveryScanEnabled,
+                        onCheckedChange = null,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.accentLimeInk,
+                            checkedTrackColor = colors.accentLime,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.surface,
+                            uncheckedBorderColor = colors.borderStrong,
+                        ),
+                    )
+                }
+            }
+
+            if (state.recentGaps.isNotEmpty()) {
+                item(key = "gaps_card") {
+                    CaptureGapsCard(state.recentGaps)
+                }
             }
 
             item(key = "last_run") {
@@ -192,7 +256,11 @@ fun DiagnosticsScreen(
                     SectionHeader("Belum dikenali (${state.unrecognizedRows.size})")
                 }
                 items(state.unrecognizedRows, key = { "unrec_${it.raw.id}" }) { row ->
-                    RawRow(row.raw, row.signal)
+                    RawRow(
+                        raw = row.raw,
+                        signal = row.signal,
+                        onCopyRedacted = { copyRedactedSample(row.raw) },
+                    )
                 }
             }
 
@@ -296,8 +364,41 @@ private fun LastRunCard(run: ParseRun) {
 }
 
 @Composable
+private fun CaptureGapsCard(gaps: List<CaptureGapEntity>) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val zone = ZoneId.systemDefault()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.card, YourMoneyTheme.shapes.card)
+            .padding(dimens.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+    ) {
+        Text("Riwayat putus layanan", style = type.rowTitle, color = colors.textPrimary)
+        gaps.take(5).forEach { gap ->
+            val reasonLabel = when (gap.reason) {
+                "ACCESS_REVOKED" -> "Akses dicabut"
+                "HEARTBEAT_STALE" -> "Layanan berhenti"
+                else -> "Terputus"
+            }
+            val start = Instant.ofEpochMilli(gap.startedAt).atZone(zone).format(timeFormat)
+            val end = gap.endedAt?.let { Instant.ofEpochMilli(it).atZone(zone).format(timeFormat) } ?: "masih putus"
+            Text(
+                text = "$reasonLabel · $start – $end",
+                style = type.caption,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ListenerStatusCard(
     enabled: Boolean,
+    connected: Boolean,
     capturedCount: Long,
     onOpenListenerSettings: () -> Unit,
 ) {
@@ -305,6 +406,12 @@ private fun ListenerStatusCard(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+
+    val (badgeLabel, badgeBg, badgeFg) = when {
+        !enabled -> Triple("Nonaktif", colors.danger.copy(alpha = 0.16f), colors.danger)
+        connected -> Triple("Terhubung", colors.pillOtomatisBg, colors.pillOtomatisTeks)
+        else -> Triple("Terputus", colors.warning.copy(alpha = 0.16f), colors.warning)
+    }
 
     Column(
         modifier = Modifier
@@ -325,16 +432,13 @@ private fun ListenerStatusCard(
             )
             Box(
                 modifier = Modifier
-                    .background(
-                        if (enabled) colors.pillOtomatisBg else colors.danger.copy(alpha = 0.16f),
-                        shapes.chip,
-                    )
+                    .background(badgeBg, shapes.chip)
                     .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
             ) {
                 Text(
-                    if (enabled) "Aktif" else "Nonaktif",
+                    badgeLabel,
                     style = type.caption.copy(fontWeight = FontWeight.W700),
-                    color = if (enabled) colors.pillOtomatisTeks else colors.danger,
+                    color = badgeFg,
                 )
             }
         }
@@ -351,7 +455,7 @@ private fun ListenerStatusCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (enabled) "Buka pengaturan" else "Aktifkan",
+                if (enabled) "Pengaturan" else "Aktifkan",
                 style = type.label.copy(fontWeight = FontWeight.W700),
                 color = colors.accentLime,
             )
@@ -425,7 +529,11 @@ private fun DiscoveredRow(source: DiscoveredSource) {
 }
 
 @Composable
-private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
+private fun RawRow(
+    raw: RawNotification,
+    signal: CaptureSignal,
+    onCopyRedacted: (() -> Unit)? = null,
+) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
@@ -439,7 +547,7 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.card, YourMoneyTheme.shapes.controlCompact)
+            .background(colors.card, YourMoneyTheme.shapes.card)
             .padding(dimens.cardPadding),
         verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
     ) {
@@ -475,6 +583,14 @@ private fun RawRow(raw: RawNotification, signal: CaptureSignal) {
             else -> raw.parseState.name
         }
         Text(parseStateLabel, style = type.caption, color = colors.textMuted)
+        if (onCopyRedacted != null) {
+            Spacer(Modifier.height(dimens.gapXs))
+            TonalButton(
+                text = "Salin sampel aman",
+                shape = YourMoneyTheme.shapes.controlCompact,
+                onClick = onCopyRedacted,
+            )
+        }
     }
 }
 

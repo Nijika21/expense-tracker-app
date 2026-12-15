@@ -74,11 +74,22 @@ data class BackupReminderSettingsDto(
     val blacklistedPackages: List<String>,
 )
 
+@Serializable
+data class BackupParserRuleDto(
+    val id: String,
+    val walletId: String,
+    val packageName: String,
+    val titleContains: String? = null,
+    val templatePattern: String,
+    val action: String,
+    val createdAt: Long,
+)
+
 /** Logical encrypted backup snapshot (excludes raw_notification noise & PIN/Keystore secrets). */
 @Serializable
 data class BackupPayload(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val exportedAtMillis: Long,
     val wallets: List<BackupWalletDto>,
     val transactions: List<BackupTransactionDto>,
@@ -86,6 +97,7 @@ data class BackupPayload(
     val reconcileEvents: List<BackupReconcileDto>,
     val monthlySummaries: List<BackupMonthlySummaryDto>,
     val reminderSettings: BackupReminderSettingsDto,
+    val customParserRules: List<BackupParserRuleDto> = emptyList(),
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 1

@@ -2,16 +2,23 @@ package com.nijika21.yourmoney.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
+import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
+import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.WalletCatalog
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.Rupiah
+import com.nijika21.yourmoney.domain.parser.GenericFallbackExtractor
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.domain.time.dayWindow
+import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
 import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.format.dayBadge
 import com.nijika21.yourmoney.ui.format.displayKeterangan
@@ -21,8 +28,10 @@ import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import com.nijika21.yourmoney.ui.format.formatSignedBare
 import com.nijika21.yourmoney.ui.format.waktuLagi
+import com.nijika21.yourmoney.ui.review.ReviewNotificationUi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -41,6 +50,11 @@ data class DuplicateRowUi(
     val meta: String,
 )
 
+data class DetectedNewAppUi(
+    val presetId: String,
+    val nama: String,
+)
+
 data class HomeUiState(
     val hariLabel: String = "",
     val totalSaldo: String = formatHero(0),
@@ -56,6 +70,8 @@ data class HomeUiState(
     val tunaiOtomatis: List<TxRowUi> = emptyList(),
     val duplicateQuestions: List<DuplicateRowUi> = emptyList(),
     val unmatched: List<TxRowUi> = emptyList(),
+    val pendingReviews: List<ReviewNotificationUi> = emptyList(),
+    val detectedNewApp: DetectedNewAppUi? = null,
     val loading: Boolean = true,
 ) {
     val hariKosong: Boolean
@@ -69,8 +85,24 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val parsing: ParsingRepository,
+    private val capture: CaptureRepository,
+    private val captureHealth: CaptureHealthRepository,
+    private val detector: InstalledWalletDetector,
     private val time: TimeProvider,
 ) : ViewModel() {
+
+    private val installedPresetIds = MutableStateFlow<Set<String>>(emptySet())
+
+    init {
+        refreshDetectedNewApps()
+    }
+
+    fun refreshDetectedNewApps() {
+        viewModelScope.launch {
+            val found = runCatching { detector.detectInstalledWalletIds() }.getOrDefault(emptySet())
+            installedPresetIds.value = found
+        }
+    }
 
     /** Resolves today's window lazily on each subscription so overnight returns stay fresh. */
     private val homeTransactions: Flow<List<Transaction>> = flow {
@@ -78,12 +110,21 @@ class HomeViewModel @Inject constructor(
         emitAll(ledger.observeHome(window.from, window.until))
     }
 
+    private val extrasFlow = combine(
+        capture.observeUnrecognized(20),
+        installedPresetIds,
+        captureHealth.dismissedDetectedWalletIds,
+    ) { raws, installed, dismissed ->
+        Triple(raws, installed, dismissed)
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         ledger.observeAllWallets(),
         homeTransactions,
         ledger.observeDuplicateQuestions(),
         ledger.observeUnmatched(),
-    ) { allWallets, transaksi, duplicates, unmatched ->
+        extrasFlow,
+    ) { allWallets, transaksi, duplicates, unmatched, (unrecognized, installed, dismissed) ->
         val wallets = allWallets.filter { it.wallet.aktif }
         val zone = time.zone()
         val today = time.today()
@@ -171,6 +212,35 @@ class HomeViewModel @Inject constructor(
         }
 
         val totalRaw = wallets.sumOf { it.saldo }
+        val activeIds = wallets.mapTo(HashSet()) { it.wallet.id }
+        val customPkgToWallet = wallets.mapNotNull { w ->
+            w.wallet.packageHint?.trim()?.takeIf { it.isNotEmpty() }?.let { it to w.wallet.id }
+        }.toMap()
+
+        val pendingReviews = unrecognized.mapNotNull { raw ->
+            val walletId = SourceRegistry.walletFor(raw.packageName)
+                ?: customPkgToWallet[raw.packageName]
+                ?: return@mapNotNull null
+            if (walletId !in activeIds) return@mapNotNull null
+            val name = walletName(walletId)
+            val draft = GenericFallbackExtractor.extract(raw, name)
+            val rawBody = raw.bigText?.takeIf { it.isNotBlank() } ?: raw.text.orEmpty()
+            val snippet = rawBody.ifBlank { raw.title.orEmpty() }.take(80)
+            ReviewNotificationUi(
+                id = raw.id,
+                raw = raw,
+                walletId = walletId,
+                walletName = name,
+                timeLabel = formatClock(raw.postTime, zone),
+                snippet = snippet,
+                draft = draft,
+            )
+        }
+
+        val detectedNewApp = WalletCatalog.presets.firstOrNull { preset ->
+            preset.id in installed && preset.id !in activeIds && preset.id !in dismissed
+        }?.let { DetectedNewAppUi(presetId = it.id, nama = it.nama) }
+
         HomeUiState(
             hariLabel = formatDay(now, zone).replaceFirstChar { it.uppercase() },
             totalSaldo = formatHero(totalRaw),
@@ -210,6 +280,8 @@ class HomeViewModel @Inject constructor(
                     jenis = row.jenis,
                 )
             },
+            pendingReviews = pendingReviews,
+            detectedNewApp = detectedNewApp,
             loading = false,
         )
     }.stateIn(
@@ -220,5 +292,46 @@ class HomeViewModel @Inject constructor(
 
     fun answerDuplicate(id: String, sameTransaction: Boolean) {
         viewModelScope.launch { parsing.answerDuplicateQuestion(id, sameTransaction) }
+    }
+
+    fun activateDetectedWallet(presetId: String) {
+        viewModelScope.launch {
+            runCatching { ledger.activatePresetWallet(presetId) }
+            refreshDetectedNewApps()
+        }
+    }
+
+    fun dismissDetectedWallet(presetId: String) {
+        viewModelScope.launch {
+            runCatching { captureHealth.dismissDetectedWallet(presetId) }
+        }
+    }
+
+    fun confirmReview(
+        raw: RawNotification,
+        walletId: String,
+        jenis: Jenis,
+        nominal: Long,
+        keterangan: String,
+        rememberPattern: Boolean,
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                parsing.confirmReviewNotification(
+                    raw = raw,
+                    walletId = walletId,
+                    jenis = jenis,
+                    nominal = nominal,
+                    keterangan = keterangan,
+                    rememberPattern = rememberPattern,
+                )
+            }
+        }
+    }
+
+    fun ignoreReview(raw: RawNotification, rememberIgnore: Boolean) {
+        viewModelScope.launch {
+            runCatching { parsing.ignoreReviewNotification(raw, rememberIgnore) }
+        }
     }
 }

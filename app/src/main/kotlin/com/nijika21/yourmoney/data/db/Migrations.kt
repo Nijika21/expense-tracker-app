@@ -95,3 +95,40 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE wallet ADD COLUMN aktif INTEGER NOT NULL DEFAULT 1")
     }
 }
+
+/** 5 → 6: add user custom parser rules, capture gap log, and optional bank-reported balance hints. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS custom_parser_rule (
+                id TEXT NOT NULL PRIMARY KEY,
+                walletId TEXT NOT NULL,
+                packageName TEXT NOT NULL,
+                titleContains TEXT,
+                templatePattern TEXT NOT NULL,
+                action TEXT NOT NULL,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_custom_parser_rule_packageName_walletId " +
+                "ON custom_parser_rule (packageName, walletId)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS capture_gap (
+                id TEXT NOT NULL PRIMARY KEY,
+                startedAt INTEGER NOT NULL,
+                endedAt INTEGER,
+                reason TEXT NOT NULL,
+                dismissed INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_capture_gap_startedAt ON capture_gap (startedAt)")
+        db.execSQL("ALTER TABLE wallet ADD COLUMN reportedBalance INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE wallet ADD COLUMN reportedBalanceAt INTEGER DEFAULT NULL")
+    }
+}

@@ -2,6 +2,8 @@ package com.nijika21.yourmoney.data.repository
 
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
+import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
+import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
@@ -9,6 +11,7 @@ import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.DailyCashStatusEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
@@ -18,6 +21,7 @@ import com.nijika21.yourmoney.data.security.SecurityStore
 import com.nijika21.yourmoney.domain.backup.BackupCashStatusDto
 import com.nijika21.yourmoney.domain.backup.BackupCrypto
 import com.nijika21.yourmoney.domain.backup.BackupMonthlySummaryDto
+import com.nijika21.yourmoney.domain.backup.BackupParserRuleDto
 import com.nijika21.yourmoney.domain.backup.BackupPayload
 import com.nijika21.yourmoney.domain.backup.BackupReconcileDto
 import com.nijika21.yourmoney.domain.backup.BackupReminderSettingsDto
@@ -64,6 +68,8 @@ class BackupRepository @Inject constructor(
     private val monthlySummaryDao: MonthlySummaryDao,
     private val rawNotificationDao: RawNotificationDao,
     private val discoveredSourceDao: DiscoveredSourceDao,
+    private val customParserRuleDao: CustomParserRuleDao,
+    private val captureGapDao: CaptureGapDao,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val securityStore: SecurityStore,
@@ -139,6 +145,17 @@ class BackupRepository @Inject constructor(
                         snoozePresetsMinutes = reminder.snoozePresetsMinutes,
                         blacklistedPackages = reminder.blacklistedPackages.sorted(),
                     ),
+                    customParserRules = customParserRuleDao.all().map {
+                        BackupParserRuleDto(
+                            id = it.id,
+                            walletId = it.walletId,
+                            packageName = it.packageName,
+                            titleContains = it.titleContains,
+                            templatePattern = it.templatePattern,
+                            action = it.action,
+                            createdAt = it.createdAt,
+                        )
+                    },
                 )
             }
 
@@ -191,6 +208,8 @@ class BackupRepository @Inject constructor(
             transactionDao.deleteAll()
             rawNotificationDao.deleteAll()
             discoveredSourceDao.clear()
+            customParserRuleDao.deleteAll()
+            captureGapDao.deleteAll()
             dailyCashStatusDao.deleteAll()
             monthlySummaryDao.deleteAll()
             walletDao.deleteAll()
@@ -257,6 +276,21 @@ class BackupRepository @Inject constructor(
                     MonthlySummaryEntity(it.yearMonth, it.payloadJson, null, it.generatedAt)
                 },
             )
+            if (payload.customParserRules.isNotEmpty()) {
+                customParserRuleDao.insertAll(
+                    payload.customParserRules.map {
+                        CustomParserRuleEntity(
+                            id = it.id,
+                            walletId = it.walletId,
+                            packageName = it.packageName,
+                            titleContains = it.titleContains,
+                            templatePattern = it.templatePattern,
+                            action = it.action,
+                            createdAt = it.createdAt,
+                        )
+                    },
+                )
+            }
         }
 
         val r = payload.reminderSettings

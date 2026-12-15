@@ -3,6 +3,9 @@ package com.nijika21.yourmoney.ui.diagnostics
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
+import com.nijika21.yourmoney.data.repository.AllowlistCache
+import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.ParseRun
 import com.nijika21.yourmoney.data.repository.ParsingRepository
@@ -31,8 +34,11 @@ data class CapturedRow(
 /** Pre-classified diagnostics snapshot so composition never re-runs `TransactionSignal.classify`. */
 data class DiagnosticsUiState(
     val listenerEnabled: Boolean = false,
+    val listenerConnected: Boolean = false,
+    val discoveryScanEnabled: Boolean = false,
     val capturedCount: Long = 0,
     val lastRun: ParseRun = ParseRun(),
+    val recentGaps: List<CaptureGapEntity> = emptyList(),
     val transaksi: List<CapturedRow> = emptyList(),
     val mungkin: List<CapturedRow> = emptyList(),
     val bukan: List<CapturedRow> = emptyList(),
@@ -53,6 +59,8 @@ class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val captureRepository: CaptureRepository,
     private val parsingRepository: ParsingRepository,
+    private val allowlistCache: AllowlistCache,
+    private val captureHealth: CaptureHealthRepository,
 ) : AndroidViewModel(application) {
 
     private val listenerEnabled = MutableStateFlow(
@@ -68,19 +76,31 @@ class DiagnosticsViewModel @Inject constructor(
         CoreDiagnostics(enabled, count, recent, discovered)
     }
 
+    private val healthFlow = combine(
+        captureHealth.isListenerConnected,
+        allowlistCache.discoveryScanEnabled,
+        captureHealth.recentGaps,
+    ) { connected, scanEnabled, gaps ->
+        Triple(connected, scanEnabled, gaps)
+    }
+
     val uiState: StateFlow<DiagnosticsUiState> = combine(
         core,
         captureRepository.observeUnrecognized(),
         parsingRepository.lastRun,
-    ) { c, unrecognized, lastRun ->
+        healthFlow,
+    ) { c, unrecognized, lastRun, (connected, scanEnabled, gaps) ->
         val captured = c.recent.map { raw ->
             CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
         }
         val recentPkgs = c.recent.mapTo(HashSet()) { it.packageName }
         DiagnosticsUiState(
             listenerEnabled = c.listenerEnabled,
+            listenerConnected = connected,
+            discoveryScanEnabled = scanEnabled,
             capturedCount = c.capturedCount,
             lastRun = lastRun,
+            recentGaps = gaps,
             transaksi = captured.filter { it.signal == CaptureSignal.TRANSAKSI },
             mungkin = captured.filter { it.signal == CaptureSignal.MUNGKIN },
             bukan = captured.filter { it.signal == CaptureSignal.BUKAN },
@@ -100,6 +120,10 @@ class DiagnosticsViewModel @Inject constructor(
 
     fun refreshListenerState() {
         listenerEnabled.value = TxNotificationListenerService.isEnabled(getApplication())
+    }
+
+    fun toggleDiscoveryScan(enabled: Boolean) {
+        allowlistCache.setDiscoveryScanEnabled(enabled)
     }
 
     fun clearDiscovered() {

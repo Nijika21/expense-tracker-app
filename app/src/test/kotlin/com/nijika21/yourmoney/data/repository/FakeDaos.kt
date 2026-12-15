@@ -2,12 +2,14 @@ package com.nijika21.yourmoney.data.repository
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
@@ -322,6 +324,20 @@ class FakeWalletDao : WalletDao {
         if (idx >= 0) wallets[idx] = wallets[idx].copy(saldoAwal = saldoAwal)
     }
 
+    override suspend fun updateReportedBalance(id: String, balance: Long, at: Long) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            wallets[idx] = wallets[idx].copy(reportedBalance = balance, reportedBalanceAt = at)
+        }
+    }
+
+    override suspend fun clearReportedBalance(id: String) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            wallets[idx] = wallets[idx].copy(reportedBalance = null, reportedBalanceAt = null)
+        }
+    }
+
     private fun toBalanceRow(w: WalletEntity) = WalletBalanceRow(
         id = w.id,
         nama = w.nama,
@@ -331,6 +347,8 @@ class FakeWalletDao : WalletDao {
         urutan = w.urutan,
         packageHint = w.packageHint,
         aktif = w.aktif,
+        reportedBalance = w.reportedBalance,
+        reportedBalanceAt = w.reportedBalanceAt,
         saldo = w.saldoAwal,
         pernahOtomatis = false,
     )
@@ -355,4 +373,30 @@ class FakeReconcileDao : ReconcileDao {
     override suspend fun all(): List<ReconcileEventEntity> = events.toList()
 
     override suspend fun deleteAll() = events.clear()
+}
+
+class FakeCustomParserRuleDao : CustomParserRuleDao {
+    val rules = linkedMapOf<String, CustomParserRuleEntity>()
+
+    override suspend fun upsert(rule: CustomParserRuleEntity) {
+        rules[rule.id] = rule
+    }
+
+    override suspend fun insertAll(rules: List<CustomParserRuleEntity>) {
+        rules.forEach { this.rules[it.id] = it }
+    }
+
+    override suspend fun forPackage(packageName: String): List<CustomParserRuleEntity> =
+        rules.values.filter { it.packageName == packageName }.sortedByDescending { it.createdAt }
+
+    override suspend fun all(): List<CustomParserRuleEntity> =
+        rules.values.sortedByDescending { it.createdAt }
+
+    override fun observeAll(): Flow<List<CustomParserRuleEntity>> = flowOf(rules.values.toList())
+
+    override suspend fun deleteById(id: String) {
+        rules.remove(id)
+    }
+
+    override suspend fun deleteAll() = rules.clear()
 }

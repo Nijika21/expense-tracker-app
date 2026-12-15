@@ -3,6 +3,8 @@ package com.nijika21.yourmoney
 import android.app.Application
 import android.util.Log
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
+import com.nijika21.yourmoney.data.repository.AllowlistCache
+import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.data.repository.ReminderRepository
@@ -11,6 +13,7 @@ import com.nijika21.yourmoney.di.ApplicationScope
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
+import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -21,6 +24,8 @@ import javax.inject.Inject
 class YourMoneyApp : Application() {
 
     @Inject lateinit var ledgerRepository: dagger.Lazy<LedgerRepository>
+    @Inject lateinit var allowlistCache: dagger.Lazy<AllowlistCache>
+    @Inject lateinit var captureHealthRepository: dagger.Lazy<CaptureHealthRepository>
     @Inject lateinit var parsingRepository: dagger.Lazy<ParsingRepository>
     @Inject lateinit var rawNotificationDao: dagger.Lazy<RawNotificationDao>
     @Inject lateinit var timeProvider: dagger.Lazy<TimeProvider>
@@ -37,6 +42,14 @@ class YourMoneyApp : Application() {
         scope.launch {
             runCatching { ledgerRepository.get().seedWalletsIfEmpty() }
                 .onFailure { Log.e("YM.App", "Wallet seed failed", it) }
+
+            runCatching { allowlistCache.get().refreshNow() }
+                .onFailure { Log.e("YM.App", "Allowlist refresh failed", it) }
+
+            if (TxNotificationListenerService.isEnabled(this@YourMoneyApp)) {
+                runCatching { captureHealthRepository.get().checkAndRecordStaleGap() }
+                    .onFailure { Log.e("YM.App", "Stale gap check failed", it) }
+            }
 
             runCatching { parsingRepository.get().sweepIncludingUnrecognized() }
                 .onFailure { Log.e("YM.App", "Parse sweep failed", it) }

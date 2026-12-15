@@ -12,29 +12,41 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.RawNotification
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.EmptyState
+import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RollingMoneyText
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
@@ -44,8 +56,11 @@ import com.nijika21.yourmoney.ui.components.TxRowUi
 import com.nijika21.yourmoney.ui.components.cardRowShape
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
+import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
+import com.nijika21.yourmoney.ui.review.NotificationReviewSheet
+import com.nijika21.yourmoney.ui.review.ReviewNotificationUi
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import com.nijika21.yourmoney.ui.tutorial.SpotlightTarget
 import com.nijika21.yourmoney.ui.tutorial.spotlightTarget
@@ -58,6 +73,11 @@ fun HomeScreen(
     onOpenTransaction: (String) -> Unit,
     onAnswerDuplicate: (String, Boolean) -> Unit,
     onOpenUnmatched: (String) -> Unit,
+    onRefreshDetectedApps: () -> Unit = {},
+    onActivateDetectedWallet: (String) -> Unit = {},
+    onDismissDetectedWallet: (String) -> Unit = {},
+    onConfirmReview: (RawNotification, String, Jenis, Long, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onIgnoreReview: (RawNotification, Boolean) -> Unit = { _, _ -> },
     focusSpotlightHero: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
@@ -70,6 +90,11 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
+    var activeReview by remember { mutableStateOf<ReviewNotificationUi?>(null) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefreshDetectedApps()
+    }
 
     LaunchedEffect(focusSpotlightHero) {
         if (focusSpotlightHero) {
@@ -165,6 +190,42 @@ fun HomeScreen(
                 Spacer(Modifier.height(dimens.gapL))
             }
 
+            state.detectedNewApp?.let { app ->
+                item(key = "detected_${app.presetId}") {
+                    DetectedNewAppCard(
+                        app = app,
+                        onAdd = {
+                            haptics.confirm()
+                            onActivateDetectedWallet(app.presetId)
+                        },
+                        onDismiss = {
+                            haptics.reject()
+                            onDismissDetectedWallet(app.presetId)
+                        },
+                    )
+                    Spacer(Modifier.height(dimens.gapL))
+                }
+            }
+
+            if (state.pendingReviews.isNotEmpty()) {
+                item(key = "reviews") {
+                    SectionHeader("Perlu dicek")
+                    Spacer(Modifier.height(dimens.gapS))
+                    CardGroup(modifier = Modifier.animateContentSize()) {
+                        val lastIndex = state.pendingReviews.lastIndex
+                        state.pendingReviews.forEachIndexed { index, item ->
+                            if (index > 0) RowDivider()
+                            ReviewNotificationRow(
+                                item = item,
+                                shape = cardRowShape(index, lastIndex),
+                                onClick = { activeReview = item },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(dimens.gapL))
+                }
+            }
+
             if (state.duplicateQuestions.isNotEmpty()) {
                 item(key = "dup") {
                     SectionHeader("Transaksi ganda?")
@@ -239,6 +300,112 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    activeReview?.let { item ->
+        NotificationReviewSheet(
+            item = item,
+            onConfirm = onConfirmReview,
+            onIgnore = onIgnoreReview,
+            onDismiss = { activeReview = null },
+        )
+    }
+}
+
+@Composable
+private fun DetectedNewAppCard(
+    app: DetectedNewAppUi,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+
+    CardGroup {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(dimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+        ) {
+            Text(
+                text = "${app.nama} terdeteksi",
+                style = type.rowTitle,
+                color = colors.textPrimary,
+            )
+            Text(
+                text = "Tambahkan ke dompet untuk mencatat notifikasi transaksi otomatis.",
+                style = type.caption,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(dimens.gapXs))
+            Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                TonalButton(
+                    text = "Abaikan",
+                    shape = shapes.controlCompact,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PrimaryButton(
+                    text = "Tambahkan",
+                    shape = shapes.controlCompact,
+                    onClick = onAdd,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewNotificationRow(
+    item: ReviewNotificationUi,
+    shape: Shape,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = shape, onClick = onClick)
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+        ) {
+            Text(
+                text = item.draft.suggestedKeterangan.ifBlank { item.walletName },
+                style = type.rowTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${item.walletName} · ${item.timeLabel}",
+                style = type.rowMeta,
+                color = colors.warning,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(dimens.gapM))
+        item.draft.suggestedNominal?.takeIf { it > 0L }?.let { nominal ->
+            Text(
+                text = Rupiah.grouped(nominal),
+                style = type.bodyMoney,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.width(dimens.gapS))
+        }
+        YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
     }
 }
 

@@ -7,6 +7,7 @@ import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.domain.capture.ContentHasher
 import com.nijika21.yourmoney.domain.capture.DiscoveredSource
+import com.nijika21.yourmoney.domain.capture.SensitiveContentGuard
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.model.ParseState
 import com.nijika21.yourmoney.domain.model.RawNotification
@@ -25,17 +26,33 @@ enum class CaptureResult {
     DUPLICATE,
     DISCOVERED_ONLY,
     IGNORED_INACTIVE,
+    DROPPED_SENSITIVE,
 }
 
-/** Persists raw notifications from whitelisted, user-active packages before parsing. */
+/** Persists raw notifications from active whitelisted/linked packages after stripping OTP/security alerts. */
 @Singleton
 class CaptureRepository {
     private val rawDao: RawNotificationDao
     private val discoveredDao: DiscoveredSourceDao
     private val walletDao: WalletDao?
+    private val allowlistCache: AllowlistCache?
     private val time: TimeProvider
 
     @Inject
+    constructor(
+        rawDao: RawNotificationDao,
+        discoveredDao: DiscoveredSourceDao,
+        walletDao: WalletDao,
+        allowlistCache: AllowlistCache,
+        time: TimeProvider,
+    ) {
+        this.rawDao = rawDao
+        this.discoveredDao = discoveredDao
+        this.walletDao = walletDao
+        this.allowlistCache = allowlistCache
+        this.time = time
+    }
+
     constructor(
         rawDao: RawNotificationDao,
         discoveredDao: DiscoveredSourceDao,
@@ -45,6 +62,7 @@ class CaptureRepository {
         this.rawDao = rawDao
         this.discoveredDao = discoveredDao
         this.walletDao = walletDao
+        this.allowlistCache = null
         this.time = time
     }
 
@@ -56,12 +74,13 @@ class CaptureRepository {
         this.rawDao = rawDao
         this.discoveredDao = discoveredDao
         this.walletDao = null
+        this.allowlistCache = null
         this.time = time
     }
 
     private val gate = Mutex()
 
-    /** Captures a notification serially; ignores packages for inactive wallets and relies on `(sbnKey, contentHash)` dedup. */
+    /** Captures a notification serially; drops OTP/security alerts before SQLite and gates inactive wallets. */
     suspend fun capture(
         packageName: String,
         sbnKey: String,
@@ -70,13 +89,26 @@ class CaptureRepository {
         bigText: String?,
         postTime: Long,
     ): CaptureResult = gate.withLock {
-        if (!SourceRegistry.isCaptured(packageName)) {
-            discoveredDao.record(packageName, time.nowMillis())
-            return@withLock CaptureResult.DISCOVERED_ONLY
+        if (SensitiveContentGuard.isSensitive(title, text, bigText)) {
+            return@withLock CaptureResult.DROPPED_SENSITIVE
         }
-        val mappedWalletId = SourceRegistry.walletFor(packageName)
-        if (mappedWalletId != null && walletDao?.isActive(mappedWalletId) == false) {
-            return@withLock CaptureResult.IGNORED_INACTIVE
+
+        val linkedWalletId = allowlistCache?.activeWalletIdFor(packageName)
+        if (linkedWalletId == null) {
+            val isBuiltIn = SourceRegistry.isCaptured(packageName)
+            if (!isBuiltIn) {
+                if (allowlistCache == null || allowlistCache.discoveryScanEnabled.value) {
+                    discoveredDao.record(packageName, time.nowMillis())
+                }
+                return@withLock CaptureResult.DISCOVERED_ONLY
+            }
+            val mappedWalletId = SourceRegistry.walletFor(packageName)
+            if (mappedWalletId != null && walletDao != null) {
+                val active = walletDao.isActive(mappedWalletId)
+                if (active == false || (active == null && walletDao.allIds().isNotEmpty())) {
+                    return@withLock CaptureResult.IGNORED_INACTIVE
+                }
+            }
         }
 
         val contentHash = ContentHasher.hash(packageName, title, text, bigText)
@@ -112,7 +144,11 @@ class CaptureRepository {
         val since = time.nowMillis() - TimeUnit.DAYS.toMillis(HARI_BELUM_TERBACA)
         return rawDao.observeCountByPackage(ParseState.UNRECOGNIZED.name, since)
             .map { rows ->
-                rows.groupingBy { SourceRegistry.walletFor(it.packageName) ?: "" }
+                rows.groupingBy { row ->
+                    allowlistCache?.activeWalletIdFor(row.packageName)
+                        ?: SourceRegistry.walletFor(row.packageName)
+                        ?: ""
+                }
                     .fold(0) { total, row -> total + row.jumlah }
                     .filterKeys { it.isNotEmpty() }
             }

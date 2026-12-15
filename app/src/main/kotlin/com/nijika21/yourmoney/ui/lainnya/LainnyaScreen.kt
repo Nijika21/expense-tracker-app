@@ -71,6 +71,7 @@ fun LainnyaScreen(
     onOpenExportBackup: () -> Unit,
     onOpenRestoreBackup: () -> Unit,
     onOpenPermissionReadiness: () -> Unit,
+    onOpenParserRules: () -> Unit,
     onReplayTutorial: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
@@ -261,6 +262,13 @@ fun LainnyaScreen(
                         title = "Izin & baterai",
                         shape = shapes.cardTop,
                         onClick = onOpenPermissionReadiness,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Sliders,
+                        title = "Pola notifikasi",
+                        shape = RectangleShape,
+                        onClick = onOpenParserRules,
                     )
                     RowDivider()
                     MenuRow(

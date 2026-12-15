@@ -7,7 +7,7 @@ Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, 
 - **Beranda (Home)** — Hero card perkiraan total saldo, ringkasan Masuk/Keluar harian dengan animasi rolling digits, dan daftar transaksi dikelompokkan rapi (`Non Tunai` otomatis/manual & `Tunai` manual/otomatis).
 - **Catat Transaksi** — Input cepat nominal rupiah dengan keyboard numerik native, pilihan dompet, jenis (`Keluar` / `Masuk` / `Pindah Dompet`), biaya admin opsional (non-tunai), wheel tanggal & jam, dan catatan.
 - **Detail & Edit Transaksi** — Bottom sheet untuk edit nominal (manual), biaya admin, dompet, waktu, catatan, hapus transaksi (soft delete), serta **gabung transfer manual** antar dompet.
-- **Tangkap Notifikasi Otomatis** — `NotificationListenerService` menangkap notifikasi transaksi dari **BCA, GoPay, OVO, dan ShopeePay**, lalu menjalankan deduplikasi 2-tier dan pencocokan transfer antar dompet secara otomatis.
+- **Tangkap Notifikasi Otomatis (3-Tier Engine)** — `NotificationListenerService` menangkap notifikasi dari **14 bank & e-wallet Indonesia** secara lokal (dengan zero-OTP guard sebelum SQLite, allowlist O(1) di thread Binder, deduplikasi 2-tier, pencocokan transfer, dan **pola notifikasi yang dapat diajarkan sendiri** di `Perlu dicek` & `Lainnya → Pola notifikasi`). Detail lengkap di [docs/NOTIFICATION_ENGINE.md](docs/NOTIFICATION_ENGINE.md).
 - **Pengingat Tunai Harian (M4)** — Alarm harian presisi, layanan foreground dengan getar tahan DND, antrean hari tertunggak (auto-close >7 hari), tombol tunda (snooze), serta **tahan getar otomatis** saat membuka aplikasi tertentu (app picker aplikasi terpasang + pencarian).
 - **Dompet & Samakan Saldo (M5)** — Daftar perkiraan saldo dompet aktif dengan indikator status sumber otomatis, edit saldo awal, **Kelola dompet** (aktif/arsip dompet otomatis & tambah dompet manual lain), dan wizard **Samakan saldo** (mencatat `KOREKSI_NAIK` / `KOREKSI_TURUN` terpisah dari Masuk/Keluar).
 - **Riwayat, Ringkasan Bulanan & PDF (M6)** — Riwayat multi-periode (`Hari` / `Minggu` / `Bulan`) dengan pencarian real-time, sheet **Filter & Urutkan** (`Terbaru`/`Terlama`/`Terbesar`/`Terkecil`, filter dompet & jenis, pill filter aktif), Paging 3, banner awal bulan, halaman **Ringkasan Bulanan** (rata-rata harian, delta bulan lalu, sorotan), serta ekspor & bagikan **laporan PDF A4** ke `Documents/Your Money/Riwayat/YYYY-MM.pdf`.
@@ -16,6 +16,29 @@ Aplikasi pencatat keuangan pribadi Android yang **100% lokal (offline-first)**, 
 - **Backup & Pulihkan Terenkripsi (M9)** — Ekspor dan pulihkan file `.ymbackup` terenkripsi sandi (`AES-256-GCM` + `PBKDF2` + AAD header) via Android SAF dengan pratinjau & validasi penuh sebelum menimpa data secara atomik.
 - **Navigasi & Design System** — 4 tab swipeable (`HorizontalPager`), bottom nav khusus ikon animasi kustom, raised tactile FAB dengan shortcut long-press, serta aturan desain terkunci di [docs/DESIGN.md](docs/DESIGN.md).
 - **Privasi & Keamanan** — Database Room dienkripsi dengan **SQLCipher** (kunci 256-bit dibungkus Android Keystore AES-GCM), `FLAG_SECURE` aktif, proteksi accessibility tree saat layar terkunci, dan notifikasi di luar whitelist tidak pernah disimpan kontennya.
+
+## Aplikasi Bank & E-Wallet yang Didukung (14 Built-in)
+
+Semua 14 aplikasi di bawah tersedia sejak hari pertama (dapat dicari & dipilih saat onboarding maupun di **Kelola dompet**). Aplikasi lain juga dapat ditautkan secara manual dan diajarkan polanya melalui **Perlu dicek**.
+
+| Aplikasi | Jenis | Package ID | Deteksi Otomatis | Status Parser |
+| --- | --- | --- | --- | --- |
+| **BCA / myBCA** | Bank | `com.bca`, `com.bca.mybca.omni.android` | Ya | Terverifikasi perangkat (`com.bca`) + pola myBCA EN/ID |
+| **GoPay / Gojek** | E-wallet | `com.gojek.gopay`, `com.gojek.app` | Ya | Terverifikasi perangkat (`com.gojek.gopay`) + Gojek |
+| **OVO** | E-wallet | `ovo.id` | Ya | Terverifikasi perangkat |
+| **ShopeePay / Shopee** | E-wallet | `com.shopeepay.id`, `com.shopee.id` | Ya | Terverifikasi perangkat (`com.shopeepay.id`) + sisa saldo |
+| **DANA** | E-wallet | `id.dana` | Ya | Pola komunitas (filter promo & QRIS) |
+| **Bank Jago** | Bank | `com.jago.digitalBanking` | Ya | Pola komunitas (EN/ID, khusus Kantong Utama) |
+| **Livin' Mandiri** | Bank | `id.bmri.livin` | Ya | Pola komunitas |
+| **BRImo** | Bank | `id.co.bri.brimo` | Ya | Pola komunitas |
+| **wondr / BNI Mobile** | Bank | `id.bni.wondr`, `src.com.bni` | Ya | Pola komunitas |
+| **SeaBank** | Bank | `id.co.seabank.android`, `id.co.bankbkemobile.digitalbank` | Ya | Pola komunitas |
+| **blu by BCA** | Bank | `com.bcadigital.blu` | Ya | Pola komunitas |
+| **Jenius** | Bank | `com.btpn.dc` | Ya | Pola komunitas |
+| **BSI Mobile / BYOND** | Bank | `com.bsm.activity2`, `co.id.bankbsi.superapp` | Ya | Pola komunitas |
+| **LinkAja** | E-wallet | `com.telkom.mwallet` | Ya | Pola komunitas |
+
+> Detail arsitektur parser 3-tier, penyaringan privasi, dan kredit repositori referensi (`W-Track`, `qrishook`, `sangu-tracker`, `DaelyCampus`) terdokumentasi di [docs/NOTIFICATION_ENGINE.md](docs/NOTIFICATION_ENGINE.md).
 
 ## Roadmap Milestone
 

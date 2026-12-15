@@ -16,6 +16,8 @@ data class WalletBalanceRow(
     val urutan: Int,
     val packageHint: String?,
     val aktif: Boolean,
+    val reportedBalance: Long?,
+    val reportedBalanceAt: Long?,
     val saldo: Long,
     val pernahOtomatis: Boolean,
 )
@@ -50,10 +52,17 @@ interface WalletDao {
     @Query("UPDATE wallet SET saldoAwal = :saldoAwal WHERE id = :id")
     suspend fun updateSaldoAwal(id: String, saldoAwal: Long)
 
+    @Query("UPDATE wallet SET reportedBalance = :balance, reportedBalanceAt = :at WHERE id = :id")
+    suspend fun updateReportedBalance(id: String, balance: Long, at: Long)
+
+    @Query("UPDATE wallet SET reportedBalance = NULL, reportedBalanceAt = NULL WHERE id = :id")
+    suspend fun clearReportedBalance(id: String)
+
     /** Computes each active wallet's live balance from `saldoAwal` plus non-deleted transactions. */
     @Query(
         """
         SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
+          w.reportedBalance, w.reportedBalanceAt,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
                 WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
@@ -81,6 +90,7 @@ interface WalletDao {
     @Query(
         """
         SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
+          w.reportedBalance, w.reportedBalanceAt,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
                 WHEN 'MASUK' THEN t.nominal - t.biayaAdmin

@@ -13,6 +13,9 @@ data class Wallet(
     /** Package name this wallet's notifications arrive from, if any. */
     val packageHint: String? = null,
     val aktif: Boolean = true,
+    /** Latest balance reported verbatim inside a bank/e-wallet notification, if any. */
+    val reportedBalance: Long? = null,
+    val reportedBalanceAt: Long? = null,
 )
 
 /** A wallet plus its computed balance. Balance is never stored (TDD §6.3). */

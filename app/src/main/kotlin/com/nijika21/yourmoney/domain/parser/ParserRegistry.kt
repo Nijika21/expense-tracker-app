@@ -47,6 +47,16 @@ class ParserRegistry(
             GopayParser(),
             OvoParser(),
             ShopeepayParser(),
+            DanaParser(),
+            JagoParser(),
+            LivinParser(),
+            BrimoParser(),
+            WondrBniParser(),
+            SeaBankParser(),
+            BluParser(),
+            JeniusParser(),
+            BsiParser(),
+            LinkAjaParser(),
         )
     }
 }
