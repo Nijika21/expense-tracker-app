@@ -559,6 +559,60 @@ object YourMoneyIcons {
             }
         }
     }
+
+    val Repeat: ImageVector by lazy {
+        strokeIcon("Repeat") {
+            strokePath {
+                moveTo(17f, 4.5f)
+                lineTo(20f, 7.5f)
+                lineTo(17f, 10.5f)
+                moveTo(4f, 11.5f)
+                lineTo(4f, 10f)
+                curveTo(4f, 8.6f, 5.1f, 7.5f, 6.5f, 7.5f)
+                lineTo(20f, 7.5f)
+                moveTo(7f, 19.5f)
+                lineTo(4f, 16.5f)
+                lineTo(7f, 13.5f)
+                moveTo(20f, 12.5f)
+                lineTo(20f, 14f)
+                curveTo(20f, 15.4f, 18.9f, 16.5f, 17.5f, 16.5f)
+                lineTo(4f, 16.5f)
+            }
+        }
+    }
+
+    val Globe: ImageVector by lazy {
+        strokeIcon("Globe") {
+            strokePath {
+                moveTo(20.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 3.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 20.5f, 12f)
+                moveTo(3.5f, 12f)
+                lineTo(20.5f, 12f)
+                moveTo(12f, 3.5f)
+                arcTo(3.8f, 8.5f, 0f, false, true, 12f, 20.5f)
+                arcTo(3.8f, 8.5f, 0f, false, true, 12f, 3.5f)
+            }
+        }
+    }
+
+    val Layers: ImageVector by lazy {
+        strokeIcon("Layers") {
+            strokePath {
+                moveTo(12f, 4.5f)
+                lineTo(19.5f, 8.5f)
+                lineTo(12f, 12.5f)
+                lineTo(4.5f, 8.5f)
+                close()
+                moveTo(4.5f, 12.2f)
+                lineTo(12f, 16.2f)
+                lineTo(19.5f, 12.2f)
+                moveTo(4.5f, 15.9f)
+                lineTo(12f, 19.9f)
+                lineTo(19.5f, 15.9f)
+            }
+        }
+    }
 }
 
 @Composable

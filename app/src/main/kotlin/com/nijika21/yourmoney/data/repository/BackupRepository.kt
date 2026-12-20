@@ -12,6 +12,7 @@ import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
+import com.nijika21.yourmoney.data.db.dao.RecurringBillDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.CategoryEntity
@@ -21,6 +22,7 @@ import com.nijika21.yourmoney.data.db.entity.MerchantCategoryRuleEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
+import com.nijika21.yourmoney.data.db.entity.RecurringBillEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.WalletEntity
 import com.nijika21.yourmoney.data.db.entity.toEntity
@@ -34,6 +36,7 @@ import com.nijika21.yourmoney.domain.backup.BackupMonthlySummaryDto
 import com.nijika21.yourmoney.domain.backup.BackupParserRuleDto
 import com.nijika21.yourmoney.domain.backup.BackupPayload
 import com.nijika21.yourmoney.domain.backup.BackupReconcileDto
+import com.nijika21.yourmoney.domain.backup.BackupRecurringBillDto
 import com.nijika21.yourmoney.domain.backup.BackupReminderSettingsDto
 import com.nijika21.yourmoney.domain.backup.BackupTransactionDto
 import com.nijika21.yourmoney.domain.backup.BackupWalletDto
@@ -87,6 +90,7 @@ class BackupRepository @Inject constructor(
     private val captureGapDao: CaptureGapDao,
     private val categoryDao: CategoryDao,
     private val budgetDao: BudgetDao,
+    private val recurringBillDao: RecurringBillDao,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val reminderNotifier: ReminderNotifier,
@@ -102,7 +106,7 @@ class BackupRepository @Inject constructor(
             val reminder = reminderSettingsRepository.current()
             val payload = db.withTransaction {
                 BackupPayload(
-                    schemaVersion = 7,
+                    schemaVersion = 8,
                     exportedAtMillis = now,
                     wallets = walletDao.all().map {
                         BackupWalletDto(
@@ -114,6 +118,9 @@ class BackupRepository @Inject constructor(
                             urutan = it.urutan,
                             packageHint = it.packageHint,
                             aktif = it.aktif,
+                            currencyCode = it.currencyCode,
+                            exchangeRateToIdr = it.exchangeRateToIdr,
+                            parentWalletId = it.parentWalletId,
                         )
                     },
                     transactions = transactionDao.all().map {
@@ -138,6 +145,8 @@ class BackupRepository @Inject constructor(
                             talanganState = it.talanganState,
                             talanganRefId = it.talanganRefId,
                             tanggalTransaksi = it.tanggalTransaksi,
+                            originalAmount = it.originalAmount,
+                            rateSnapshot = it.rateSnapshot,
                             createdAt = it.createdAt,
                             editedAt = it.editedAt,
                             deletedAt = it.deletedAt,
@@ -205,6 +214,20 @@ class BackupRepository @Inject constructor(
                             updatedAt = it.updatedAt,
                         )
                     },
+                    recurringBills = recurringBillDao.all().map {
+                        BackupRecurringBillDto(
+                            id = it.id,
+                            nama = it.nama,
+                            nominal = it.nominal,
+                            walletId = it.walletId,
+                            categoryId = it.categoryId,
+                            dueDayOfMonth = it.dueDayOfMonth,
+                            aktif = it.aktif,
+                            lastPaidYearMonth = it.lastPaidYearMonth,
+                            reminderEnabled = it.reminderEnabled,
+                            createdAt = it.createdAt,
+                        )
+                    },
                 )
             }
 
@@ -268,6 +291,7 @@ class BackupRepository @Inject constructor(
             dailyCashStatusDao.deleteAll()
             monthlySummaryDao.deleteAll()
             budgetDao.deleteAll()
+            recurringBillDao.deleteAll()
             categoryDao.deleteAllRules()
             categoryDao.deleteAllCategories()
             walletDao.deleteAll()
@@ -283,6 +307,9 @@ class BackupRepository @Inject constructor(
                         urutan = it.urutan,
                         packageHint = it.packageHint,
                         aktif = it.aktif,
+                        currencyCode = it.currencyCode,
+                        exchangeRateToIdr = it.exchangeRateToIdr,
+                        parentWalletId = it.parentWalletId,
                     )
                 },
             )
@@ -325,6 +352,24 @@ class BackupRepository @Inject constructor(
                     },
                 )
             }
+            if (payload.recurringBills.isNotEmpty()) {
+                recurringBillDao.insertAll(
+                    payload.recurringBills.map {
+                        RecurringBillEntity(
+                            id = it.id,
+                            nama = it.nama,
+                            nominal = it.nominal,
+                            walletId = it.walletId,
+                            categoryId = it.categoryId,
+                            dueDayOfMonth = it.dueDayOfMonth,
+                            aktif = it.aktif,
+                            lastPaidYearMonth = it.lastPaidYearMonth,
+                            reminderEnabled = it.reminderEnabled,
+                            createdAt = it.createdAt,
+                        )
+                    },
+                )
+            }
             transactionDao.insertAll(
                 payload.transactions.map {
                     TransactionEntity(
@@ -348,6 +393,8 @@ class BackupRepository @Inject constructor(
                         talanganState = it.talanganState,
                         talanganRefId = it.talanganRefId,
                         tanggalTransaksi = it.tanggalTransaksi,
+                        originalAmount = it.originalAmount,
+                        rateSnapshot = it.rateSnapshot,
                         createdAt = it.createdAt,
                         editedAt = it.editedAt,
                         deletedAt = it.deletedAt,
@@ -461,6 +508,17 @@ class BackupRepository @Inject constructor(
             if (w.jenis !in validWalletJenis) {
                 throw BackupCrypto.BackupDecryptException("Jenis dompet dalam backup tidak dikenal.")
             }
+            if (w.currencyCode.isBlank()) {
+                throw BackupCrypto.BackupDecryptException("Kode mata uang dompet dalam backup tidak valid.")
+            }
+            if (w.exchangeRateToIdr < 1L) {
+                throw BackupCrypto.BackupDecryptException("Kurs dompet dalam backup tidak valid.")
+            }
+        }
+        for (w in payload.wallets) {
+            if (w.parentWalletId != null && (w.parentWalletId == w.id || w.parentWalletId !in walletIds)) {
+                throw BackupCrypto.BackupDecryptException("Induk dompet dalam backup tidak valid.")
+            }
         }
 
         val seenRawIds = HashSet<String>()
@@ -479,6 +537,12 @@ class BackupRepository @Inject constructor(
             }
             if (tx.talanganState != null && tx.talanganState != "OPEN" && tx.talanganState != "SETTLED") {
                 throw BackupCrypto.BackupDecryptException("Status talangan dalam backup tidak dikenali.")
+            }
+            if (tx.originalAmount != null && tx.originalAmount < 0L) {
+                throw BackupCrypto.BackupDecryptException("Nominal asli transaksi dalam backup tidak valid.")
+            }
+            if (tx.rateSnapshot != null && tx.rateSnapshot < 1L) {
+                throw BackupCrypto.BackupDecryptException("Snapshot kurs transaksi dalam backup tidak valid.")
             }
         }
 
@@ -505,6 +569,20 @@ class BackupRepository @Inject constructor(
         for (budget in payload.budgets) {
             if (budget.id.isBlank() || budget.limitAmount < 0L || !seenBudgetIds.add(budget.id)) {
                 throw BackupCrypto.BackupDecryptException("Data anggaran dalam backup tidak valid atau duplikat.")
+            }
+        }
+
+        val seenBillIds = HashSet<String>(payload.recurringBills.size)
+        for (bill in payload.recurringBills) {
+            if (
+                bill.id.isBlank() ||
+                bill.nama.isBlank() ||
+                bill.nominal < 0L ||
+                bill.dueDayOfMonth !in 1..31 ||
+                bill.walletId !in walletIds ||
+                !seenBillIds.add(bill.id)
+            ) {
+                throw BackupCrypto.BackupDecryptException("Data tagihan rutin dalam backup tidak valid atau duplikat.")
             }
         }
 

@@ -153,6 +153,11 @@ data class WalletRowUi(
     val jenis: WalletJenis? = null,
     val pernahOtomatis: Boolean = false,
     val belumTerbaca: Int = 0,
+    val currencyCode: String = "IDR",
+    val nativeSaldoRaw: Long = saldoRaw,
+    val nativeSaldoLabel: String? = null,
+    val subWalletIndent: Boolean = false,
+    val subtitleOverride: String? = null,
 )
 
 @Composable
@@ -172,12 +177,14 @@ fun WalletRow(
         row.pernahOtomatis -> colors.success
         else -> colors.dotBelumAktif
     }
-    val sub = when {
+    val dotColor = if (row.subWalletIndent) dot.copy(alpha = 0.65f) else dot
+    val sub = row.subtitleOverride ?: when {
         row.jenis == WalletJenis.CASH || !row.terhubung -> "Manual"
         row.belumTerbaca > 0 -> "${row.belumTerbaca} belum terbaca"
         row.pernahOtomatis -> "Otomatis"
         else -> "Belum aktif"
     }
+    val startPadding = if (row.subWalletIndent) dimens.cardPadding + dimens.gapL else dimens.cardPadding
 
     Row(
         modifier = modifier
@@ -186,10 +193,15 @@ fun WalletRow(
             .let {
                 if (onClick != null) it.rowPressable(shape = shape) { onClick(row.id) } else it
             }
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+            .padding(
+                start = startPadding,
+                end = dimens.cardPadding,
+                top = dimens.gapM,
+                bottom = dimens.gapM,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(dimens.dotSize).background(dot, CircleShape))
+        Box(Modifier.size(dimens.dotSize).background(dotColor, CircleShape))
         Spacer(Modifier.width(dimens.gapM))
         Column(
             modifier = Modifier.weight(1f),
@@ -205,30 +217,50 @@ fun WalletRow(
             Text(sub, style = type.rowMeta, color = colors.textSecondary, maxLines = 1)
         }
         Spacer(Modifier.width(dimens.gapS))
+        val displayRaw = if (row.nativeSaldoLabel != null) row.nativeSaldoRaw else row.saldoRaw
         val amountColor = when {
-            row.saldoRaw < 0L -> colors.keluar
-            row.saldoRaw == 0L -> colors.textSecondary
+            displayRaw < 0L -> colors.keluar
+            displayRaw == 0L -> colors.textSecondary
             else -> colors.textPrimary
         }
-        val balanceText = buildAnnotatedString {
-            if (row.saldoRaw < 0L) {
-                withStyle(SpanStyle(color = colors.keluar, fontWeight = FontWeight.W600)) {
-                    append(Rupiah.MINUS)
+        if (row.nativeSaldoLabel != null) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = row.nativeSaldoLabel,
+                    style = type.bodyMoney,
+                    color = amountColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "≈ ${Rupiah.format(row.saldoRaw)}",
+                    style = type.caption,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        } else {
+            val balanceText = buildAnnotatedString {
+                if (row.saldoRaw < 0L) {
+                    withStyle(SpanStyle(color = colors.keluar, fontWeight = FontWeight.W600)) {
+                        append(Rupiah.MINUS)
+                    }
+                }
+                withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.W500)) {
+                    append("Rp ")
+                }
+                withStyle(SpanStyle(color = amountColor, fontWeight = FontWeight.W700)) {
+                    append(Rupiah.grouped(kotlin.math.abs(row.saldoRaw)))
                 }
             }
-            withStyle(SpanStyle(color = colors.textMuted, fontWeight = FontWeight.W500)) {
-                append("Rp ")
-            }
-            withStyle(SpanStyle(color = amountColor, fontWeight = FontWeight.W700)) {
-                append(Rupiah.grouped(kotlin.math.abs(row.saldoRaw)))
-            }
+            Text(
+                text = balanceText,
+                style = type.bodyMoney,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-        Text(
-            text = balanceText,
-            style = type.bodyMoney,
-            maxLines = 1,
-            softWrap = false,
-        )
         if (onClick != null) {
             Spacer(Modifier.width(dimens.gapXs))
             YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)

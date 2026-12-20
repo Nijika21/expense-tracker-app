@@ -21,6 +21,10 @@ data class ParsedTransaction(
     val transferCandidate: Boolean = false,
     val reportedBalance: Long? = null,
     val biayaAdmin: Long = 0L,
+    val originalAmount: Long? = null,
+    val currencyCode: String? = null,
+    val pocketMoveFrom: String? = null,
+    val pocketMoveTo: String? = null,
 ) {
     init {
         require(nominal >= 0) { "nominal must be non-negative, was $nominal" }

@@ -45,6 +45,8 @@ data class Transaction(
     val talanganRefId: String? = null,
     /** Epoch day the money actually moved when different from the log day. */
     val tanggalTransaksi: Long? = null,
+    val originalAmount: Long? = null,
+    val rateSnapshot: Long? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
     val deletedAt: Long? = null,

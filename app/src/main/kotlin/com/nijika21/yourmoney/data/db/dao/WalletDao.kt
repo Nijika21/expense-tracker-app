@@ -18,7 +18,11 @@ data class WalletBalanceRow(
     val aktif: Boolean,
     val reportedBalance: Long?,
     val reportedBalanceAt: Long?,
+    val currencyCode: String,
+    val exchangeRateToIdr: Long,
+    val parentWalletId: String?,
     val saldo: Long,
+    val nativeSaldo: Long,
     val pernahOtomatis: Boolean,
 )
 
@@ -33,6 +37,9 @@ interface WalletDao {
 
     @Query("SELECT * FROM wallet ORDER BY CASE WHEN jenis = 'CASH' THEN 1 ELSE 0 END ASC, urutan ASC")
     suspend fun all(): List<WalletEntity>
+
+    @Query("SELECT * FROM wallet WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): WalletEntity?
 
     @Query("SELECT id FROM wallet")
     suspend fun allIds(): List<String>
@@ -64,11 +71,17 @@ interface WalletDao {
     @Query("UPDATE wallet SET reportedBalance = NULL, reportedBalanceAt = NULL WHERE id = :id")
     suspend fun clearReportedBalance(id: String)
 
+    @Query("UPDATE wallet SET currencyCode = :currencyCode, exchangeRateToIdr = :exchangeRateToIdr WHERE id = :id")
+    suspend fun updateCurrency(id: String, currencyCode: String, exchangeRateToIdr: Long)
+
+    @Query("SELECT * FROM wallet WHERE parentWalletId = :parentWalletId ORDER BY urutan ASC")
+    suspend fun childrenOf(parentWalletId: String): List<WalletEntity>
+
     /** Computes each active wallet's live balance from `saldoAwal` plus non-deleted transactions. */
     @Query(
         """
         SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
-          w.reportedBalance, w.reportedBalanceAt,
+          w.reportedBalance, w.reportedBalanceAt, w.currencyCode, w.exchangeRateToIdr, w.parentWalletId,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
                 WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
@@ -80,6 +93,17 @@ interface WalletDao {
               WHERE t.walletTujuanId = w.id
                 AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
           AS saldo,
+          w.saldoAwal
+          + IFNULL((SELECT SUM(CASE t.jenis
+                WHEN 'MASUK' THEN COALESCE(t.originalAmount, t.nominal) - CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END
+                WHEN 'KOREKSI_NAIK' THEN COALESCE(t.originalAmount, t.nominal) - CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END
+                ELSE -(COALESCE(t.originalAmount, t.nominal) + CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END) END)
+              FROM `transaction` t
+              WHERE t.walletId = w.id AND t.deletedAt IS NULL), 0)
+          + IFNULL((SELECT SUM(COALESCE(t.originalAmount, t.nominal)) FROM `transaction` t
+              WHERE t.walletTujuanId = w.id
+                AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
+          AS nativeSaldo,
           EXISTS(
             SELECT 1 FROM `transaction` t
             WHERE (t.walletId = w.id OR (t.walletTujuanId = w.id AND t.jenis = 'PINDAH_DOMPET'))
@@ -96,7 +120,7 @@ interface WalletDao {
     @Query(
         """
         SELECT w.id, w.nama, w.jenis, w.terhubung, w.saldoAwal, w.urutan, w.packageHint, w.aktif,
-          w.reportedBalance, w.reportedBalanceAt,
+          w.reportedBalance, w.reportedBalanceAt, w.currencyCode, w.exchangeRateToIdr, w.parentWalletId,
           w.saldoAwal
           + IFNULL((SELECT SUM(CASE t.jenis
                 WHEN 'MASUK' THEN t.nominal - t.biayaAdmin
@@ -108,6 +132,17 @@ interface WalletDao {
               WHERE t.walletTujuanId = w.id
                 AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
           AS saldo,
+          w.saldoAwal
+          + IFNULL((SELECT SUM(CASE t.jenis
+                WHEN 'MASUK' THEN COALESCE(t.originalAmount, t.nominal) - CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END
+                WHEN 'KOREKSI_NAIK' THEN COALESCE(t.originalAmount, t.nominal) - CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END
+                ELSE -(COALESCE(t.originalAmount, t.nominal) + CASE WHEN w.currencyCode = 'IDR' THEN t.biayaAdmin ELSE 0 END) END)
+              FROM `transaction` t
+              WHERE t.walletId = w.id AND t.deletedAt IS NULL), 0)
+          + IFNULL((SELECT SUM(COALESCE(t.originalAmount, t.nominal)) FROM `transaction` t
+              WHERE t.walletTujuanId = w.id
+                AND t.jenis = 'PINDAH_DOMPET' AND t.deletedAt IS NULL), 0)
+          AS nativeSaldo,
           EXISTS(
             SELECT 1 FROM `transaction` t
             WHERE (t.walletId = w.id OR (t.walletTujuanId = w.id AND t.jenis = 'PINDAH_DOMPET'))

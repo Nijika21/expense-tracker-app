@@ -11,6 +11,7 @@ import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
+import com.nijika21.yourmoney.data.db.dao.RecurringBillDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
@@ -23,6 +24,7 @@ import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
+import com.nijika21.yourmoney.data.db.entity.RecurringBillEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.WalletEntity
 
@@ -40,8 +42,9 @@ import com.nijika21.yourmoney.data.db.entity.WalletEntity
         CategoryEntity::class,
         MerchantCategoryRuleEntity::class,
         MonthlyBudgetEntity::class,
+        RecurringBillEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class YourMoneyDatabase : RoomDatabase() {
@@ -56,6 +59,7 @@ abstract class YourMoneyDatabase : RoomDatabase() {
     abstract fun captureGapDao(): CaptureGapDao
     abstract fun categoryDao(): CategoryDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun recurringBillDao(): RecurringBillDao
 
     companion object {
         const val NAME = "yourmoney.db"

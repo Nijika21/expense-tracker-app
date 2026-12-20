@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,10 +43,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletPreset
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 import com.nijika21.yourmoney.platform.apps.LaunchableApp
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
@@ -60,6 +64,7 @@ fun AddCustomWalletSheet(
     detectedPresetIds: Set<String> = emptySet(),
     launchableApps: List<LaunchableApp> = emptyList(),
     onActivatePreset: ((String) -> Unit)? = null,
+    onSubmitFx: ((nama: String, jenis: WalletJenis, linkedPackageName: String?, currencyCode: String, exchangeRateToIdr: Long) -> String?)? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -75,6 +80,11 @@ fun AddCustomWalletSheet(
     var nama by rememberSaveable { mutableStateOf("") }
     var jenisName by rememberSaveable { mutableStateOf(WalletJenis.EWALLET.name) }
     val jenis = WalletJenis.valueOf(jenisName)
+    var currencyCode by rememberSaveable { mutableStateOf("IDR") }
+    var rateInput by rememberSaveable { mutableStateOf("") }
+    val isForeign = CurrencyFormat.isForeign(currencyCode)
+    val parsedRate = rateInput.toLongOrNull()
+    val rateValid = !isForeign || (parsedRate != null && parsedRate >= 1L)
     var linkedPackageName by rememberSaveable { mutableStateOf<String?>(null) }
     val linkedApp = remember(launchableApps, linkedPackageName) {
         launchableApps.firstOrNull { it.packageName == linkedPackageName }
@@ -94,7 +104,13 @@ fun AddCustomWalletSheet(
     }
 
     fun submitCustom() {
-        val err = onSubmit(nama.trim(), jenis, linkedPackageName)
+        if (!rateValid) return
+        val err = if (onSubmitFx != null) {
+            val rate = if (isForeign) parsedRate ?: return else 1L
+            onSubmitFx(nama.trim(), jenis, linkedPackageName, currencyCode, rate)
+        } else {
+            onSubmit(nama.trim(), jenis, linkedPackageName)
+        }
         if (err != null) {
             errorText = err
         } else {
@@ -208,7 +224,7 @@ fun AddCustomWalletSheet(
                             nama = it
                             errorText = null
                         },
-                        onDone = { if (nama.isNotBlank()) submitCustom() },
+                        onDone = { if (nama.isNotBlank() && rateValid) submitCustom() },
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
@@ -223,6 +239,32 @@ fun AddCustomWalletSheet(
                             trackColor = colors.minitrack,
                             trackShape = shapes.minitrack,
                             pillShape = shapes.pillInner,
+                        )
+                    }
+
+                    if (onSubmitFx != null) {
+                        WalletCurrencySection(
+                            selectedCode = currencyCode,
+                            rateInput = rateInput,
+                            onSelectCurrency = { code ->
+                                val previous = currencyCode
+                                currencyCode = code
+                                rateInput = if (CurrencyFormat.isForeign(code)) {
+                                    if (rateInput.isBlank() || previous != code) {
+                                        CurrencyFormat.defaultRateFor(code).toString()
+                                    } else {
+                                        rateInput
+                                    }
+                                } else {
+                                    ""
+                                }
+                                errorText = null
+                            },
+                            onRateChange = {
+                                rateInput = it
+                                errorText = null
+                            },
+                            onDone = { if (nama.isNotBlank() && rateValid) submitCustom() },
                         )
                     }
 
@@ -253,7 +295,7 @@ fun AddCustomWalletSheet(
                     PrimaryButton(
                         text = "Tambah",
                         shape = shapes.controlCompact,
-                        enabled = nama.isNotBlank(),
+                        enabled = nama.isNotBlank() && rateValid,
                         onClick = ::submitCustom,
                     )
                 }
@@ -277,6 +319,9 @@ fun EditCustomWalletSheet(
     onSave: (id: String, nama: String, jenis: WalletJenis, linkedPackageName: String?) -> String?,
     onDeletePermanently: (id: String) -> Unit,
     onDismiss: () -> Unit,
+    initialCurrencyCode: String = "IDR",
+    initialExchangeRateToIdr: Long = 1L,
+    onSaveFx: ((id: String, nama: String, jenis: WalletJenis, linkedPackageName: String?, currencyCode: String, exchangeRateToIdr: Long) -> String?)? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -285,9 +330,23 @@ fun EditCustomWalletSheet(
     val haptics = YourMoneyTheme.haptics
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val normalizedInitialCurrency = CurrencyFormat.byCode(initialCurrencyCode).code
     var nama by rememberSaveable(initialId) { mutableStateOf(initialNama) }
     var jenisName by rememberSaveable(initialId) { mutableStateOf(initialJenis.name) }
     val jenis = WalletJenis.valueOf(jenisName)
+    var currencyCode by rememberSaveable(initialId) { mutableStateOf(normalizedInitialCurrency) }
+    var rateInput by rememberSaveable(initialId) {
+        mutableStateOf(
+            if (CurrencyFormat.isForeign(normalizedInitialCurrency)) {
+                initialExchangeRateToIdr.coerceAtLeast(1L).toString()
+            } else {
+                ""
+            },
+        )
+    }
+    val isForeign = CurrencyFormat.isForeign(currencyCode)
+    val parsedRate = rateInput.toLongOrNull()
+    val rateValid = !isForeign || (parsedRate != null && parsedRate >= 1L)
     var linkedPackageName by rememberSaveable(initialId) { mutableStateOf(initialLinkedPackageName) }
     val linkedApp = remember(launchableApps, linkedPackageName) {
         launchableApps.firstOrNull { it.packageName == linkedPackageName }
@@ -299,10 +358,18 @@ fun EditCustomWalletSheet(
 
     val hasChanges = nama.trim() != initialNama ||
         jenis != initialJenis ||
-        linkedPackageName != initialLinkedPackageName
+        linkedPackageName != initialLinkedPackageName ||
+        currencyCode != normalizedInitialCurrency ||
+        (isForeign && parsedRate != initialExchangeRateToIdr)
 
     fun submitSave() {
-        val err = onSave(initialId, nama.trim(), jenis, linkedPackageName)
+        if (!rateValid) return
+        val err = if (onSaveFx != null) {
+            val rate = if (isForeign) parsedRate ?: return else 1L
+            onSaveFx(initialId, nama.trim(), jenis, linkedPackageName, currencyCode, rate)
+        } else {
+            onSave(initialId, nama.trim(), jenis, linkedPackageName)
+        }
         if (err != null) {
             errorText = err
         } else {
@@ -349,7 +416,7 @@ fun EditCustomWalletSheet(
                         nama = it
                         errorText = null
                     },
-                    onDone = { if (nama.isNotBlank() && hasChanges) submitSave() },
+                    onDone = { if (nama.isNotBlank() && hasChanges && rateValid) submitSave() },
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
@@ -364,6 +431,34 @@ fun EditCustomWalletSheet(
                         trackColor = colors.minitrack,
                         trackShape = shapes.minitrack,
                         pillShape = shapes.pillInner,
+                    )
+                }
+
+                if (onSaveFx != null || CurrencyFormat.isForeign(initialCurrencyCode)) {
+                    WalletCurrencySection(
+                        selectedCode = currencyCode,
+                        rateInput = rateInput,
+                        onSelectCurrency = { code ->
+                            val previous = currencyCode
+                            currencyCode = code
+                            rateInput = if (CurrencyFormat.isForeign(code)) {
+                                if (code == normalizedInitialCurrency) {
+                                    initialExchangeRateToIdr.coerceAtLeast(1L).toString()
+                                } else if (rateInput.isBlank() || previous != code) {
+                                    CurrencyFormat.defaultRateFor(code).toString()
+                                } else {
+                                    rateInput
+                                }
+                            } else {
+                                ""
+                            }
+                            errorText = null
+                        },
+                        onRateChange = {
+                            rateInput = it
+                            errorText = null
+                        },
+                        onDone = { if (nama.isNotBlank() && hasChanges && rateValid) submitSave() },
                     )
                 }
 
@@ -394,7 +489,7 @@ fun EditCustomWalletSheet(
                 PrimaryButton(
                     text = "Simpan",
                     shape = shapes.controlCompact,
-                    enabled = nama.isNotBlank() && hasChanges,
+                    enabled = nama.isNotBlank() && hasChanges && rateValid,
                     onClick = ::submitSave,
                 )
 
@@ -451,6 +546,109 @@ fun EditCustomWalletSheet(
             },
             confirmButton = {},
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WalletCurrencySection(
+    selectedCode: String,
+    rateInput: String,
+    onSelectCurrency: (String) -> Unit,
+    onRateChange: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val isForeign = CurrencyFormat.isForeign(selectedCode)
+    val parsedRate = rateInput.toLongOrNull()
+
+    Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+        Text("MATA UANG", style = type.sectionTitle, color = colors.textSecondary)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
+            verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+        ) {
+            CurrencyFormat.supported.forEach { currency ->
+                val selected = currency.code == selectedCode
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = dimens.touchTarget)
+                        .pressable(
+                            shape = shapes.chip,
+                            fill = if (selected) colors.accentTonalFace else colors.card,
+                            border = if (selected) colors.accentTonalLedge else colors.border,
+                            onClick = { onSelectCurrency(currency.code) },
+                        )
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapS),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = currency.code,
+                        style = type.pillLabel,
+                        color = if (selected) colors.accentLime else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (isForeign) {
+            Spacer(Modifier.height(dimens.gapXs))
+            Text("KURS KE RUPIAH", style = type.sectionTitle, color = colors.textSecondary)
+            BasicTextField(
+                value = rateInput,
+                onValueChange = { raw ->
+                    val digits = raw.filter(Char::isDigit).take(10)
+                    onRateChange(if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits)
+                },
+                textStyle = type.bodyMoney.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accentLime),
+                singleLine = true,
+                visualTransformation = RupiahGroupingTransformation,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onDone() }),
+                decorationBox = { inner ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.touchTarget)
+                            .background(colors.card, shapes.controlCompact)
+                            .border(dimens.hairline, colors.border, shapes.controlCompact)
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "1 $selectedCode = Rp",
+                            style = type.bodyMoney,
+                            color = colors.textMuted,
+                        )
+                        Spacer(Modifier.width(dimens.gapS))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (rateInput.isEmpty()) {
+                                Text(
+                                    text = CurrencyFormat.defaultRateFor(selectedCode).toString(),
+                                    style = type.body,
+                                    color = colors.textMuted,
+                                )
+                            }
+                            inner()
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (rateInput.isNotEmpty() && (parsedRate == null || parsedRate < 1L)) {
+                Text("Kurs minimal Rp1.", style = type.caption, color = colors.danger)
+            }
+        }
     }
 }
 

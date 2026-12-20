@@ -39,6 +39,7 @@ object SourceRegistry {
         "com.bsm.activity2" to "BSI Mobile",
         "co.id.bankbsi.superapp" to "BYOND by BSI",
         "com.telkom.mwallet" to "LinkAja",
+        "com.paypal.android.p2pmobile" to "PayPal",
     )
 
     private val hardwareEvidence: Map<String, String> = mapOf(

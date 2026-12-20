@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.BudgetRepository
 import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.data.repository.RecurringRepository
 import com.nijika21.yourmoney.domain.ledger.BudgetCalculator
 import com.nijika21.yourmoney.domain.ledger.BudgetHealth
 import com.nijika21.yourmoney.domain.ledger.MonthlyBudgetSummary
+import com.nijika21.yourmoney.domain.model.RecurringSchedule
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.domain.time.monthWindow
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +51,7 @@ data class BudgetUiState(
         categoryProgress = emptyList(),
     ),
     val categories: List<CategoryBudgetItemUi> = emptyList(),
+    val unpaidRecurringCount: Int = 0,
 )
 
 @HiltViewModel
@@ -56,6 +59,7 @@ class BudgetViewModel @Inject constructor(
     ledger: LedgerRepository,
     private val budgetRepository: BudgetRepository,
     categoryRepository: CategoryRepository,
+    recurringRepository: RecurringRepository,
     private val time: TimeProvider,
 ) : ViewModel() {
 
@@ -71,12 +75,16 @@ class BudgetViewModel @Inject constructor(
         ledger.observeBetween(monthWindow.from, monthWindow.until),
         budgetRepository.observeBudgets(),
         categoryRepository.observeCategories(),
-    ) { transactions, budgets, categories ->
+        recurringRepository.observeAll(),
+    ) { transactions, budgets, categories, bills ->
+        val unpaidCommitments = RecurringSchedule.unpaidCommitmentsForMonth(bills, yearMonth)
+        val unpaidRecurringCount = bills.count { it.aktif && !RecurringSchedule.isPaidForMonth(it, yearMonth) }
         val summary = BudgetCalculator.calculate(
             yearMonth = yearMonth,
             today = time.today(),
             monthTransactions = transactions,
             budgets = budgets,
+            recurringCommitments = unpaidCommitments,
         )
         val live = transactions.filterNot { it.isDeleted }
         val spentByCategory = HashMap<String, Long>()
@@ -119,6 +127,7 @@ class BudgetViewModel @Inject constructor(
             monthLabel = monthLabel,
             summary = summary,
             categories = categoryItems,
+            unpaidRecurringCount = unpaidRecurringCount,
         )
     }.stateIn(
         scope = viewModelScope,

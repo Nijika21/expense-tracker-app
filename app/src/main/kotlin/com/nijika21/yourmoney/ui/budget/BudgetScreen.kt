@@ -76,6 +76,7 @@ private data class BudgetEditTarget(
 @Composable
 fun BudgetScreen(
     onBack: () -> Unit,
+    onOpenRecurring: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: BudgetViewModel = hiltViewModel(),
 ) {
@@ -196,6 +197,30 @@ fun BudgetScreen(
                             }
                         }
                         RowDivider()
+                        if (summary.recurringCommitments > 0L) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Komitmen rutin tersisa",
+                                    style = type.label,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(dimens.gapM))
+                                Text(
+                                    text = Rupiah.format(summary.recurringCommitments),
+                                    style = type.bodyMoney,
+                                    color = colors.warning,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                )
+                            }
+                            RowDivider()
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -281,6 +306,44 @@ fun BudgetScreen(
                                 },
                             )
                         }
+                    }
+                }
+            }
+
+            item(key = "recurring_link") {
+                Spacer(Modifier.height(dimens.gapM))
+                CardGroup(bordered = false) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.rowMinHeight)
+                            .rowPressable(shape = shapes.card, onClick = onOpenRecurring)
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        YmIcon(YourMoneyIcons.Repeat, tint = colors.textSecondary, size = 20.dp)
+                        Spacer(Modifier.width(dimens.gapM))
+                        Text(
+                            text = "Tagihan rutin",
+                            style = type.rowTitle,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(dimens.gapS))
+                        Text(
+                            text = if (state.unpaidRecurringCount > 0) {
+                                "${state.unpaidRecurringCount} belum dibayar"
+                            } else {
+                                "Lihat daftar"
+                            },
+                            style = type.label.copy(fontWeight = FontWeight.W600),
+                            color = if (state.unpaidRecurringCount > 0) colors.warning else colors.textSecondary,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(dimens.gapS))
+                        YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
                     }
                 }
             }

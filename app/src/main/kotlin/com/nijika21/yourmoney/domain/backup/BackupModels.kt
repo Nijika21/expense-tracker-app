@@ -12,6 +12,9 @@ data class BackupWalletDto(
     val urutan: Int,
     val packageHint: String? = null,
     val aktif: Boolean = true,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+    val parentWalletId: String? = null,
 )
 
 @Serializable
@@ -36,6 +39,8 @@ data class BackupTransactionDto(
     val talanganState: String? = null,
     val talanganRefId: String? = null,
     val tanggalTransaksi: Long? = null,
+    val originalAmount: Long? = null,
+    val rateSnapshot: Long? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
     val deletedAt: Long? = null,
@@ -114,11 +119,25 @@ data class BackupBudgetDto(
     val updatedAt: Long,
 )
 
+@Serializable
+data class BackupRecurringBillDto(
+    val id: String,
+    val nama: String,
+    val nominal: Long,
+    val walletId: String,
+    val categoryId: String? = null,
+    val dueDayOfMonth: Int,
+    val aktif: Boolean = true,
+    val lastPaidYearMonth: String? = null,
+    val reminderEnabled: Boolean = true,
+    val createdAt: Long,
+)
+
 /** Logical encrypted backup snapshot (excludes raw_notification noise & PIN/Keystore secrets). */
 @Serializable
 data class BackupPayload(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
-    val schemaVersion: Int = 7,
+    val schemaVersion: Int = 8,
     val exportedAtMillis: Long,
     val wallets: List<BackupWalletDto>,
     val transactions: List<BackupTransactionDto>,
@@ -130,6 +149,7 @@ data class BackupPayload(
     val categories: List<BackupCategoryDto> = emptyList(),
     val merchantCategoryRules: List<BackupMerchantCategoryRuleDto> = emptyList(),
     val budgets: List<BackupBudgetDto> = emptyList(),
+    val recurringBills: List<BackupRecurringBillDto> = emptyList(),
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 1

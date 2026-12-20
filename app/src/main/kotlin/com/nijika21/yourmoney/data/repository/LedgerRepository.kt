@@ -28,8 +28,10 @@ import com.nijika21.yourmoney.domain.model.WalletCatalog
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 import com.nijika21.yourmoney.domain.parser.ParsedTransaction
 import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.platform.widget.WidgetRefreshTrigger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -41,6 +43,8 @@ data class CustomWalletSpec(
     val nama: String,
     val jenis: WalletJenis,
     val linkedPackageName: String? = null,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
 )
 
 /** Read/write gateway for wallets, transactions, and reconciliation events. */
@@ -53,6 +57,7 @@ class LedgerRepository {
     private val allowlistCache: AllowlistCache?
     private val time: TimeProvider
     private val db: YourMoneyDatabase?
+    private val widgetRefreshTrigger: WidgetRefreshTrigger?
 
     @Inject
     constructor(
@@ -63,6 +68,7 @@ class LedgerRepository {
         allowlistCache: AllowlistCache,
         time: TimeProvider,
         db: YourMoneyDatabase,
+        widgetRefreshTrigger: WidgetRefreshTrigger,
     ) {
         this.walletDao = walletDao
         this.transactionDao = transactionDao
@@ -71,6 +77,7 @@ class LedgerRepository {
         this.allowlistCache = allowlistCache
         this.time = time
         this.db = db
+        this.widgetRefreshTrigger = widgetRefreshTrigger
     }
 
     constructor(
@@ -80,6 +87,7 @@ class LedgerRepository {
         time: TimeProvider,
         customRuleDao: CustomParserRuleDao? = null,
         allowlistCache: AllowlistCache? = null,
+        widgetRefreshTrigger: WidgetRefreshTrigger? = null,
     ) {
         this.walletDao = walletDao
         this.transactionDao = transactionDao
@@ -88,6 +96,7 @@ class LedgerRepository {
         this.allowlistCache = allowlistCache
         this.time = time
         this.db = null
+        this.widgetRefreshTrigger = widgetRefreshTrigger
     }
 
     private suspend inline fun <T> inTransaction(crossinline block: suspend () -> T): T =
@@ -99,22 +108,35 @@ class LedgerRepository {
     fun observeAllWallets(): Flow<List<WalletWithBalance>> =
         walletDao.observeAllWithBalances().map { rows -> rows.map(::mapWalletRow) }
 
-    private fun mapWalletRow(row: WalletBalanceRow) = WalletWithBalance(
-        wallet = Wallet(
-            id = row.id,
-            nama = row.nama,
-            jenis = WalletJenis.valueOf(row.jenis),
-            terhubung = row.terhubung,
-            saldoAwal = row.saldoAwal,
-            urutan = row.urutan,
-            packageHint = row.packageHint,
-            aktif = row.aktif,
-            reportedBalance = row.reportedBalance,
-            reportedBalanceAt = row.reportedBalanceAt,
-        ),
-        saldo = row.saldo,
-        pernahOtomatis = row.pernahOtomatis,
-    )
+    private fun mapWalletRow(row: WalletBalanceRow): WalletWithBalance {
+        val isForeign = CurrencyFormat.isForeign(row.currencyCode)
+        val saldo = if (isForeign) {
+            CurrencyFormat.toIdr(row.nativeSaldo, row.currencyCode, row.exchangeRateToIdr)
+        } else {
+            row.saldo
+        }
+        val nativeSaldo = if (isForeign) row.nativeSaldo else row.saldo
+        return WalletWithBalance(
+            wallet = Wallet(
+                id = row.id,
+                nama = row.nama,
+                jenis = WalletJenis.valueOf(row.jenis),
+                terhubung = row.terhubung,
+                saldoAwal = row.saldoAwal,
+                urutan = row.urutan,
+                packageHint = row.packageHint,
+                aktif = row.aktif,
+                reportedBalance = row.reportedBalance,
+                reportedBalanceAt = row.reportedBalanceAt,
+                currencyCode = row.currencyCode,
+                exchangeRateToIdr = row.exchangeRateToIdr,
+                parentWalletId = row.parentWalletId,
+            ),
+            saldo = saldo,
+            pernahOtomatis = row.pernahOtomatis,
+            nativeSaldo = nativeSaldo,
+        )
+    }
 
     /** Returns true when the wallet is active (or DB is completely unseeded in unit tests). */
     suspend fun isWalletActive(walletId: String): Boolean {
@@ -128,7 +150,70 @@ class LedgerRepository {
         if (walletId == WalletIds.TUNAI && !aktif) return
         walletDao.setAktif(walletId, aktif)
         allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
     }
+
+    /** Updates currency and IDR conversion rate for a wallet and aligns its sub-wallets. */
+    suspend fun setWalletCurrency(walletId: String, currencyCode: String, exchangeRateToIdr: Long) {
+        require(walletId != WalletIds.TUNAI) { "Mata uang dompet tunai harus IDR." }
+        val code = CurrencyFormat.byCode(currencyCode).code
+        val rate = if (CurrencyFormat.isForeign(code)) {
+            exchangeRateToIdr.also { require(it >= 1L) { "Kurs harus minimal Rp1." } }
+        } else {
+            1L
+        }
+        inTransaction {
+            walletDao.updateCurrency(walletId, code, rate)
+            for (child in walletDao.childrenOf(walletId)) {
+                walletDao.updateCurrency(child.id, code, rate)
+            }
+        }
+        widgetRefreshTrigger?.requestRefresh()
+    }
+
+    /** Creates a single-level sub-wallet inheriting type, capture status, and currency from its parent. */
+    suspend fun addSubWallet(parentWalletId: String, nama: String): Wallet {
+        val wallet = inTransaction {
+            require(parentWalletId != WalletIds.TUNAI) { "Dompet tunai tidak dapat memiliki kantong." }
+            val parent = requireNotNull(walletDao.byId(parentWalletId)) { "Dompet induk tidak ditemukan." }
+            require(parent.aktif) { "Dompet induk harus aktif." }
+            require(parent.parentWalletId == null) { "Kantong hanya mendukung satu tingkat." }
+
+            val cleaned = nama.trim().take(MAX_WALLET_NAME_LEN)
+            require(cleaned.isNotEmpty()) { "Nama kantong wajib diisi." }
+
+            val existing = walletDao.all()
+            require(existing.none { it.nama.equals(cleaned, ignoreCase = true) }) {
+                "Dompet atau kantong \"$cleaned\" sudah ada."
+            }
+
+            val nextOrder = maxOf(walletDao.maxUrutan() ?: WalletCatalog.presets.size, WalletCatalog.presets.size) + 1
+            val created = Wallet(
+                id = "pocket_${UUID.randomUUID().toString().take(8)}",
+                nama = cleaned,
+                jenis = WalletJenis.valueOf(parent.jenis),
+                terhubung = parent.terhubung,
+                saldoAwal = 0L,
+                urutan = nextOrder,
+                packageHint = null,
+                aktif = true,
+                currencyCode = parent.currencyCode,
+                exchangeRateToIdr = parent.exchangeRateToIdr,
+                parentWalletId = parent.id,
+            )
+            walletDao.insert(created.toEntity())
+            created
+        }
+        allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
+        return wallet
+    }
+
+    /** Returns active sub-wallets belonging to [parentWalletId]. */
+    suspend fun activeSubWalletsOf(parentWalletId: String): List<Wallet> =
+        walletDao.childrenOf(parentWalletId)
+            .filter { it.aktif }
+            .map { it.toDomain() }
 
     /** Activates a catalog preset wallet (inserting it on demand if not yet in the database). */
     suspend fun activatePresetWallet(presetId: String): Wallet {
@@ -137,18 +222,7 @@ class LedgerRepository {
             val existing = walletDao.all().firstOrNull { it.id == preset.id }
             if (existing != null) {
                 if (!existing.aktif) walletDao.setAktif(existing.id, true)
-                return@inTransaction Wallet(
-                    id = existing.id,
-                    nama = existing.nama,
-                    jenis = WalletJenis.valueOf(existing.jenis),
-                    terhubung = existing.terhubung,
-                    saldoAwal = existing.saldoAwal,
-                    urutan = existing.urutan,
-                    packageHint = existing.packageHint,
-                    aktif = true,
-                    reportedBalance = existing.reportedBalance,
-                    reportedBalanceAt = existing.reportedBalanceAt,
-                )
+                return@inTransaction existing.toDomain().copy(aktif = true)
             }
             val created = Wallet(
                 id = preset.id,
@@ -159,11 +233,14 @@ class LedgerRepository {
                 urutan = preset.urutan,
                 packageHint = preset.primaryPackage,
                 aktif = true,
+                currencyCode = preset.defaultCurrencyCode,
+                exchangeRateToIdr = preset.defaultExchangeRateToIdr,
             )
             walletDao.insert(created.toEntity())
             created
         }
         allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
         return wallet
     }
 
@@ -172,7 +249,10 @@ class LedgerRepository {
         nama: String,
         jenis: WalletJenis,
         linkedPackageName: String? = null,
+        currencyCode: String = "IDR",
+        exchangeRateToIdr: Long = 1L,
     ): Wallet {
+        val (normCurrency, normRate) = normalizeCurrency(currencyCode, exchangeRateToIdr)
         val wallet = inTransaction {
             val cleaned = nama.trim().take(MAX_WALLET_NAME_LEN)
             require(cleaned.isNotEmpty()) { "Nama dompet wajib diisi." }
@@ -192,6 +272,7 @@ class LedgerRepository {
                         packageHint = cleanedPkg,
                         aktif = true,
                     )
+                    walletDao.updateCurrency(match.id, normCurrency, normRate)
                     return@inTransaction Wallet(
                         id = match.id,
                         nama = cleaned,
@@ -203,21 +284,13 @@ class LedgerRepository {
                         aktif = true,
                         reportedBalance = match.reportedBalance,
                         reportedBalanceAt = match.reportedBalanceAt,
+                        currencyCode = normCurrency,
+                        exchangeRateToIdr = normRate,
+                        parentWalletId = match.parentWalletId,
                     )
                 }
                 walletDao.setAktif(match.id, true)
-                return@inTransaction Wallet(
-                    id = match.id,
-                    nama = match.nama,
-                    jenis = WalletJenis.valueOf(match.jenis),
-                    terhubung = match.terhubung,
-                    saldoAwal = match.saldoAwal,
-                    urutan = match.urutan,
-                    packageHint = match.packageHint,
-                    aktif = true,
-                    reportedBalance = match.reportedBalance,
-                    reportedBalanceAt = match.reportedBalanceAt,
-                )
+                return@inTransaction match.toDomain().copy(aktif = true)
             }
 
             val nextOrder = maxOf(walletDao.maxUrutan() ?: WalletCatalog.presets.size, WalletCatalog.presets.size) + 1
@@ -230,11 +303,14 @@ class LedgerRepository {
                 urutan = nextOrder,
                 packageHint = cleanedPkg,
                 aktif = true,
+                currencyCode = normCurrency,
+                exchangeRateToIdr = normRate,
             )
             walletDao.insert(created.toEntity())
             created
         }
         allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
         return wallet
     }
 
@@ -244,7 +320,10 @@ class LedgerRepository {
         nama: String,
         jenis: WalletJenis,
         linkedPackageName: String? = null,
+        currencyCode: String = "IDR",
+        exchangeRateToIdr: Long = 1L,
     ): Wallet {
+        val (normCurrency, normRate) = normalizeCurrency(currencyCode, exchangeRateToIdr)
         val updated = inTransaction {
             require(WalletCatalog.byId(walletId) == null && walletId != WalletIds.TUNAI) {
                 "Hanya dompet kustom yang dapat diubah."
@@ -268,6 +347,7 @@ class LedgerRepository {
                 packageHint = cleanedPkg,
                 aktif = current.aktif,
             )
+            walletDao.updateCurrency(walletId, normCurrency, normRate)
             Wallet(
                 id = current.id,
                 nama = cleaned,
@@ -279,9 +359,13 @@ class LedgerRepository {
                 aktif = current.aktif,
                 reportedBalance = current.reportedBalance,
                 reportedBalanceAt = current.reportedBalanceAt,
+                currencyCode = normCurrency,
+                exchangeRateToIdr = normRate,
+                parentWalletId = current.parentWalletId,
             )
         }
         allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
         return updated
     }
 
@@ -305,7 +389,10 @@ class LedgerRepository {
             walletDao.deleteById(walletId)
             true
         }
-        if (deleted) allowlistCache?.refreshNow()
+        if (deleted) {
+            allowlistCache?.refreshNow()
+            widgetRefreshTrigger?.requestRefresh()
+        }
         return deleted
     }
 
@@ -336,6 +423,8 @@ class LedgerRepository {
                             urutan = preset.urutan,
                             packageHint = preset.primaryPackage,
                             aktif = true,
+                            currencyCode = preset.defaultCurrencyCode,
+                            exchangeRateToIdr = preset.defaultExchangeRateToIdr,
                         ).toEntity()
                         walletDao.insert(created)
                         existing += created
@@ -364,6 +453,7 @@ class LedgerRepository {
                     keptCustomIds += existingMatch.id
                     resolvedIds[spec.id] = existingMatch.id
                 } else {
+                    val (normCurrency, normRate) = normalizeCurrency(spec.currencyCode, spec.exchangeRateToIdr)
                     val created = Wallet(
                         id = spec.id.ifBlank { "custom_${UUID.randomUUID().toString().take(8)}" },
                         nama = cleaned,
@@ -373,6 +463,8 @@ class LedgerRepository {
                         urutan = nextOrder++,
                         packageHint = cleanedPkg,
                         aktif = true,
+                        currencyCode = normCurrency,
+                        exchangeRateToIdr = normRate,
                     )
                     val entity = created.toEntity()
                     walletDao.insert(entity)
@@ -403,6 +495,7 @@ class LedgerRepository {
             resolvedIds
         }
         allowlistCache?.refreshNow()
+        widgetRefreshTrigger?.requestRefresh()
         return resolved
     }
 
@@ -460,6 +553,8 @@ class LedgerRepository {
         biayaAdmin: Long = 0L,
         categoryId: String? = null,
         talanganState: TalanganState? = null,
+        originalAmount: Long? = null,
+        rateSnapshot: Long? = null,
     ): Transaction {
         val now = time.nowMillis()
         val transaction = Transaction(
@@ -476,6 +571,8 @@ class LedgerRepository {
             categoryId = if (jenis == Jenis.KELUAR) categoryId else null,
             talanganState = if (jenis == Jenis.KELUAR) talanganState else null,
             tanggalTransaksi = tanggalTransaksi,
+            originalAmount = originalAmount,
+            rateSnapshot = if (originalAmount != null) rateSnapshot else null,
             createdAt = now,
         )
         require(transaction.movesMoneyCoherently) {
@@ -487,6 +584,7 @@ class LedgerRepository {
         transactionDao.insert(transaction.toEntity())
         walletDao.clearReportedBalance(walletId)
         walletTujuanId?.let { walletDao.clearReportedBalance(it) }
+        widgetRefreshTrigger?.requestRefresh()
         return transaction
     }
 
@@ -498,10 +596,33 @@ class LedgerRepository {
         rawNotificationId: String,
         categoryId: String? = null,
     ): Transaction {
+        val parsedOriginal = parsed.originalAmount
+        val parsedCurrency = parsed.currencyCode
+        val effectiveNominal: Long
+        val effectiveOriginal: Long?
+        val effectiveRate: Long?
+        if (parsedOriginal != null && parsedCurrency != null && CurrencyFormat.isForeign(parsedCurrency)) {
+            val wallet = walletDao.byId(parsed.walletId)
+            val rate = if (wallet != null &&
+                wallet.currencyCode.equals(parsedCurrency, ignoreCase = true) &&
+                wallet.exchangeRateToIdr >= 1L
+            ) {
+                wallet.exchangeRateToIdr
+            } else {
+                CurrencyFormat.defaultRateFor(parsedCurrency)
+            }
+            effectiveNominal = CurrencyFormat.toIdr(parsedOriginal, parsedCurrency, rate)
+            effectiveOriginal = parsedOriginal
+            effectiveRate = rate
+        } else {
+            effectiveNominal = parsed.nominal
+            effectiveOriginal = parsedOriginal
+            effectiveRate = null
+        }
         val transaction = Transaction(
             id = UUID.randomUUID().toString(),
             jenis = parsed.jenis,
-            nominal = parsed.nominal,
+            nominal = effectiveNominal,
             biayaAdmin = parsed.biayaAdmin.coerceAtLeast(0L),
             waktu = parsed.waktu,
             walletId = parsed.walletId,
@@ -513,6 +634,8 @@ class LedgerRepository {
             rawNotificationId = rawNotificationId,
             matchState = if (parsed.transferCandidate) MatchState.PENDING else null,
             categoryId = if (parsed.jenis == Jenis.KELUAR) categoryId else null,
+            originalAmount = effectiveOriginal,
+            rateSnapshot = effectiveRate,
             createdAt = time.nowMillis(),
         )
         require(transaction.movesMoneyCoherently) {
@@ -525,6 +648,7 @@ class LedgerRepository {
             walletDao.clearReportedBalance(parsed.walletId)
         }
         parsed.walletTujuanId?.let { walletDao.clearReportedBalance(it) }
+        widgetRefreshTrigger?.requestRefresh()
         return transaction
     }
 
@@ -577,16 +701,19 @@ class LedgerRepository {
 
             else -> transactionDao.setMatchState(decided.id, decided.matchState?.name, now)
         }
+        widgetRefreshTrigger?.requestRefresh()
     }
 
     suspend fun tautkanKeGrup(id: String, groupId: String) =
         transactionDao.linkToGroupIfUnlinked(id, groupId)
 
-    suspend fun terapkanPencocokan(merge: TransferMatcher.Merge) =
+    suspend fun terapkanPencocokan(merge: TransferMatcher.Merge) {
         transactionDao.applyMerge(
             pindah = merge.pindah.toEntity(),
             absorbed = merge.absorbed.toEntity(),
         )
+        widgetRefreshTrigger?.requestRefresh()
+    }
 
     /** Links a KELUAR/MASUK pair across different wallets into one PINDAH_DOMPET. */
     suspend fun gabungkanPindahDompet(
@@ -638,9 +765,11 @@ class LedgerRepository {
             editedAt = now,
         )
         require(pindah.movesMoneyCoherently) { "merged transfer must have a destination wallet" }
-        return runCatching {
+        val merged = runCatching {
             transactionDao.applyMerge(pindah.toEntity(), absorbed.toEntity())
         }.isSuccess
+        if (merged) widgetRefreshTrigger?.requestRefresh()
+        return merged
     }
 
     /** Commits user-editable fields as one atomic update, skipping if unchanged. */
@@ -658,71 +787,75 @@ class LedgerRepository {
         updateCategory: Boolean = false,
         talanganState: TalanganState? = null,
         updateTalangan: Boolean = false,
-    ) = inTransaction {
-        val current = transactionDao.byId(id) ?: return@inTransaction
-        if (current.deletedAt != null) return@inTransaction
-        val now = time.nowMillis()
-        val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
-        val currentJenis = Jenis.valueOf(current.jenis)
-        val isManual = current.sumber == Sumber.MANUAL.name
-        val editable = isManual && !currentJenis.isKoreksi
-        val effectiveNominal = if (editable && nominal != null && nominal > 0L) nominal else current.nominal
-        val effectiveWallet = if (editable) walletId else current.walletId
-        val effectiveTujuan = if (editable && currentJenis == Jenis.PINDAH_DOMPET) {
-            walletTujuanId ?: current.walletTujuanId
-        } else {
-            current.walletTujuanId
+    ) {
+        val changed = inTransaction {
+            val current = transactionDao.byId(id) ?: return@inTransaction false
+            if (current.deletedAt != null) return@inTransaction false
+            val now = time.nowMillis()
+            val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
+            val currentJenis = Jenis.valueOf(current.jenis)
+            val isManual = current.sumber == Sumber.MANUAL.name
+            val editable = isManual && !currentJenis.isKoreksi
+            val effectiveNominal = if (editable && nominal != null && nominal > 0L) nominal else current.nominal
+            val effectiveWallet = if (editable) walletId else current.walletId
+            val effectiveTujuan = if (editable && currentJenis == Jenis.PINDAH_DOMPET) {
+                walletTujuanId ?: current.walletTujuanId
+            } else {
+                current.walletTujuanId
+            }
+            if (currentJenis == Jenis.PINDAH_DOMPET && (effectiveTujuan.isNullOrBlank() || effectiveWallet == effectiveTujuan)) {
+                throw IllegalArgumentException("Dompet asal dan tujuan tidak boleh sama.")
+            }
+            val effectiveWaktu = if (editable) waktu else current.waktu
+            val effectiveTanggal = if (editable) tanggalTransaksi else current.tanggalTransaksi
+            val effectiveKeterangan = if (editable && !keterangan.isNullOrBlank()) {
+                keterangan.trim()
+            } else {
+                current.keterangan
+            }
+            val effectiveBiaya = if (currentJenis.isKoreksi) {
+                0L
+            } else {
+                effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
+            }
+            val canEditKeluarMeta = currentJenis == Jenis.KELUAR
+            val categoryChanged = updateCategory && canEditKeluarMeta && categoryId != current.categoryId
+            val wantTalangan = talanganState != null
+            val talanganChanged = updateTalangan && canEditKeluarMeta && wantTalangan != (current.talanganState != null)
+            val fieldsChanged = !(
+                cleaned == current.catatan &&
+                    effectiveNominal == current.nominal &&
+                    effectiveBiaya == current.biayaAdmin &&
+                    effectiveWallet == current.walletId &&
+                    effectiveTujuan == current.walletTujuanId &&
+                    effectiveWaktu == current.waktu &&
+                    effectiveTanggal == current.tanggalTransaksi &&
+                    effectiveKeterangan == current.keterangan
+                )
+            if (!fieldsChanged && !categoryChanged && !talanganChanged) return@inTransaction false
+            if (fieldsChanged) {
+                transactionDao.updateUserEdits(
+                    id = id,
+                    nominal = effectiveNominal,
+                    biayaAdmin = effectiveBiaya,
+                    walletId = effectiveWallet,
+                    walletTujuanId = effectiveTujuan,
+                    waktu = effectiveWaktu,
+                    tanggalTransaksi = effectiveTanggal,
+                    keterangan = effectiveKeterangan,
+                    catatan = cleaned,
+                    now = now,
+                )
+            }
+            if (categoryChanged) {
+                transactionDao.updateCategory(id, categoryId, now)
+            }
+            if (talanganChanged) {
+                setTalanganFlagLocked(current, wantTalangan, now)
+            }
+            true
         }
-        if (currentJenis == Jenis.PINDAH_DOMPET && (effectiveTujuan.isNullOrBlank() || effectiveWallet == effectiveTujuan)) {
-            throw IllegalArgumentException("Dompet asal dan tujuan tidak boleh sama.")
-        }
-        val effectiveWaktu = if (editable) waktu else current.waktu
-        val effectiveTanggal = if (editable) tanggalTransaksi else current.tanggalTransaksi
-        val effectiveKeterangan = if (editable && !keterangan.isNullOrBlank()) {
-            keterangan.trim()
-        } else {
-            current.keterangan
-        }
-        val effectiveBiaya = if (currentJenis.isKoreksi) {
-            0L
-        } else {
-            effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
-        }
-        val canEditKeluarMeta = currentJenis == Jenis.KELUAR
-        val categoryChanged = updateCategory && canEditKeluarMeta && categoryId != current.categoryId
-        val wantTalangan = talanganState != null
-        val talanganChanged = updateTalangan && canEditKeluarMeta && wantTalangan != (current.talanganState != null)
-        val fieldsChanged = !(
-            cleaned == current.catatan &&
-                effectiveNominal == current.nominal &&
-                effectiveBiaya == current.biayaAdmin &&
-                effectiveWallet == current.walletId &&
-                effectiveTujuan == current.walletTujuanId &&
-                effectiveWaktu == current.waktu &&
-                effectiveTanggal == current.tanggalTransaksi &&
-                effectiveKeterangan == current.keterangan
-            )
-        if (!fieldsChanged && !categoryChanged && !talanganChanged) return@inTransaction
-        if (fieldsChanged) {
-            transactionDao.updateUserEdits(
-                id = id,
-                nominal = effectiveNominal,
-                biayaAdmin = effectiveBiaya,
-                walletId = effectiveWallet,
-                walletTujuanId = effectiveTujuan,
-                waktu = effectiveWaktu,
-                tanggalTransaksi = effectiveTanggal,
-                keterangan = effectiveKeterangan,
-                catatan = cleaned,
-                now = now,
-            )
-        }
-        if (categoryChanged) {
-            transactionDao.updateCategory(id, categoryId, now)
-        }
-        if (talanganChanged) {
-            setTalanganFlagLocked(current, wantTalangan, now)
-        }
+        if (changed) widgetRefreshTrigger?.requestRefresh()
     }
 
     fun observeOpenTalangan(): Flow<List<Transaction>> =
@@ -881,24 +1014,45 @@ class LedgerRepository {
         return true
     }
 
-    suspend fun hapus(id: String) = transactionDao.softDelete(id, time.nowMillis())
+    suspend fun hapus(id: String) {
+        transactionDao.softDelete(id, time.nowMillis())
+        widgetRefreshTrigger?.requestRefresh()
+    }
 
-    suspend fun setSaldoAwal(walletId: String, saldoAwal: Long) =
+    suspend fun setSaldoAwal(walletId: String, saldoAwal: Long) {
         walletDao.updateSaldoAwal(walletId, saldoAwal)
+        widgetRefreshTrigger?.requestRefresh()
+    }
 
     /** Atomically records a reconcile event and optional correction transaction. */
-    suspend fun reconcile(walletId: String, saldoPrediksi: Long, saldoAsli: Long): Transaction? =
-        inTransaction {
+    suspend fun reconcile(walletId: String, saldoPrediksi: Long, saldoAsli: Long): Transaction? {
+        val koreksi = inTransaction {
             val now = time.nowMillis()
+            val foreignWallet = walletDao.byId(walletId)?.takeIf { CurrencyFormat.isForeign(it.currencyCode) }
             val selisih = saldoAsli - saldoPrediksi
-            val koreksi = if (selisih != 0L) {
-                catat(
-                    jenis = if (selisih > 0) Jenis.KOREKSI_NAIK else Jenis.KOREKSI_TURUN,
-                    nominal = kotlin.math.abs(selisih),
-                    walletId = walletId,
-                    keterangan = "Penyesuaian saldo",
-                    waktu = now,
-                )
+            val created = if (selisih != 0L) {
+                val absDiff = kotlin.math.abs(selisih)
+                val jenis = if (selisih > 0) Jenis.KOREKSI_NAIK else Jenis.KOREKSI_TURUN
+                if (foreignWallet != null) {
+                    val rate = foreignWallet.exchangeRateToIdr.coerceAtLeast(1L)
+                    catat(
+                        jenis = jenis,
+                        nominal = CurrencyFormat.toIdr(absDiff, foreignWallet.currencyCode, rate),
+                        walletId = walletId,
+                        keterangan = "Penyesuaian saldo",
+                        waktu = now,
+                        originalAmount = absDiff,
+                        rateSnapshot = rate,
+                    )
+                } else {
+                    catat(
+                        jenis = jenis,
+                        nominal = absDiff,
+                        walletId = walletId,
+                        keterangan = "Penyesuaian saldo",
+                        waktu = now,
+                    )
+                }
             } else {
                 null
             }
@@ -910,12 +1064,15 @@ class LedgerRepository {
                     saldoPrediksi = saldoPrediksi,
                     saldoAsli = saldoAsli,
                     selisih = selisih,
-                    transactionId = koreksi?.id,
+                    transactionId = created?.id,
                 ),
             )
             walletDao.clearReportedBalance(walletId)
-            koreksi
+            created
         }
+        widgetRefreshTrigger?.requestRefresh()
+        return koreksi
+    }
 
     /** Seeds initial wallets only on a brand-new empty DB; never overwrites or pollutes existing upgrades. */
     suspend fun seedWalletsIfEmpty() = inTransaction {
@@ -931,6 +1088,12 @@ class LedgerRepository {
         if (WalletIds.TUNAI !in walletDao.allIds()) {
             walletDao.insert(tunaiWallet.toEntity())
         }
+    }
+
+    private fun normalizeCurrency(currencyCode: String, exchangeRateToIdr: Long): Pair<String, Long> {
+        val code = CurrencyFormat.byCode(currencyCode).code
+        val rate = if (CurrencyFormat.isForeign(code)) exchangeRateToIdr.coerceAtLeast(1L) else 1L
+        return code to rate
     }
 
     private fun effectiveBiayaAdmin(jenis: Jenis, walletId: String, biayaAdmin: Long): Long =

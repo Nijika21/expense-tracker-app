@@ -7,6 +7,7 @@ import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
+import com.nijika21.yourmoney.data.repository.RecurringRepository
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
 import com.nijika21.yourmoney.domain.ledger.BudgetCalculator
 import com.nijika21.yourmoney.domain.ledger.BudgetHealth
@@ -14,6 +15,8 @@ import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MonthlyBudget
 import com.nijika21.yourmoney.domain.model.RawNotification
+import com.nijika21.yourmoney.domain.model.RecurringBill
+import com.nijika21.yourmoney.domain.model.RecurringSchedule
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.WalletCatalog
@@ -97,6 +100,7 @@ data class HomeUiState(
     val openTalanganCount: Int = 0,
     val openTalanganTotal: String? = null,
     val budgetSummaryLabel: String = "Atur",
+    val recurringDueCount: Int = 0,
     val loading: Boolean = true,
 ) {
     val hariKosong: Boolean
@@ -110,6 +114,7 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val budgetRepository: BudgetRepository,
+    private val recurringRepository: RecurringRepository,
     private val parsing: ParsingRepository,
     private val capture: CaptureRepository,
     private val captureHealth: CaptureHealthRepository,
@@ -174,6 +179,7 @@ class HomeViewModel @Inject constructor(
         val monthTransactions: List<Transaction>,
         val budgets: List<MonthlyBudget>,
         val openTalangan: List<Transaction>,
+        val recurringBills: List<RecurringBill>,
     )
 
     private val extrasFlow = combine(
@@ -189,8 +195,9 @@ class HomeViewModel @Inject constructor(
         monthTransactions,
         budgetRepository.observeBudgets(),
         ledger.observeOpenTalangan(),
-    ) { monthTxs, budgets, openTalangan ->
-        PlanningExtras(monthTxs, budgets, openTalangan)
+        recurringRepository.observeAll(),
+    ) { monthTxs, budgets, openTalangan, recurringBills ->
+        PlanningExtras(monthTxs, budgets, openTalangan, recurringBills)
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -341,11 +348,16 @@ class HomeViewModel @Inject constructor(
                 )
             }
 
+        val ym = YearMonth.from(today)
+        val unpaidCommitments = RecurringSchedule.unpaidCommitmentsForMonth(planning.recurringBills, ym)
+        val recurringDueCount = RecurringSchedule.dueSoonBills(planning.recurringBills, today).size +
+            RecurringSchedule.overdueBills(planning.recurringBills, today).size
         val budgetSummary = BudgetCalculator.calculate(
-            yearMonth = YearMonth.from(today),
+            yearMonth = ym,
             today = today,
             monthTransactions = planning.monthTransactions,
             budgets = planning.budgets,
+            recurringCommitments = unpaidCommitments,
         )
         val safePerDay = budgetSummary.safeToSpendPerDay
         val safeToSpendLabel = safePerDay?.let {
@@ -402,6 +414,7 @@ class HomeViewModel @Inject constructor(
             openTalanganCount = openTalanganCount,
             openTalanganTotal = openTalanganTotal,
             budgetSummaryLabel = budgetSummaryLabel,
+            recurringDueCount = recurringDueCount,
             loading = false,
         )
     }.stateIn(

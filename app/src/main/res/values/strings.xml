@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Your Money</string>
     <string name="notification_listener_label">Your Money — Akses notifikasi</string>
+    <string name="widget_description">Lihat saldo singkat dan catat pengeluaran tunai dengan cepat.</string>
+    <string name="tile_quick_cash_label">Catat Tunai</string>
 </resources>

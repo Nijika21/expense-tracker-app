@@ -57,6 +57,7 @@ class ParserRegistry(
             JeniusParser(),
             BsiParser(),
             LinkAjaParser(),
+            PayPalParser(),
         )
     }
 }

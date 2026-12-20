@@ -1,5 +1,7 @@
 package com.nijika21.yourmoney.domain.model
 
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
+
 enum class WalletJenis { BANK, EWALLET, CASH }
 
 data class Wallet(
@@ -16,7 +18,12 @@ data class Wallet(
     /** Latest balance reported verbatim inside a bank/e-wallet notification, if any. */
     val reportedBalance: Long? = null,
     val reportedBalanceAt: Long? = null,
-)
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+    val parentWalletId: String? = null,
+) {
+    val isForeignCurrency: Boolean get() = CurrencyFormat.isForeign(currencyCode)
+}
 
 /** A wallet plus its computed balance. Balance is never stored (TDD §6.3). */
 data class WalletWithBalance(
@@ -27,4 +34,5 @@ data class WalletWithBalance(
      * com.nijika21.yourmoney.domain.ledger.BalanceCalculator] path, which has
      * no wallet-status concept of its own. */
     val pernahOtomatis: Boolean = false,
+    val nativeSaldo: Long = saldo,
 )

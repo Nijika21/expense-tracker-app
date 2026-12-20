@@ -10,3 +10,6 @@
 -keep class com.nijika21.yourmoney.data.security.SecurityRecord$* { *; }
 -keep class com.nijika21.yourmoney.data.security.RecoveryPair { *; }
 -keep class com.nijika21.yourmoney.data.security.RecoveryPair$* { *; }
+
+# Keep Glance ActionCallback implementations instantiated via reflection.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

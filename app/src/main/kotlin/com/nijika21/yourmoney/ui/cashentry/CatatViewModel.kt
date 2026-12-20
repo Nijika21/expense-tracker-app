@@ -14,6 +14,8 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
@@ -37,7 +39,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 
-data class WalletChoice(val id: String, val nama: String)
+data class WalletChoice(
+    val id: String,
+    val nama: String,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+)
 
 data class CatatJadwal(val waktuMillis: Long, val tanggalTransaksi: Long?)
 
@@ -81,14 +88,23 @@ data class CatatUiState(
     val isTalangan: Boolean = false,
     val menyimpan: Boolean = false,
     val errorText: String? = null,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+    val idrPreviewLabel: String? = null,
 ) {
+    private fun parsedNominalMinor(): Long? = if (CurrencyFormat.isForeign(currencyCode)) {
+        CurrencyFormat.parseDecimalInputToMinor(nominalText, currencyCode)
+    } else {
+        nominalText.toLongOrNull()
+    }
+
     val bisaSimpan: Boolean
-        get() = !menyimpan && walletId != null && (nominalText.toLongOrNull() ?: 0L) > 0L &&
+        get() = !menyimpan && walletId != null && (parsedNominalMinor() ?: 0L) > 0L &&
             keterangan.isNotBlank() &&
             (jenis != Jenis.PINDAH_DOMPET || (walletTujuanId != null && walletTujuanId != walletId))
 
     val dirty: Boolean
-        get() = (nominalText.toLongOrNull() ?: 0L) > 0L ||
+        get() = (parsedNominalMinor() ?: 0L) > 0L ||
             (walletId != WalletIds.TUNAI && (biayaAdminText.toLongOrNull() ?: 0L) > 0L) ||
             keterangan.isNotBlank() ||
             catatan.isNotBlank()
@@ -278,6 +294,25 @@ class CatatViewModel @Inject constructor(
             !form.categoryManual -> "Otomatis"
             else -> "Tanpa kategori"
         }
+        val selectedWallet = resolvedWalletId?.let { id -> wallets.firstOrNull { it.wallet.id == id }?.wallet }
+        val resolvedCurrencyCode = CurrencyFormat.byCode(selectedWallet?.currencyCode ?: "IDR").code
+        val resolvedRate = if (CurrencyFormat.isForeign(resolvedCurrencyCode)) {
+            (selectedWallet?.exchangeRateToIdr ?: CurrencyFormat.defaultRateFor(resolvedCurrencyCode))
+                .coerceAtLeast(1L)
+        } else {
+            1L
+        }
+        val idrPreviewLabel = if (CurrencyFormat.isForeign(resolvedCurrencyCode)) {
+            val minor = CurrencyFormat.parseDecimalInputToMinor(form.nominal, resolvedCurrencyCode)
+            if (minor != null && minor > 0L) {
+                val idr = CurrencyFormat.toIdr(minor, resolvedCurrencyCode, resolvedRate)
+                "≈ ${Rupiah.format(idr)} · ${CurrencyFormat.formatRate(resolvedCurrencyCode, resolvedRate)}"
+            } else {
+                null
+            }
+        } else {
+            null
+        }
 
         CatatUiState(
             nominalText = form.nominal,
@@ -288,7 +323,14 @@ class CatatViewModel @Inject constructor(
             tanggalEpochDay = form.tanggalEpochDay,
             waktuMenit = form.waktuMenit,
             jamRingkas = "$jamHari, ${formatClock(ringkasMillis, time.zone())}" + (lagi?.let { " ($it)" } ?: ""),
-            wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
+            wallets = wallets.map {
+                WalletChoice(
+                    id = it.wallet.id,
+                    nama = it.wallet.nama,
+                    currencyCode = it.wallet.currencyCode,
+                    exchangeRateToIdr = it.wallet.exchangeRateToIdr,
+                )
+            },
             walletId = resolvedWalletId,
             walletTujuanId = validTujuanId,
             categories = categories,
@@ -298,6 +340,9 @@ class CatatViewModel @Inject constructor(
             isTalangan = resolvedJenis == Jenis.KELUAR && form.talangan,
             menyimpan = saving,
             errorText = error,
+            currencyCode = resolvedCurrencyCode,
+            exchangeRateToIdr = resolvedRate,
+            idrPreviewLabel = idrPreviewLabel,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -307,7 +352,12 @@ class CatatViewModel @Inject constructor(
 
     fun setNominal(raw: String) {
         _error.value = null
-        savedState[KEY_NOMINAL] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
+        val currency = CurrencyFormat.byCode(uiState.value.currencyCode)
+        savedState[KEY_NOMINAL] = if (currency.decimals == 0) {
+            raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
+        } else {
+            sanitizeDecimalNominal(raw, currency.decimals)
+        }
     }
 
     fun setBiayaAdmin(raw: String) {
@@ -340,6 +390,16 @@ class CatatViewModel @Inject constructor(
 
     fun setWallet(id: String) {
         _error.value = null
+        val currentState = uiState.value
+        val prevCode = currentState.currencyCode
+        val nextCode = currentState.wallets.firstOrNull { it.id == id }?.currencyCode ?: "IDR"
+        val prevDecimals = CurrencyFormat.byCode(prevCode).decimals
+        val nextDecimals = CurrencyFormat.byCode(nextCode).decimals
+        if (CurrencyFormat.isForeign(prevCode) != CurrencyFormat.isForeign(nextCode) ||
+            prevDecimals != nextDecimals
+        ) {
+            savedState[KEY_NOMINAL] = ""
+        }
         savedState[KEY_WALLET] = id
         if (id == WalletIds.TUNAI) {
             savedState[KEY_BIAYA_ADMIN] = ""
@@ -370,7 +430,21 @@ class CatatViewModel @Inject constructor(
         val state = uiState.value
         if (!state.bisaSimpan) return
         val walletId = state.walletId ?: return
-        val amount = state.nominalText.toLongOrNull() ?: return
+        val isForeign = CurrencyFormat.isForeign(state.currencyCode)
+        val nominalIdr: Long
+        val originalAmount: Long?
+        val rateSnapshot: Long?
+        if (isForeign) {
+            val minor = CurrencyFormat.parseDecimalInputToMinor(state.nominalText, state.currencyCode) ?: return
+            val rate = state.exchangeRateToIdr.coerceAtLeast(1L)
+            nominalIdr = CurrencyFormat.toIdr(minor, state.currencyCode, rate)
+            originalAmount = minor
+            rateSnapshot = rate
+        } else {
+            nominalIdr = state.nominalText.toLongOrNull() ?: return
+            originalAmount = null
+            rateSnapshot = null
+        }
 
         val tanggal = LocalDate.ofEpochDay(state.tanggalEpochDay)
         val jadwal = catatJadwal(
@@ -387,7 +461,7 @@ class CatatViewModel @Inject constructor(
             runCatching {
                 ledger.catat(
                     jenis = state.jenis,
-                    nominal = amount,
+                    nominal = nominalIdr,
                     walletId = walletId,
                     keterangan = state.keterangan.trim(),
                     catatan = state.catatan.trim().ifBlank { null },
@@ -397,6 +471,8 @@ class CatatViewModel @Inject constructor(
                     biayaAdmin = state.biayaAdminText.toLongOrNull() ?: 0L,
                     categoryId = if (state.jenis == Jenis.KELUAR) state.selectedCategoryId else null,
                     talanganState = if (state.jenis == Jenis.KELUAR && state.isTalangan) TalanganState.OPEN else null,
+                    originalAmount = originalAmount,
+                    rateSnapshot = rateSnapshot,
                 )
             }.onSuccess { savedTx ->
                 if (state.jenis == Jenis.MASUK) {
@@ -447,8 +523,46 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_UNMATCHED_SEEDED] = false
     }
 
+    private fun sanitizeDecimalNominal(raw: String, maxDecimals: Int): String {
+        val out = StringBuilder(raw.length)
+        var seenSep = false
+        var intCount = 0
+        var fracCount = 0
+        for (ch in raw) {
+            when {
+                ch.isDigit() -> {
+                    if (!seenSep) {
+                        if (intCount < MAX_INT_DIGITS) {
+                            out.append(ch)
+                            intCount++
+                        }
+                    } else if (fracCount < maxDecimals) {
+                        out.append(ch)
+                        fracCount++
+                    }
+                }
+                (ch == '.' || ch == ',') && !seenSep -> {
+                    seenSep = true
+                    if (out.isEmpty()) {
+                        out.append('0')
+                        intCount = 1
+                    }
+                    out.append('.')
+                }
+            }
+        }
+        val result = out.toString()
+        val sepIdx = result.indexOf('.')
+        if (sepIdx < 0) {
+            return if (result.length > 1) result.trimStart('0').ifEmpty { "0" } else result
+        }
+        val intPart = result.substring(0, sepIdx).trimStart('0').ifEmpty { "0" }
+        return intPart + result.substring(sepIdx)
+    }
+
     private companion object {
         const val MAX_DIGITS = 12
+        const val MAX_INT_DIGITS = 10
         const val MAX_KETERANGAN_LEN = 64
         const val MAX_CATATAN_LEN = 240
         const val KEY_NOMINAL = "nominal"

@@ -53,7 +53,9 @@ import com.nijika21.yourmoney.ui.backup.BackupRestoreSheetHost
 import com.nijika21.yourmoney.ui.backup.BackupViewModel
 import com.nijika21.yourmoney.ui.budget.BudgetScreen
 import com.nijika21.yourmoney.ui.category.CategoryRulesScreen
+import com.nijika21.yourmoney.ui.recurring.RecurringScreen
 import com.nijika21.yourmoney.ui.talangan.TalanganScreen
+import com.nijika21.yourmoney.ui.cashentry.BlindQuickCashScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
 import com.nijika21.yourmoney.ui.detail.TransactionSheetHost
@@ -120,6 +122,7 @@ object Destination {
     const val PERMISSION_READINESS = "permission_readiness"
     const val PARSER_RULES = "parser_rules"
     const val BUDGET = "budget"
+    const val RECURRING = "recurring"
     const val CATEGORIES = "categories"
     const val TALANGAN = "talangan"
     const val AUTO_BACKUP = "auto_backup"
@@ -156,6 +159,13 @@ fun YourMoneyNavGraph(
     onRestartApp: () -> Unit = {},
     openReminderSignal: Int = 0,
     onReminderSignalConsumed: () -> Unit = {},
+    openQuickCashSignal: Int = 0,
+    onQuickCashSignalConsumed: () -> Unit = {},
+    openRecurringSignal: Int = 0,
+    onRecurringSignalConsumed: () -> Unit = {},
+    dismissBlindQuickCashSignal: Int = 0,
+    onDismissBlindQuickCashConsumed: () -> Unit = {},
+    onExitBlindQuickEntry: () -> Unit = {},
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
 ) {
@@ -169,8 +179,51 @@ fun YourMoneyNavGraph(
     val context = LocalContext.current
 
     var lockOverlay by rememberSaveable { mutableStateOf(LockOverlayScreen.PIN) }
+    var blindQuickCashActive by rememberSaveable { mutableStateOf(false) }
     var hasUnlockedOnce by rememberSaveable { mutableStateOf(false) }
     var onSetupRestoreComplete by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(openQuickCashSignal, gateState, hasUnlockedOnce) {
+        if (openQuickCashSignal > 0) {
+            when (gateState) {
+                AppGateState.Loading -> Unit
+                AppGateState.Unlocked -> if (hasUnlockedOnce) {
+                    onQuickCashSignalConsumed()
+                    blindQuickCashActive = false
+                    navController.navigate(Destination.catat()) { launchSingleTop = true }
+                }
+                is AppGateState.Locked -> {
+                    onQuickCashSignalConsumed()
+                    blindQuickCashActive = true
+                }
+                AppGateState.SetupWizard, AppGateState.QuickPinMigration -> {
+                    onQuickCashSignalConsumed()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(dismissBlindQuickCashSignal) {
+        if (dismissBlindQuickCashSignal > 0) {
+            onDismissBlindQuickCashConsumed()
+            blindQuickCashActive = false
+        }
+    }
+
+    LaunchedEffect(openRecurringSignal, gateState, hasUnlockedOnce) {
+        if (openRecurringSignal > 0) {
+            when (gateState) {
+                AppGateState.Loading, is AppGateState.Locked -> Unit
+                AppGateState.Unlocked -> if (hasUnlockedOnce) {
+                    onRecurringSignalConsumed()
+                    navController.navigate(Destination.RECURRING) { launchSingleTop = true }
+                }
+                AppGateState.SetupWizard, AppGateState.QuickPinMigration -> {
+                    onRecurringSignalConsumed()
+                }
+            }
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         when (gateState) {
@@ -233,6 +286,7 @@ fun YourMoneyNavGraph(
                 LaunchedEffect(gateState) {
                     if (gateState is AppGateState.Unlocked) {
                         hasUnlockedOnce = true
+                        blindQuickCashActive = false
                         securityViewModel.refreshAll()
                     } else if (gateState is AppGateState.Locked) {
                         lockOverlay = LockOverlayScreen.PIN
@@ -297,6 +351,12 @@ fun YourMoneyNavGraph(
             val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
             val riwayatPaged = riwayatViewModel.pagedItems.collectAsLazyPagingItems()
             val tutorialPending by securityViewModel.tutorialPending.collectAsStateWithLifecycle()
+
+            LaunchedEffect(riwayatViewModel) {
+                riwayatViewModel.events.collect { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
 
             val tabs = NavTab.entries
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
@@ -422,6 +482,9 @@ fun YourMoneyNavGraph(
                             },
                             onDismissMonthlyBanner = riwayatViewModel::dismissMonthlyBanner,
                             onRefreshOnResume = riwayatViewModel::refreshOnResume,
+                            csvFileName = riwayatViewModel.defaultCsvFileName(),
+                            onSuppressNextLock = onSuppressNextLock,
+                            onExportCsv = { uri -> riwayatViewModel.exportFilteredCsv(context, uri) },
                             focusSpotlightFilter = tutorialActive && tutorialStep == 4,
                             bottomBarClearance = bottomBarClearance,
                         )
@@ -487,9 +550,11 @@ fun YourMoneyNavGraph(
                                 navController.navigate(Destination.DIAGNOSTICS) { launchSingleTop = true }
                             },
                             budgetSummaryLabel = homeState.budgetSummaryLabel,
+                            recurringDueCount = homeState.recurringDueCount,
                             openTalanganCount = homeState.openTalanganCount,
                             autoBackupLabel = autoBackupLabel,
                             onOpenBudget = { navController.navigate(Destination.BUDGET) { launchSingleTop = true } },
+                            onOpenRecurring = { navController.navigate(Destination.RECURRING) { launchSingleTop = true } },
                             onOpenCategories = { navController.navigate(Destination.CATEGORIES) { launchSingleTop = true } },
                             onOpenTalangan = { navController.navigate(Destination.TALANGAN) { launchSingleTop = true } },
                             onOpenAutoBackup = { navController.navigate(Destination.AUTO_BACKUP) { launchSingleTop = true } },
@@ -558,6 +623,9 @@ fun YourMoneyNavGraph(
                     onSaldoAwalInput = dompetViewModel::setSaldoAwalInput,
                     onSimpanSaldoAwal = dompetViewModel::simpanSaldoAwal,
                     onOpenReview = dompetViewModel::openReviewForWallet,
+                    onRateInput = dompetViewModel::setRateInput,
+                    onSimpanKurs = dompetViewModel::simpanKurs,
+                    onAddSubWallet = dompetViewModel::addSubWallet,
                     onDismiss = dompetViewModel::dismissWallet,
                 )
 
@@ -574,8 +642,18 @@ fun YourMoneyNavGraph(
                     state = manageWalletsState,
                     onToggleWallet = dompetViewModel::toggleWalletAktif,
                     onActivatePreset = dompetViewModel::activatePresetWallet,
-                    onAddCustomWallet = dompetViewModel::addCustomWallet,
-                    onUpdateCustomWallet = dompetViewModel::updateCustomWallet,
+                    onAddCustomWallet = { nama, jenis, pkg ->
+                        dompetViewModel.addCustomWallet(nama, jenis, pkg)
+                    },
+                    onUpdateCustomWallet = { id, nama, jenis, pkg ->
+                        dompetViewModel.updateCustomWallet(id, nama, jenis, pkg)
+                    },
+                    onAddCustomWalletFx = { nama, jenis, pkg, currency, rate ->
+                        dompetViewModel.addCustomWallet(nama, jenis, pkg, currency, rate)
+                    },
+                    onUpdateCustomWalletFx = { id, nama, jenis, pkg, currency, rate ->
+                        dompetViewModel.updateCustomWallet(id, nama, jenis, pkg, currency, rate)
+                    },
                     onDeleteCustomWallet = dompetViewModel::deleteCustomWalletPermanently,
                     onDismiss = dompetViewModel::dismissManageWallets,
                 )
@@ -948,6 +1026,17 @@ fun YourMoneyNavGraph(
         ) {
             BudgetScreen(
                 onBack = { navController.popBackStack() },
+                onOpenRecurring = { navController.navigate(Destination.RECURRING) { launchSingleTop = true } },
+            )
+        }
+
+        composable(
+            route = Destination.RECURRING,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            RecurringScreen(
+                onBack = { navController.popBackStack() },
             )
         }
 
@@ -988,8 +1077,11 @@ fun YourMoneyNavGraph(
 
     // Full-screen lock overlay above the kept-alive NavHost so tab/scroll/SAF state is preserved across locks.
     if (lockedGate != null) {
-        BackHandler(enabled = lockOverlay != LockOverlayScreen.PIN) {
-            if (lockOverlay == LockOverlayScreen.RESET_PIN) {
+        BackHandler(enabled = blindQuickCashActive || lockOverlay != LockOverlayScreen.PIN) {
+            if (blindQuickCashActive) {
+                blindQuickCashActive = false
+                onExitBlindQuickEntry()
+            } else if (lockOverlay == LockOverlayScreen.RESET_PIN) {
                 lockOverlay = LockOverlayScreen.RECOVERY
             } else if (lockOverlay == LockOverlayScreen.RECOVERY) {
                 lockOverlay = LockOverlayScreen.PIN
@@ -1006,45 +1098,62 @@ fun YourMoneyNavGraph(
                     }
                 },
         ) {
-            when (lockOverlay) {
-                LockOverlayScreen.PIN -> PinGateScreen(
-                    state = pinGateState,
-                    deepLinkSubtitle = lockedGate.deepLinkSubtitle,
-                    biometricAuth = securityViewModel.biometricAuth,
-                    onDigit = securityViewModel::appendPinDigit,
-                    onBackspace = securityViewModel::backspacePin,
-                    onBiometricSuccess = securityViewModel::onBiometricSuccess,
-                    onForgotPin = {
-                        securityViewModel.refreshAll()
-                        lockOverlay = LockOverlayScreen.RECOVERY
+            if (blindQuickCashActive) {
+                BlindQuickCashScreen(
+                    onSavedAndExit = {
+                        blindQuickCashActive = false
+                        onExitBlindQuickEntry()
                     },
+                    onCancelExit = {
+                        blindQuickCashActive = false
+                        onExitBlindQuickEntry()
+                    },
+                    onUnlockWithPin = {
+                        blindQuickCashActive = false
+                    },
+                    modifier = Modifier.fillMaxSize(),
                 )
+            } else {
+                when (lockOverlay) {
+                    LockOverlayScreen.PIN -> PinGateScreen(
+                        state = pinGateState,
+                        deepLinkSubtitle = lockedGate.deepLinkSubtitle,
+                        biometricAuth = securityViewModel.biometricAuth,
+                        onDigit = securityViewModel::appendPinDigit,
+                        onBackspace = securityViewModel::backspacePin,
+                        onBiometricSuccess = securityViewModel::onBiometricSuccess,
+                        onForgotPin = {
+                            securityViewModel.refreshAll()
+                            lockOverlay = LockOverlayScreen.RECOVERY
+                        },
+                    )
 
-                LockOverlayScreen.RECOVERY -> RecoveryVerifyScreen(
-                    state = recoveryState,
-                    onAnswerChange = securityViewModel::updateRecoveryAnswer,
-                    onSubmit = {
-                        securityViewModel.submitRecoveryAnswers {
-                            lockOverlay = LockOverlayScreen.RESET_PIN
-                        }
-                    },
-                    onEmergencyWipe = {
-                        securityViewModel.emergencyWipe(onRestartApp = onRestartApp)
-                    },
-                    onBack = { lockOverlay = LockOverlayScreen.PIN },
-                )
+                    LockOverlayScreen.RECOVERY -> RecoveryVerifyScreen(
+                        state = recoveryState,
+                        onAnswerChange = securityViewModel::updateRecoveryAnswer,
+                        onSubmit = {
+                            securityViewModel.submitRecoveryAnswers {
+                                lockOverlay = LockOverlayScreen.RESET_PIN
+                            }
+                        },
+                        onEmergencyWipe = {
+                            securityViewModel.emergencyWipe(onRestartApp = onRestartApp)
+                        },
+                        onBack = { lockOverlay = LockOverlayScreen.PIN },
+                    )
 
-                LockOverlayScreen.RESET_PIN -> ChangeOrResetPinScreen(
-                    requireCurrentPin = false,
-                    onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
-                    onCommitNewPin = { newPin ->
-                        securityViewModel.resetPinFromRecovery(newPin) {
-                            lockOverlay = LockOverlayScreen.PIN
-                            Toast.makeText(context, "PIN baru berhasil disimpan.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onBack = { lockOverlay = LockOverlayScreen.RECOVERY },
-                )
+                    LockOverlayScreen.RESET_PIN -> ChangeOrResetPinScreen(
+                        requireCurrentPin = false,
+                        onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
+                        onCommitNewPin = { newPin ->
+                            securityViewModel.resetPinFromRecovery(newPin) {
+                                lockOverlay = LockOverlayScreen.PIN
+                                Toast.makeText(context, "PIN baru berhasil disimpan.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onBack = { lockOverlay = LockOverlayScreen.RECOVERY },
+                    )
+                }
             }
         }
     }

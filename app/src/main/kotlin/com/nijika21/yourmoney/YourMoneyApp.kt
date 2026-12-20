@@ -16,6 +16,8 @@ import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.backup.AutoBackupScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
+import com.nijika21.yourmoney.platform.recurring.RecurringReminderScheduler
+import com.nijika21.yourmoney.platform.widget.WidgetRefreshTrigger
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -37,6 +39,8 @@ class YourMoneyApp : Application() {
     @Inject lateinit var reminderScheduler: dagger.Lazy<ReminderScheduler>
     @Inject lateinit var reminderNotifier: dagger.Lazy<ReminderNotifier>
     @Inject lateinit var autoBackupScheduler: dagger.Lazy<AutoBackupScheduler>
+    @Inject lateinit var recurringReminderScheduler: dagger.Lazy<RecurringReminderScheduler>
+    @Inject lateinit var widgetRefreshTrigger: dagger.Lazy<WidgetRefreshTrigger>
 
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
@@ -79,6 +83,12 @@ class YourMoneyApp : Application() {
 
             runCatching { autoBackupScheduler.get().syncSchedule() }
                 .onFailure { Log.e("YM.App", "Auto backup schedule sync failed", it) }
+
+            runCatching { recurringReminderScheduler.get().syncSchedule() }
+                .onFailure { Log.e("YM.App", "Recurring reminder schedule sync failed", it) }
+
+            runCatching { widgetRefreshTrigger.get().requestRefresh() }
+                .onFailure { Log.e("YM.App", "Widget refresh failed", it) }
         }
     }
 

@@ -3,6 +3,8 @@ package com.nijika21.yourmoney.di
 import com.nijika21.yourmoney.domain.parser.ParserRegistry
 import com.nijika21.yourmoney.domain.time.SystemTimeProvider
 import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.platform.widget.GlanceWidgetRefresher
+import com.nijika21.yourmoney.platform.widget.WidgetRefreshTrigger
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -54,4 +56,8 @@ object AppModule {
     fun provideApplicationScope(
         @IoDispatcher dispatcher: CoroutineDispatcher,
     ): CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    @Provides
+    @Singleton
+    fun provideWidgetRefreshTrigger(impl: GlanceWidgetRefresher): WidgetRefreshTrigger = impl
 }

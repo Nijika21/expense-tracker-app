@@ -8,6 +8,7 @@ import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
+import com.nijika21.yourmoney.data.db.dao.RecurringBillDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
 import com.nijika21.yourmoney.data.db.dao.WalletDao
@@ -17,6 +18,7 @@ import com.nijika21.yourmoney.data.db.entity.MerchantCategoryRuleEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
+import com.nijika21.yourmoney.data.db.entity.RecurringBillEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.WalletEntity
 import kotlinx.coroutines.flow.Flow
@@ -416,6 +418,8 @@ class FakeWalletDao : WalletDao {
 
     override suspend fun all(): List<WalletEntity> = sortedWallets()
 
+    override suspend fun byId(id: String): WalletEntity? = wallets.firstOrNull { it.id == id }
+
     override suspend fun allIds(): List<String> = wallets.map { it.id }
 
     override suspend fun maxUrutan(): Int? = wallets.maxOfOrNull { it.urutan }
@@ -472,6 +476,19 @@ class FakeWalletDao : WalletDao {
         }
     }
 
+    override suspend fun updateCurrency(id: String, currencyCode: String, exchangeRateToIdr: Long) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            wallets[idx] = wallets[idx].copy(
+                currencyCode = currencyCode,
+                exchangeRateToIdr = exchangeRateToIdr,
+            )
+        }
+    }
+
+    override suspend fun childrenOf(parentWalletId: String): List<WalletEntity> =
+        wallets.filter { it.parentWalletId == parentWalletId }.sortedBy { it.urutan }
+
     private fun toBalanceRow(w: WalletEntity) = WalletBalanceRow(
         id = w.id,
         nama = w.nama,
@@ -483,7 +500,11 @@ class FakeWalletDao : WalletDao {
         aktif = w.aktif,
         reportedBalance = w.reportedBalance,
         reportedBalanceAt = w.reportedBalanceAt,
+        currencyCode = w.currencyCode,
+        exchangeRateToIdr = w.exchangeRateToIdr,
+        parentWalletId = w.parentWalletId,
         saldo = w.saldoAwal,
+        nativeSaldo = w.saldoAwal,
         pernahOtomatis = false,
     )
 
@@ -623,4 +644,43 @@ class FakeBudgetDao : BudgetDao {
     }
 
     override suspend fun deleteAll() = budgets.clear()
+}
+
+class FakeRecurringBillDao : RecurringBillDao {
+    val bills = linkedMapOf<String, RecurringBillEntity>()
+
+    private fun sortedBills(): List<RecurringBillEntity> =
+        bills.values.sortedWith(
+            compareByDescending<RecurringBillEntity> { it.aktif }
+                .thenBy { it.dueDayOfMonth }
+                .thenBy { it.nama },
+        )
+
+    override fun observeAll(): Flow<List<RecurringBillEntity>> = flowOf(sortedBills())
+
+    override suspend fun all(): List<RecurringBillEntity> = sortedBills()
+
+    override suspend fun byId(id: String): RecurringBillEntity? = bills[id]
+
+    override suspend fun upsert(entity: RecurringBillEntity) {
+        bills[entity.id] = entity
+    }
+
+    override suspend fun insertAll(entities: List<RecurringBillEntity>) {
+        entities.forEach { bills[it.id] = it }
+    }
+
+    override suspend fun setAktif(id: String, aktif: Boolean) {
+        bills[id]?.let { bills[id] = it.copy(aktif = aktif) }
+    }
+
+    override suspend fun markPaid(id: String, yearMonth: String?) {
+        bills[id]?.let { bills[id] = it.copy(lastPaidYearMonth = yearMonth) }
+    }
+
+    override suspend fun deleteById(id: String) {
+        bills.remove(id)
+    }
+
+    override suspend fun deleteAll() = bills.clear()
 }

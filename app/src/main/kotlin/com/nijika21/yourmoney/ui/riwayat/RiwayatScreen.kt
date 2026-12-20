@@ -1,5 +1,8 @@
 package com.nijika21.yourmoney.ui.riwayat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,12 +91,20 @@ fun RiwayatScreen(
     onOpenMonthlySummary: (String) -> Unit,
     onDismissMonthlyBanner: (String) -> Unit,
     onRefreshOnResume: () -> Unit = {},
+    csvFileName: String = "your-money-riwayat.csv",
+    onSuppressNextLock: () -> Unit = {},
+    onExportCsv: (Uri) -> Unit = {},
     focusSpotlightFilter: Boolean = false,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         onRefreshOnResume()
+    }
+    val csvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) onExportCsv(uri)
     }
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -371,6 +382,15 @@ fun RiwayatScreen(
                 PrimaryButton(
                     text = "Ringkasan bulanan",
                     onClick = { onOpenMonthlySummary(state.activeYearMonth) },
+                )
+                Spacer(Modifier.height(dimens.gapS))
+                TonalButton(
+                    text = "Ekspor CSV",
+                    shape = shapes.controlCompact,
+                    onClick = {
+                        onSuppressNextLock()
+                        csvLauncher.launch(csvFileName)
+                    },
                 )
                 Spacer(Modifier.height(dimens.gapL))
             }

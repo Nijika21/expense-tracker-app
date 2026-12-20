@@ -1,13 +1,17 @@
 package com.nijika21.yourmoney.ui.riwayat
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.insertSeparators
 import androidx.paging.map
+import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.security.SecurityStore
+import com.nijika21.yourmoney.domain.export.CsvExporter
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Transaction
@@ -27,6 +31,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,12 +40,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -104,9 +112,13 @@ private data class RiwayatQuery(
 @HiltViewModel
 class RiwayatViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val categoryRepository: CategoryRepository,
     private val securityStore: SecurityStore,
     private val time: TimeProvider,
 ) : ViewModel() {
+
+    private val _events = Channel<String>(Channel.BUFFERED)
+    val events: Flow<String> = _events.receiveAsFlow()
 
     private val period = MutableStateFlow(RiwayatPeriod.BULAN)
     private val periodOffset = MutableStateFlow(0)
@@ -183,20 +195,7 @@ class RiwayatViewModel @Inject constructor(
         val zone = time.zone()
         val bounds = resolveBounds(filter.period, filter.offset, today, zone)
 
-        val q = filter.query.trim()
-        val filtered = txs.filter { tx ->
-            val jenisMatches = when (filter.jenis) {
-                null -> true
-                RiwayatJenisFilter.KELUAR -> tx.jenis == Jenis.KELUAR
-                RiwayatJenisFilter.MASUK -> tx.jenis == Jenis.MASUK
-                RiwayatJenisFilter.PINDAH -> tx.jenis == Jenis.PINDAH_DOMPET
-                RiwayatJenisFilter.KOREKSI -> tx.jenis == Jenis.KOREKSI_NAIK || tx.jenis == Jenis.KOREKSI_TURUN
-            }
-            (filter.walletId == null || tx.walletId == filter.walletId || tx.walletTujuanId == filter.walletId) &&
-                jenisMatches &&
-                (q.isEmpty() || tx.keterangan.contains(q, ignoreCase = true) ||
-                    tx.catatan?.contains(q, ignoreCase = true) == true)
-        }
+        val filtered = filterTransactions(txs, filter.walletId, filter.jenis, filter.query)
         val totals = PeriodTotals.of(filtered)
         val net = totals.masuk - totals.keluar + totals.koreksi
 
@@ -370,6 +369,111 @@ class RiwayatViewModel @Inject constructor(
         securityStore.dismissBannerMonth(yearMonthIso)
     }
 
+    fun defaultCsvFileName(): String {
+        val today = time.today()
+        val zone = time.zone()
+        val currentPeriod = period.value
+        val currentOffset = periodOffset.value
+        val bounds = resolveBounds(currentPeriod, currentOffset, today, zone)
+        val suffix = when (currentPeriod) {
+            RiwayatPeriod.HARI -> today.plusDays(currentOffset.toLong()).toString()
+            RiwayatPeriod.MINGGU -> {
+                val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .plusWeeks(currentOffset.toLong())
+                val end = start.plusDays(6)
+                "${start}_${end}"
+            }
+            RiwayatPeriod.BULAN -> bounds.yearMonth.toString()
+        }
+        return "your-money-riwayat-$suffix.csv"
+    }
+
+    fun exportFilteredCsv(context: Context, uri: Uri) {
+        val resolver = context.applicationContext.contentResolver
+        val currentPeriod = period.value
+        val currentOffset = periodOffset.value
+        val currentWalletId = selectedWalletId.value
+        val currentJenis = selectedJenis.value
+        val currentQuery = searchQuery.value
+        val currentSort = sort.value
+        val today = time.today()
+        val zone = time.zone()
+        val bounds = resolveBounds(currentPeriod, currentOffset, today, zone)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val txs = ledger.betweenOnce(bounds.fromMillis, bounds.untilMillis)
+                val filtered = filterTransactions(txs, currentWalletId, currentJenis, currentQuery)
+                val rows = sortTransactions(filtered, currentSort)
+                if (rows.isEmpty()) {
+                    _events.trySend("Tidak ada transaksi untuk diekspor.")
+                    return@launch
+                }
+
+                val wallets = ledger.observeAllWallets().first()
+                val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
+                val walletCurrencies = wallets.associate { it.wallet.id to it.wallet.currencyCode }
+                val categoryNames = categoryRepository.observeCategories().first()
+                    .associate { it.id to it.nama }
+
+                val csv = CsvExporter.export(rows, walletNames, walletCurrencies, categoryNames, zone)
+                val out = resolver.openOutputStream(uri) ?: error("Output stream tidak tersedia.")
+                out.use { stream ->
+                    stream.write(UTF8_BOM)
+                    stream.write(csv.encodeToByteArray())
+                    stream.flush()
+                }
+                _events.trySend("${rows.size} transaksi diekspor ke CSV.")
+            }.onFailure {
+                _events.trySend("Gagal mengekspor CSV.")
+            }
+        }
+    }
+
+    private fun filterTransactions(
+        txs: List<Transaction>,
+        walletId: String?,
+        jenis: RiwayatJenisFilter?,
+        rawQuery: String,
+    ): List<Transaction> {
+        val q = rawQuery.trim()
+        return txs.filter { tx ->
+            val jenisMatches = when (jenis) {
+                null -> true
+                RiwayatJenisFilter.KELUAR -> tx.jenis == Jenis.KELUAR
+                RiwayatJenisFilter.MASUK -> tx.jenis == Jenis.MASUK
+                RiwayatJenisFilter.PINDAH -> tx.jenis == Jenis.PINDAH_DOMPET
+                RiwayatJenisFilter.KOREKSI -> tx.jenis == Jenis.KOREKSI_NAIK || tx.jenis == Jenis.KOREKSI_TURUN
+            }
+            (walletId == null || tx.walletId == walletId || tx.walletTujuanId == walletId) &&
+                jenisMatches &&
+                (q.isEmpty() || tx.keterangan.contains(q, ignoreCase = true) ||
+                    tx.catatan?.contains(q, ignoreCase = true) == true)
+        }
+    }
+
+    private fun sortTransactions(
+        txs: List<Transaction>,
+        sortOrder: TransactionSort,
+    ): List<Transaction> = when (sortOrder) {
+        TransactionSort.TERBARU -> txs.sortedWith(
+            compareByDescending<Transaction> { it.waktu }.thenBy { it.id },
+        )
+        TransactionSort.TERLAMA -> txs.sortedWith(
+            compareBy<Transaction> { it.waktu }.thenBy { it.id },
+        )
+        TransactionSort.TERBESAR -> txs.sortedWith(
+            compareByDescending<Transaction> { it.nominal }
+                .thenByDescending { it.waktu }
+                .thenBy { it.id },
+        )
+        TransactionSort.TERKECIL -> txs.sortedWith(
+            compareBy<Transaction> { it.nominal }
+                .thenByDescending { it.waktu }
+                .thenBy { it.id },
+        )
+    }
+
     private data class PeriodBounds(
         val fromMillis: Long,
         val untilMillis: Long,
@@ -416,5 +520,6 @@ class RiwayatViewModel @Inject constructor(
         val MONTH_ONLY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM", ID_LOCALE)
         val DAY_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", ID_LOCALE)
         val DAY_NUM: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", ID_LOCALE)
+        val UTF8_BOM: ByteArray = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
     }
 }

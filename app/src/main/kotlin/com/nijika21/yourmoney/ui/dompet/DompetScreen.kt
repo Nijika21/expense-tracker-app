@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.WalletJenis
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 import com.nijika21.yourmoney.ui.components.AddCustomWalletSheet
 import com.nijika21.yourmoney.ui.components.EditCustomWalletSheet
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -192,6 +195,8 @@ fun ManageWalletsSheetHost(
     onAddCustomWallet: (String, WalletJenis, String?) -> String?,
     onUpdateCustomWallet: (String, String, WalletJenis, String?) -> String? = { _, _, _, _ -> null },
     onDeleteCustomWallet: (String) -> Unit = {},
+    onAddCustomWalletFx: ((String, WalletJenis, String?, String, Long) -> String?)? = null,
+    onUpdateCustomWalletFx: ((String, String, WalletJenis, String?, String, Long) -> String?)? = null,
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -250,10 +255,17 @@ fun ManageWalletsSheetHost(
                 state.customWallets.forEachIndexed { idx, item ->
                     if (idx > 0) RowDivider()
                     val jenisLabel = if (item.jenis == WalletJenis.BANK) "Bank" else "E-wallet"
-                    val meta = if (item.packageHint != null) {
+                    val baseMeta = if (item.packageHint != null) {
                         "Otomatis · ${item.linkedAppLabel ?: item.packageHint}"
                     } else {
                         "Manual · $jenisLabel"
+                    }
+                    val meta = buildString {
+                        if (item.parentWalletId != null) append("Kantong · ")
+                        append(baseMeta)
+                        if (CurrencyFormat.isForeign(item.currencyCode)) {
+                            append(" · ${item.currencyCode}")
+                        }
                     }
                     ManageWalletRow(
                         nama = item.nama,
@@ -311,6 +323,7 @@ fun ManageWalletsSheetHost(
             detectedPresetIds = state.detectedPresetIds,
             launchableApps = state.launchableApps,
             onActivatePreset = onActivatePreset,
+            onSubmitFx = onAddCustomWalletFx,
         )
     }
 
@@ -325,6 +338,9 @@ fun ManageWalletsSheetHost(
             onSave = onUpdateCustomWallet,
             onDeletePermanently = onDeleteCustomWallet,
             onDismiss = { editingWalletId = null },
+            initialCurrencyCode = editingWallet.currencyCode,
+            initialExchangeRateToIdr = editingWallet.exchangeRateToIdr,
+            onSaveFx = onUpdateCustomWalletFx,
         )
     }
 }
@@ -416,6 +432,9 @@ fun WalletDetailSheetHost(
     onSaldoAwalInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
     onOpenReview: (String) -> Unit = {},
+    onRateInput: (String) -> Unit = {},
+    onSimpanKurs: () -> Unit = {},
+    onAddSubWallet: (parentWalletId: String, nama: String) -> String? = { _, _ -> null },
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -433,6 +452,9 @@ fun WalletDetailSheetHost(
             onSaldoAwalInput = onSaldoAwalInput,
             onSimpanSaldoAwal = onSimpanSaldoAwal,
             onOpenReview = onOpenReview,
+            onRateInput = onRateInput,
+            onSimpanKurs = onSimpanKurs,
+            onAddSubWallet = onAddSubWallet,
         )
     }
 }
@@ -443,12 +465,19 @@ private fun WalletDetail(
     onSaldoAwalInput: (String) -> Unit,
     onSimpanSaldoAwal: () -> Unit,
     onOpenReview: (String) -> Unit,
+    onRateInput: (String) -> Unit,
+    onSimpanKurs: () -> Unit,
+    onAddSubWallet: (parentWalletId: String, nama: String) -> String?,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
     val haptics = YourMoneyTheme.haptics
+    val isForeign = CurrencyFormat.isForeign(state.currencyCode)
+    var showAddSubWallet by rememberSaveable(state.walletId) { mutableStateOf(false) }
+    var subWalletName by rememberSaveable(state.walletId) { mutableStateOf("") }
+    var subWalletError by rememberSaveable(state.walletId) { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -461,6 +490,18 @@ private fun WalletDetail(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
             Text(state.walletNama, style = type.screenTitle, color = colors.textPrimary)
+            state.parentWalletName?.let { parentName ->
+                Text(
+                    text = "Kantong dari $parentName",
+                    style = type.pillLabel,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(colors.card, shapes.chip)
+                        .border(dimens.hairline, colors.border, shapes.chip)
+                        .padding(horizontal = dimens.gapM, vertical = dimens.gapXs),
+                )
+            }
             Text("Saldo ${state.saldoSaatIni}", style = type.rowMeta, color = colors.textSecondary)
             state.reportedBalanceHint?.let { hint ->
                 Text(hint, style = type.caption, color = colors.warning)
@@ -482,11 +523,24 @@ private fun WalletDetail(
                 style = type.caption,
                 color = colors.textMuted,
             )
-            AmountInput(value = state.saldoAwalInput, onValueChange = onSaldoAwalInput)
+            AmountInput(
+                value = state.saldoAwalInput,
+                onValueChange = onSaldoAwalInput,
+                currencyCode = state.currencyCode,
+            )
         }
 
-        val hasSaldoChanged = state.saldoAwalInput.isNotEmpty() &&
-            state.saldoAwalInput.toLongOrNull() != state.initialSaldoAwal.toLongOrNull()
+        val parsedSaldo = if (isForeign) {
+            CurrencyFormat.parseDecimalInputToMinor(state.saldoAwalInput, state.currencyCode)
+        } else {
+            state.saldoAwalInput.toLongOrNull()
+        }
+        val initialParsedSaldo = if (isForeign) {
+            CurrencyFormat.parseDecimalInputToMinor(state.initialSaldoAwal, state.currencyCode)
+        } else {
+            state.initialSaldoAwal.toLongOrNull()
+        }
+        val hasSaldoChanged = parsedSaldo != null && parsedSaldo != initialParsedSaldo
         PrimaryButton(
             text = "Simpan",
             shape = shapes.controlCompact,
@@ -497,7 +551,158 @@ private fun WalletDetail(
             enabled = !state.menyimpan && hasSaldoChanged,
         )
 
+        if (isForeign) {
+            val parsedRate = state.rateInput.toLongOrNull()
+            val rateValid = parsedRate != null && parsedRate >= 1L
+            val rateChanged = rateValid && state.rateInput != state.initialRateInput
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                Text("KURS MANUAL", style = type.sectionTitle, color = colors.textSecondary)
+                BasicTextField(
+                    value = state.rateInput,
+                    onValueChange = onRateInput,
+                    textStyle = type.bodyMoney.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accentLime),
+                    singleLine = true,
+                    visualTransformation = RupiahGroupingTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    decorationBox = { inner ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.touchTarget)
+                                .background(colors.card, shapes.controlCompact)
+                                .border(dimens.hairline, colors.border, shapes.controlCompact)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "1 ${state.currencyCode} = Rp",
+                                style = type.bodyMoney,
+                                color = colors.textMuted,
+                            )
+                            Spacer(Modifier.width(dimens.gapS))
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.rateInput.isEmpty()) {
+                                    Text(
+                                        text = CurrencyFormat.defaultRateFor(state.currencyCode).toString(),
+                                        style = type.body,
+                                        color = colors.textMuted,
+                                    )
+                                }
+                                inner()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (state.rateInput.isNotEmpty() && !rateValid) {
+                    Text("Kurs minimal Rp1.", style = type.caption, color = colors.danger)
+                }
+                TonalButton(
+                    text = "Simpan kurs",
+                    shape = shapes.controlCompact,
+                    enabled = !state.menyimpan && rateChanged && rateValid,
+                    onClick = {
+                        haptics.confirm()
+                        onSimpanKurs()
+                    },
+                )
+            }
+        }
+
+        if (!state.isCash && state.parentWalletId == null && state.walletId != null) {
+            TonalButton(
+                text = "Tambah kantong",
+                shape = shapes.controlCompact,
+                onClick = {
+                    subWalletName = ""
+                    subWalletError = null
+                    showAddSubWallet = true
+                },
+            )
+        }
+
         Spacer(Modifier.height(dimens.gapM))
+    }
+
+    if (showAddSubWallet && state.walletId != null) {
+        AlertDialog(
+            onDismissRequest = { showAddSubWallet = false },
+            containerColor = colors.surface,
+            shape = shapes.dialog,
+            title = {
+                Text("Tambah kantong", style = type.screenTitle, color = colors.textPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                    Text(
+                        text = "Kantong baru berada di bawah ${state.walletNama}.",
+                        style = type.body,
+                        color = colors.textSecondary,
+                    )
+                    BasicTextField(
+                        value = subWalletName,
+                        onValueChange = {
+                            subWalletName = it.take(24)
+                            subWalletError = null
+                        },
+                        textStyle = type.rowTitle.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accentLime),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        decorationBox = { inner ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = dimens.touchTarget)
+                                    .background(colors.card, shapes.controlCompact)
+                                    .border(dimens.hairline, colors.border, shapes.controlCompact)
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (subWalletName.isEmpty()) {
+                                    Text(
+                                        text = "Contoh: Tabungan, Dana Darurat",
+                                        style = type.body,
+                                        color = colors.textMuted,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    subWalletError?.let { err ->
+                        Text(err, style = type.caption, color = colors.danger)
+                    }
+                    PrimaryButton(
+                        text = "Tambah",
+                        shape = shapes.controlCompact,
+                        enabled = subWalletName.isNotBlank(),
+                        onClick = {
+                            val err = onAddSubWallet(state.walletId, subWalletName.trim())
+                            if (err != null) {
+                                subWalletError = err
+                            } else {
+                                haptics.confirm()
+                                showAddSubWallet = false
+                                subWalletName = ""
+                                subWalletError = null
+                            }
+                        },
+                    )
+                    TonalButton(
+                        text = "Batal",
+                        shape = shapes.controlCompact,
+                        onClick = { showAddSubWallet = false },
+                    )
+                }
+            },
+            confirmButton = {},
+        )
     }
 }
 
@@ -639,16 +844,33 @@ private fun ReconcileCocokkan(
                 value = state.saldoAsliInput,
                 onValueChange = onSaldoAsliInput,
                 placeholder = "Saldo asli",
+                currencyCode = state.currencyCode,
             )
             if (state.reportedBalanceValue != null && state.reportedBalanceLabel != null) {
                 TonalButton(
                     text = "Isi dari notifikasi · ${state.reportedBalanceLabel}",
                     shape = shapes.controlCompact,
-                    onClick = { onSaldoAsliInput(state.reportedBalanceValue.toString()) },
+                    onClick = {
+                        val fillValue = if (CurrencyFormat.isForeign(state.currencyCode)) {
+                            CurrencyFormat.formatMinorBare(
+                                state.reportedBalanceValue,
+                                state.currencyCode,
+                                grouped = false,
+                            )
+                        } else {
+                            state.reportedBalanceValue.toString()
+                        }
+                        onSaldoAsliInput(fillValue)
+                    },
                 )
             }
         }
 
+        val parsedAsli = if (CurrencyFormat.isForeign(state.currencyCode)) {
+            CurrencyFormat.parseDecimalInputToMinor(state.saldoAsliInput, state.currencyCode)
+        } else {
+            state.saldoAsliInput.toLongOrNull()
+        }
         PrimaryButton(
             text = "Samakan",
             shape = shapes.controlCompact,
@@ -656,7 +878,7 @@ private fun ReconcileCocokkan(
                 haptics.confirm()
                 onCocokkanSaldo()
             },
-            enabled = !state.menyimpan && state.saldoAsliInput.isNotEmpty(),
+            enabled = !state.menyimpan && parsedAsli != null,
         )
 
         Spacer(Modifier.height(dimens.gapM))
@@ -706,11 +928,18 @@ private fun CocokkanHasilDialog(
 }
 
 @Composable
-private fun AmountInput(value: String, onValueChange: (String) -> Unit, placeholder: String? = null) {
+private fun AmountInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String? = null,
+    currencyCode: String = "IDR",
+) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
+    val currency = CurrencyFormat.byCode(currencyCode)
+    val hasDecimals = currency.decimals > 0
 
     BasicTextField(
         value = value,
@@ -718,8 +947,10 @@ private fun AmountInput(value: String, onValueChange: (String) -> Unit, placehol
         textStyle = type.bodyMoney.copy(color = colors.textPrimary),
         cursorBrush = SolidColor(colors.accentLime),
         singleLine = true,
-        visualTransformation = RupiahGroupingTransformation,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        visualTransformation = if (hasDecimals) VisualTransformation.None else RupiahGroupingTransformation,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (hasDecimals) KeyboardType.Decimal else KeyboardType.Number,
+        ),
         decorationBox = { inner ->
             Row(
                 modifier = Modifier
@@ -729,7 +960,7 @@ private fun AmountInput(value: String, onValueChange: (String) -> Unit, placehol
                     .padding(dimens.cardPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Rp", style = type.bodyMoney, color = colors.textMuted)
+                Text(currency.symbol, style = type.bodyMoney, color = colors.textMuted)
                 Spacer(Modifier.width(dimens.gapS))
                 Box(
                     modifier = Modifier.weight(1f),

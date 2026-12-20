@@ -17,6 +17,7 @@ import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.model.WalletPreset
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.parser.GenericFallbackExtractor
 import com.nijika21.yourmoney.domain.time.TimeProvider
@@ -67,6 +68,9 @@ data class ManageWalletItemUi(
     val packageHint: String? = null,
     val linkedAppLabel: String? = null,
     val canHardDelete: Boolean = false,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+    val parentWalletId: String? = null,
 )
 
 data class ManageWalletsSheetState(
@@ -87,6 +91,13 @@ data class WalletSheetState(
     val reportedBalanceHint: String? = null,
     val belumTerbaca: Int = 0,
     val menyimpan: Boolean = false,
+    val currencyCode: String = "IDR",
+    val exchangeRateToIdr: Long = 1L,
+    val rateInput: String = "",
+    val initialRateInput: String = "",
+    val parentWalletId: String? = null,
+    val parentWalletName: String? = null,
+    val isCash: Boolean = false,
 ) {
     val terbuka: Boolean get() = walletId != null
 }
@@ -104,6 +115,7 @@ data class ReconcileSheetState(
     val reportedBalanceLabel: String? = null,
     val menyimpan: Boolean = false,
     val hasilCocok: String? = null,
+    val currencyCode: String = "IDR",
 )
 
 data class WalletChoiceUi(val id: String, val nama: String)
@@ -123,7 +135,16 @@ class DompetViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val activeWalletChoices: StateFlow<List<WalletChoice>> = wallets
-        .map { list -> list.map { WalletChoice(it.wallet.id, it.wallet.nama) } }
+        .map { list ->
+            list.map {
+                WalletChoice(
+                    id = it.wallet.id,
+                    nama = it.wallet.nama,
+                    currencyCode = it.wallet.currencyCode,
+                    exchangeRateToIdr = it.wallet.exchangeRateToIdr,
+                )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val allWallets: StateFlow<List<WalletWithBalance>> = ledger.observeAllWallets()
@@ -169,6 +190,9 @@ class DompetViewModel @Inject constructor(
                     terhubung = it.wallet.terhubung,
                     aktif = it.wallet.aktif,
                     detected = it.wallet.id in detected,
+                    currencyCode = it.wallet.currencyCode,
+                    exchangeRateToIdr = it.wallet.exchangeRateToIdr,
+                    parentWalletId = it.wallet.parentWalletId,
                 )
             }
         val custom = entries
@@ -184,6 +208,9 @@ class DompetViewModel @Inject constructor(
                     packageHint = pkg,
                     linkedAppLabel = pkg?.let { p -> appLabels[p] },
                     canHardDelete = it.wallet.id in deletableIds,
+                    currencyCode = it.wallet.currencyCode,
+                    exchangeRateToIdr = it.wallet.exchangeRateToIdr,
+                    parentWalletId = it.wallet.parentWalletId,
                 )
             }
         ManageWalletsSheetState(
@@ -207,18 +234,7 @@ class DompetViewModel @Inject constructor(
     ) { entries, belumTerbaca, gap ->
         latestBelumTerbaca.value = belumTerbaca
         DompetUiState(
-            wallets = entries.map { entry ->
-                WalletRowUi(
-                    id = entry.wallet.id,
-                    nama = entry.wallet.nama,
-                    saldo = formatHero(entry.saldo),
-                    saldoRaw = entry.saldo,
-                    terhubung = entry.wallet.terhubung,
-                    jenis = entry.wallet.jenis,
-                    pernahOtomatis = entry.pernahOtomatis,
-                    belumTerbaca = belumTerbaca[entry.wallet.id] ?: 0,
-                )
-            },
+            wallets = buildWalletRows(entries, belumTerbaca),
             activeGap = gap?.toUi(),
         )
     }.stateIn(
@@ -226,6 +242,73 @@ class DompetViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DompetUiState(),
     )
+
+    private fun buildWalletRows(
+        entries: List<WalletWithBalance>,
+        belumTerbaca: Map<String, Int>,
+    ): List<WalletRowUi> {
+        val activeIds = entries.mapTo(HashSet()) { it.wallet.id }
+        val childrenByParent = entries
+            .filter { it.wallet.parentWalletId != null && it.wallet.parentWalletId in activeIds }
+            .groupBy { it.wallet.parentWalletId!! }
+        val topLevelOrOrphan = entries.filter {
+            it.wallet.parentWalletId == null || it.wallet.parentWalletId !in activeIds
+        }
+
+        val rows = ArrayList<WalletRowUi>(entries.size)
+        for (entry in topLevelOrOrphan) {
+            val children = childrenByParent[entry.wallet.id].orEmpty()
+            val isOrphanChild = entry.wallet.parentWalletId != null
+            val parentSubtitle = when {
+                children.isNotEmpty() -> {
+                    val aggregatedIdr = entry.saldo + children.sumOf { it.saldo }
+                    "Total ${entry.wallet.nama}: ${Rupiah.format(aggregatedIdr)}"
+                }
+                isOrphanChild -> if (entry.wallet.terhubung) "Kantong · Otomatis" else "Kantong · Manual"
+                else -> null
+            }
+            rows += entry.toRowUi(
+                belumTerbaca = belumTerbaca[entry.wallet.id] ?: 0,
+                subWalletIndent = false,
+                subtitleOverride = parentSubtitle,
+            )
+            for (child in children) {
+                rows += child.toRowUi(
+                    belumTerbaca = belumTerbaca[child.wallet.id] ?: 0,
+                    subWalletIndent = true,
+                    subtitleOverride = if (child.wallet.terhubung) "Kantong · Otomatis" else "Kantong · Manual",
+                )
+            }
+        }
+        return rows
+    }
+
+    private fun WalletWithBalance.toRowUi(
+        belumTerbaca: Int,
+        subWalletIndent: Boolean,
+        subtitleOverride: String?,
+    ): WalletRowUi {
+        val isForeign = wallet.isForeignCurrency
+        return WalletRowUi(
+            id = wallet.id,
+            nama = wallet.nama,
+            saldo = formatHero(saldo),
+            saldoRaw = saldo,
+            terhubung = wallet.terhubung,
+            jenis = wallet.jenis,
+            pernahOtomatis = pernahOtomatis,
+            belumTerbaca = belumTerbaca,
+            currencyCode = wallet.currencyCode,
+            nativeSaldoRaw = nativeSaldo,
+            nativeSaldoLabel = if (isForeign) {
+                CurrencyFormat.formatMinor(nativeSaldo, wallet.currencyCode)
+            } else {
+                null
+            },
+            subWalletIndent = subWalletIndent,
+            subtitleOverride = subtitleOverride,
+        )
+    }
 
     private fun CaptureGapEntity.toUi(): CaptureGapUi {
         val detail = when (reason) {
@@ -258,15 +341,41 @@ class DompetViewModel @Inject constructor(
     fun openWallet(id: String) {
         val entry = wallets.value.firstOrNull { it.wallet.id == id } ?: return
         val reported = freshReportedBalance(entry)
-        val initialSaldo = entry.wallet.saldoAwal.toString()
+        val code = CurrencyFormat.byCode(entry.wallet.currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        val initialSaldo = if (isForeign) {
+            CurrencyFormat.formatMinorBare(entry.wallet.saldoAwal, code, grouped = false)
+        } else {
+            entry.wallet.saldoAwal.toString()
+        }
+        val rate = entry.wallet.exchangeRateToIdr.coerceAtLeast(1L)
+        val rateStr = rate.toString()
+        val parentName = entry.wallet.parentWalletId?.let { parentId ->
+            allWallets.value.firstOrNull { it.wallet.id == parentId }?.wallet?.nama
+                ?: wallets.value.firstOrNull { it.wallet.id == parentId }?.wallet?.nama
+        }
         _sheet.value = WalletSheetState(
             walletId = id,
             walletNama = entry.wallet.nama,
-            saldoSaatIni = formatHero(entry.saldo),
+            saldoSaatIni = if (isForeign) {
+                "${CurrencyFormat.formatMinor(entry.nativeSaldo, code)} (≈ ${formatHero(entry.saldo)})"
+            } else {
+                formatHero(entry.saldo)
+            },
             saldoAwalInput = initialSaldo,
             initialSaldoAwal = initialSaldo,
-            reportedBalanceHint = reported?.let { "Saldo di notifikasi: ${formatHero(it)}" },
+            reportedBalanceHint = reported?.let {
+                val label = if (isForeign) CurrencyFormat.formatMinor(it, code) else formatHero(it)
+                "Saldo di notifikasi: $label"
+            },
             belumTerbaca = latestBelumTerbaca.value[id] ?: 0,
+            currencyCode = code,
+            exchangeRateToIdr = rate,
+            rateInput = rateStr,
+            initialRateInput = rateStr,
+            parentWalletId = entry.wallet.parentWalletId,
+            parentWalletName = parentName,
+            isCash = entry.wallet.jenis == WalletJenis.CASH,
         )
     }
 
@@ -372,7 +481,8 @@ class DompetViewModel @Inject constructor(
     private fun freshReportedBalance(entry: WalletWithBalance): Long? {
         val reported = entry.wallet.reportedBalance ?: return null
         val reportedAt = entry.wallet.reportedBalanceAt ?: return null
-        if (reported == entry.saldo) return null
+        val current = if (entry.wallet.isForeignCurrency) entry.nativeSaldo else entry.saldo
+        if (reported == current) return null
         if ((time.nowMillis() - reportedAt) > REPORTED_BALANCE_MAX_AGE_MILLIS) return null
         return reported
     }
@@ -383,15 +493,25 @@ class DompetViewModel @Inject constructor(
 
     fun setSaldoAwalInput(text: String) {
         _sheet.value = _sheet.value.copy(
-            saldoAwalInput = sanitizeSaldoDigits(text),
+            saldoAwalInput = sanitizeAmountInput(text, _sheet.value.currencyCode),
         )
+    }
+
+    fun setRateInput(text: String) {
+        val digits = text.filter(Char::isDigit).take(MAX_RATE_DIGITS)
+        val cleaned = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
+        _sheet.value = _sheet.value.copy(rateInput = cleaned)
     }
 
     fun simpanSaldoAwal() {
         val state = _sheet.value
         if (state.menyimpan) return
         val walletId = state.walletId ?: return
-        val amount = state.saldoAwalInput.toLongOrNull() ?: return
+        val amount = if (CurrencyFormat.isForeign(state.currencyCode)) {
+            CurrencyFormat.parseDecimalInputToMinor(state.saldoAwalInput, state.currencyCode)
+        } else {
+            state.saldoAwalInput.toLongOrNull()
+        } ?: return
         _sheet.value = state.copy(menyimpan = true)
         viewModelScope.launch {
             val result = runCatching { ledger.setSaldoAwal(walletId, amount) }
@@ -404,6 +524,78 @@ class DompetViewModel @Inject constructor(
                 _events.trySend("Gagal menyimpan saldo awal.")
             }
         }
+    }
+
+    fun simpanKurs() {
+        val state = _sheet.value
+        if (state.menyimpan) return
+        val walletId = state.walletId ?: return
+        if (!CurrencyFormat.isForeign(state.currencyCode)) return
+        val rate = state.rateInput.toLongOrNull() ?: return
+        if (rate < 1L) return
+        _sheet.value = state.copy(menyimpan = true)
+        viewModelScope.launch {
+            val result = runCatching { ledger.setWalletCurrency(walletId, state.currencyCode, rate) }
+            if (_sheet.value.walletId != walletId) return@launch
+            if (result.isSuccess) {
+                val entry = wallets.value.firstOrNull { it.wallet.id == walletId }
+                    ?: runCatching {
+                        ledger.observeWallets().first().firstOrNull { it.wallet.id == walletId }
+                    }.getOrNull()
+                val updatedSaldo = if (entry != null) {
+                    val idr = CurrencyFormat.toIdr(entry.nativeSaldo, state.currencyCode, rate)
+                    "${CurrencyFormat.formatMinor(entry.nativeSaldo, state.currencyCode)} (≈ ${formatHero(idr)})"
+                } else {
+                    state.saldoSaatIni
+                }
+                val rateStr = rate.toString()
+                _sheet.value = _sheet.value.copy(
+                    exchangeRateToIdr = rate,
+                    rateInput = rateStr,
+                    initialRateInput = rateStr,
+                    saldoSaatIni = updatedSaldo,
+                    menyimpan = false,
+                )
+                _events.trySend("Kurs diperbarui.")
+            } else {
+                _sheet.value = _sheet.value.copy(menyimpan = false)
+                _events.trySend(result.exceptionOrNull()?.message ?: "Gagal memperbarui kurs.")
+            }
+        }
+    }
+
+    fun setWalletCurrency(walletId: String, currencyCode: String, exchangeRateToIdr: Long) {
+        val code = CurrencyFormat.byCode(currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        if (isForeign && exchangeRateToIdr < 1L) {
+            _events.trySend("Kurs harus minimal Rp1.")
+            return
+        }
+        val rate = if (isForeign) exchangeRateToIdr else 1L
+        viewModelScope.launch {
+            runCatching { ledger.setWalletCurrency(walletId, code, rate) }
+                .onSuccess { _events.trySend("Mata uang diperbarui.") }
+                .onFailure { _events.trySend(it.message ?: "Gagal memperbarui mata uang.") }
+        }
+    }
+
+    fun addSubWallet(parentWalletId: String, nama: String): String? {
+        val cleaned = nama.trim().take(24)
+        if (cleaned.isEmpty()) return "Nama kantong wajib diisi."
+        val duplicate = allWallets.value.firstOrNull {
+            it.wallet.nama.equals(cleaned, ignoreCase = true)
+        }
+        if (duplicate != null) return "Dompet atau kantong \"$cleaned\" sudah ada."
+        viewModelScope.launch {
+            runCatching { ledger.addSubWallet(parentWalletId, cleaned) }
+                .onSuccess {
+                    refreshHardDeletableIds()
+                    _sheet.value = WalletSheetState()
+                    _events.trySend("Kantong $cleaned ditambahkan.")
+                }
+                .onFailure { _events.trySend(it.message ?: "Gagal menambahkan kantong.") }
+        }
+        return null
     }
 
     private val _reconcile = MutableStateFlow(ReconcileSheetState())
@@ -463,6 +655,8 @@ class DompetViewModel @Inject constructor(
         nama: String,
         jenis: WalletJenis,
         linkedPackageName: String? = null,
+        currencyCode: String = "IDR",
+        exchangeRateToIdr: Long = 1L,
     ): String? {
         val cleaned = nama.trim().take(24)
         if (cleaned.isEmpty()) return "Nama dompet wajib diisi."
@@ -470,8 +664,20 @@ class DompetViewModel @Inject constructor(
             it.wallet.nama.equals(cleaned, ignoreCase = true) && it.wallet.aktif
         }
         if (duplicateActive != null) return "Dompet \"$cleaned\" sudah aktif."
+        val code = CurrencyFormat.byCode(currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        if (isForeign && exchangeRateToIdr < 1L) return "Kurs harus minimal Rp1."
+        val rate = if (isForeign) exchangeRateToIdr else 1L
         viewModelScope.launch {
-            runCatching { ledger.addCustomWallet(cleaned, jenis, linkedPackageName) }
+            runCatching {
+                ledger.addCustomWallet(
+                    nama = cleaned,
+                    jenis = jenis,
+                    linkedPackageName = linkedPackageName,
+                    currencyCode = code,
+                    exchangeRateToIdr = rate,
+                )
+            }
                 .onSuccess {
                     refreshHardDeletableIds()
                     _events.trySend("Dompet ${it.nama} ditambahkan.")
@@ -486,6 +692,8 @@ class DompetViewModel @Inject constructor(
         nama: String,
         jenis: WalletJenis,
         linkedPackageName: String?,
+        currencyCode: String = "IDR",
+        exchangeRateToIdr: Long = 1L,
     ): String? {
         val trimmed = nama.trim().take(24)
         if (trimmed.isEmpty()) return "Nama dompet wajib diisi."
@@ -493,8 +701,21 @@ class DompetViewModel @Inject constructor(
             it.wallet.id != id && it.wallet.nama.equals(trimmed, ignoreCase = true)
         }
         if (duplicate != null) return "Dompet \"$trimmed\" sudah ada."
+        val code = CurrencyFormat.byCode(currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        if (isForeign && exchangeRateToIdr < 1L) return "Kurs harus minimal Rp1."
+        val rate = if (isForeign) exchangeRateToIdr else 1L
         viewModelScope.launch {
-            runCatching { ledger.updateCustomWallet(id, trimmed, jenis, linkedPackageName) }
+            runCatching {
+                ledger.updateCustomWallet(
+                    walletId = id,
+                    nama = trimmed,
+                    jenis = jenis,
+                    linkedPackageName = linkedPackageName,
+                    currencyCode = code,
+                    exchangeRateToIdr = rate,
+                )
+            }
                 .onSuccess {
                     refreshHardDeletableIds()
                     _events.trySend("Dompet diperbarui.")
@@ -519,23 +740,39 @@ class DompetViewModel @Inject constructor(
         }
     }
 
+    private fun buildReconcileForEntry(
+        entry: WalletWithBalance,
+        choices: List<WalletChoiceUi>,
+    ): ReconcileSheetState {
+        val code = CurrencyFormat.byCode(entry.wallet.currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        val predictedRaw = if (isForeign) entry.nativeSaldo else entry.saldo
+        val reported = freshReportedBalance(entry)
+        return ReconcileSheetState(
+            terbuka = true,
+            pilihDompet = false,
+            wallets = choices,
+            walletId = entry.wallet.id,
+            walletNama = entry.wallet.nama,
+            saldoPrediksi = if (isForeign) {
+                CurrencyFormat.formatMinor(predictedRaw, code)
+            } else {
+                formatHero(predictedRaw)
+            },
+            saldoPrediksiRaw = predictedRaw,
+            reportedBalanceValue = reported,
+            reportedBalanceLabel = reported?.let {
+                if (isForeign) CurrencyFormat.formatMinor(it, code) else formatHero(it)
+            },
+            currencyCode = code,
+        )
+    }
+
     fun openReconcile() {
         val current = wallets.value
         val choices = current.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) }
         if (current.size == 1) {
-            val sole = current.first()
-            val reported = freshReportedBalance(sole)
-            _reconcile.value = ReconcileSheetState(
-                terbuka = true,
-                pilihDompet = false,
-                wallets = choices,
-                walletId = sole.wallet.id,
-                walletNama = sole.wallet.nama,
-                saldoPrediksi = formatHero(sole.saldo),
-                saldoPrediksiRaw = sole.saldo,
-                reportedBalanceValue = reported,
-                reportedBalanceLabel = reported?.let { formatHero(it) },
-            )
+            _reconcile.value = buildReconcileForEntry(current.first(), choices)
         } else {
             _reconcile.value = ReconcileSheetState(
                 terbuka = true,
@@ -554,17 +791,9 @@ class DompetViewModel @Inject constructor(
                 target = list.firstOrNull { it.wallet.id == walletId }
             }
             target ?: return@launch
-            val reported = freshReportedBalance(target)
-            _reconcile.value = ReconcileSheetState(
-                terbuka = true,
-                pilihDompet = false,
-                wallets = list.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) },
-                walletId = target.wallet.id,
-                walletNama = target.wallet.nama,
-                saldoPrediksi = formatHero(target.saldo),
-                saldoPrediksiRaw = target.saldo,
-                reportedBalanceValue = reported,
-                reportedBalanceLabel = reported?.let { formatHero(it) },
+            _reconcile.value = buildReconcileForEntry(
+                entry = target,
+                choices = list.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) },
             )
         }
     }
@@ -575,18 +804,7 @@ class DompetViewModel @Inject constructor(
 
     fun pilihWalletReconcile(id: String) {
         val entry = wallets.value.firstOrNull { it.wallet.id == id } ?: return
-        val reported = freshReportedBalance(entry)
-        _reconcile.value = _reconcile.value.copy(
-            pilihDompet = false,
-            walletId = id,
-            walletNama = entry.wallet.nama,
-            saldoPrediksi = formatHero(entry.saldo),
-            saldoPrediksiRaw = entry.saldo,
-            saldoAsliInput = "",
-            reportedBalanceValue = reported,
-            reportedBalanceLabel = reported?.let { formatHero(it) },
-            hasilCocok = null,
-        )
+        _reconcile.value = buildReconcileForEntry(entry, _reconcile.value.wallets)
     }
 
     fun kembaliPilihDompet() {
@@ -595,7 +813,7 @@ class DompetViewModel @Inject constructor(
 
     fun setSaldoAsliInputReconcile(text: String) {
         _reconcile.value = _reconcile.value.copy(
-            saldoAsliInput = sanitizeSaldoDigits(text),
+            saldoAsliInput = sanitizeAmountInput(text, _reconcile.value.currencyCode),
             hasilCocok = null,
         )
     }
@@ -604,31 +822,89 @@ class DompetViewModel @Inject constructor(
         val state = _reconcile.value
         if (state.menyimpan) return
         val walletId = state.walletId ?: return
-        val saldoPrediksi = wallets.value.firstOrNull { it.wallet.id == walletId }?.saldo
+        val walletEntry = wallets.value.firstOrNull { it.wallet.id == walletId }
+        val code = CurrencyFormat.byCode(walletEntry?.wallet?.currencyCode ?: state.currencyCode).code
+        val isForeign = CurrencyFormat.isForeign(code)
+        val saldoPrediksi = walletEntry?.let { if (isForeign) it.nativeSaldo else it.saldo }
             ?: state.saldoPrediksiRaw
             ?: return
-        val saldoAsli = state.saldoAsliInput.toLongOrNull() ?: return
+        val saldoAsli = if (isForeign) {
+            CurrencyFormat.parseDecimalInputToMinor(state.saldoAsliInput, code)
+        } else {
+            state.saldoAsliInput.toLongOrNull()
+        } ?: return
         _reconcile.value = state.copy(menyimpan = true)
         viewModelScope.launch {
             val result = runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
             if (!_reconcile.value.terbuka || _reconcile.value.walletId != walletId) return@launch
             result.onSuccess { koreksi ->
+                val diff = saldoAsli - saldoPrediksi
                 val hasil = if (koreksi == null) {
                     "Saldo sudah sesuai."
+                } else if (isForeign) {
+                    val sign = if (diff >= 0L) "+" else Rupiah.MINUS.toString()
+                    "Saldo disesuaikan $sign${CurrencyFormat.formatMinor(kotlin.math.abs(diff), code)}."
                 } else {
-                    "Saldo disesuaikan ${Rupiah.signed(saldoAsli - saldoPrediksi)}."
+                    "Saldo disesuaikan ${Rupiah.signed(diff)}."
+                }
+                val newPrediksi = if (isForeign) {
+                    CurrencyFormat.formatMinor(saldoAsli, code)
+                } else {
+                    formatHero(saldoAsli)
                 }
                 _reconcile.value = _reconcile.value.copy(
                     saldoAsliInput = "",
-                    saldoPrediksi = formatHero(saldoAsli),
+                    saldoPrediksi = newPrediksi,
                     saldoPrediksiRaw = saldoAsli,
                     hasilCocok = hasil,
+                    currencyCode = code,
                 )
             }.onFailure {
                 _events.trySend("Gagal menyamakan saldo.")
             }
             _reconcile.value = _reconcile.value.copy(menyimpan = false)
         }
+    }
+
+    private fun sanitizeAmountInput(text: String, currencyCode: String): String {
+        val currency = CurrencyFormat.byCode(currencyCode)
+        if (currency.decimals == 0) {
+            return sanitizeSaldoDigits(text)
+        }
+        val out = StringBuilder(text.length)
+        var seenSep = false
+        var intCount = 0
+        var fracCount = 0
+        for (ch in text) {
+            when {
+                ch.isDigit() -> {
+                    if (!seenSep) {
+                        if (intCount < MAX_INT_DIGITS) {
+                            out.append(ch)
+                            intCount++
+                        }
+                    } else if (fracCount < currency.decimals) {
+                        out.append(ch)
+                        fracCount++
+                    }
+                }
+                (ch == '.' || ch == ',') && !seenSep -> {
+                    seenSep = true
+                    if (out.isEmpty()) {
+                        out.append('0')
+                        intCount = 1
+                    }
+                    out.append('.')
+                }
+            }
+        }
+        val result = out.toString()
+        val sepIdx = result.indexOf('.')
+        if (sepIdx < 0) {
+            return if (result.length > 1) result.trimStart('0').ifEmpty { "0" } else result
+        }
+        val intPart = result.substring(0, sepIdx).trimStart('0').ifEmpty { "0" }
+        return intPart + result.substring(sepIdx)
     }
 
     private fun sanitizeSaldoDigits(text: String): String {
@@ -638,6 +914,8 @@ class DompetViewModel @Inject constructor(
 
     private companion object {
         const val MAX_DIGITS = 12
+        const val MAX_INT_DIGITS = 10
+        const val MAX_RATE_DIGITS = 10
         const val REPORTED_BALANCE_MAX_AGE_MILLIS = 24 * 3_600_000L
     }
 }

@@ -1,11 +1,11 @@
 package com.nijika21.yourmoney.domain.model
 
 /**
- * Single source of truth for all 14 built-in Indonesian bank & e-wallet presets.
+ * Single source of truth for all 15 built-in bank & e-wallet presets.
  *
  * `verifiedOnHardware` honestly distinguishes the 6 apps verified against physical-device
- * notification captures from the 8 apps powered by community-sourced built-in patterns.
- * All 14 are backed by Tier-2 user templates and Tier-3 fallback review.
+ * notification captures from the 9 apps powered by community-sourced built-in patterns.
+ * All 15 are backed by Tier-2 user templates and Tier-3 fallback review.
  */
 data class WalletPreset(
     val id: String,
@@ -14,6 +14,8 @@ data class WalletPreset(
     val packages: List<String>,
     val urutan: Int,
     val verifiedOnHardware: Boolean,
+    val defaultCurrencyCode: String = "IDR",
+    val defaultExchangeRateToIdr: Long = 1L,
 ) {
     val primaryPackage: String get() = packages.first()
 }
@@ -132,6 +134,16 @@ object WalletCatalog {
             packages = listOf("com.telkom.mwallet"),
             urutan = 13,
             verifiedOnHardware = false,
+        ),
+        WalletPreset(
+            id = WalletIds.PAYPAL,
+            nama = "PayPal",
+            jenis = WalletJenis.EWALLET,
+            packages = listOf("com.paypal.android.p2pmobile"),
+            urutan = 14,
+            verifiedOnHardware = false,
+            defaultCurrencyCode = "USD",
+            defaultExchangeRateToIdr = 16_000L,
         ),
     )
 

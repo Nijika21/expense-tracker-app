@@ -62,12 +62,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Category
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 import com.nijika21.yourmoney.ui.components.BiayaFieldRow
 import com.nijika21.yourmoney.ui.components.BottomActionBar
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
@@ -246,7 +248,20 @@ fun CatatScreen(
                     digits = state.nominalText,
                     onDigitsChange = onNominal,
                     onNext = { keteranganFocusRequester.requestFocus() },
+                    currencyCode = state.currencyCode,
                 )
+                state.idrPreviewLabel?.let { preview ->
+                    Spacer(Modifier.height(dimens.gapS))
+                    Text(
+                        text = preview,
+                        style = type.caption,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(dimens.gapL))
             }
 
@@ -642,11 +657,14 @@ private fun NominalField(
     digits: String,
     onDigitsChange: (String) -> Unit,
     onNext: () -> Unit,
+    currencyCode: String = "IDR",
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val currency = CurrencyFormat.byCode(currencyCode)
+    val hasDecimals = currency.decimals > 0
     val focusRequester = remember { FocusRequester() }
     val interactionSource = remember { MutableInteractionSource() }
     var autoFocused by rememberSaveable { mutableStateOf(false) }
@@ -674,7 +692,7 @@ private fun NominalField(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                "Rp",
+                currency.symbol,
                 style = type.bodyMoney.copy(fontWeight = FontWeight.W600),
                 color = colors.textMuted,
                 modifier = Modifier.padding(end = dimens.gapS),
@@ -688,9 +706,9 @@ private fun NominalField(
                 ),
                 singleLine = true,
                 cursorBrush = SolidColor(colors.accentLime),
-                visualTransformation = RupiahGroupingTransformation,
+                visualTransformation = if (hasDecimals) VisualTransformation.None else RupiahGroupingTransformation,
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
+                    keyboardType = if (hasDecimals) KeyboardType.Decimal else KeyboardType.Number,
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onNext = { onNext() }),

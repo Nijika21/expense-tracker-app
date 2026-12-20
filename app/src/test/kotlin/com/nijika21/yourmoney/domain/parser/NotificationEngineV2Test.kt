@@ -32,6 +32,7 @@ class NotificationEngineV2Test {
             JeniusParser(),
             BsiParser(),
             LinkAjaParser(),
+            PayPalParser(),
         ),
     )
 
@@ -138,7 +139,10 @@ class NotificationEngineV2Test {
         assertTrue(registry.parse(gopayTabungan).outcome is ParseOutcome.Ignored)
 
         val subPocket = raw("com.jago.digitalBanking", "Kantong Liburan", "Rp 50.000 has been moved from Kantong Tabungan to Kantong Liburan.")
-        assertTrue(registry.parse(subPocket).outcome is ParseOutcome.Ignored)
+        val outSubPocket = registry.parse(subPocket).outcome as ParseOutcome.Parsed
+        assertEquals(Jenis.PINDAH_DOMPET, outSubPocket.tx.jenis)
+        assertEquals("Kantong Tabungan", outSubPocket.tx.pocketMoveFrom)
+        assertEquals("Kantong Liburan", outSubPocket.tx.pocketMoveTo)
 
         val idIn = raw("com.jago.digitalBanking", "Uang masuk", "Budi telah mengirim Rp50.000 ke kamu")
         val outIdIn = registry.parse(idIn).outcome as ParseOutcome.Parsed
@@ -180,7 +184,7 @@ class NotificationEngineV2Test {
             assertTrue("Expected Parsed for $pkg, got $out", out is ParseOutcome.Parsed)
             assertEquals(expectedWallet, (out as ParseOutcome.Parsed).tx.walletId)
         }
-        assertEquals(14, WalletCatalog.presets.size)
+        assertEquals(15, WalletCatalog.presets.size)
     }
 
     @Test

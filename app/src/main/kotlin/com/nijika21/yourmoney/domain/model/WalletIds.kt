@@ -18,5 +18,6 @@ object WalletIds {
     const val JENIUS = "jenius"
     const val BSI = "bsi"
     const val LINKAJA = "linkaja"
+    const val PAYPAL = "paypal"
     const val TUNAI = "tunai"
 }

@@ -198,16 +198,145 @@ class BluParser : StructuredIndonesianBankParser(
     walletId = WalletIds.BLU,
     packages = setOf("com.bcadigital.blu"),
     defaultLabel = "blu by BCA",
-    ignoreExtra = listOf(
-        Regex("""\b(?:bluSaving|bluDeposit|bluGether)\b""", RegexOption.IGNORE_CASE),
-    ),
-)
+) {
+    override fun parseSpecial(raw: RawNotification, clean: String, balance: Long?): ParseOutcome? {
+        val full = listOfNotNull(raw.title?.trim()?.takeIf { it.isNotEmpty() }, clean).joinToString(" ")
+        if (!anyPocketKeyword.containsMatchIn(full)) return null
+
+        pocketFromToRegex.find(clean)?.let { m ->
+            val nominal = pocketAmountRegex.find(clean)?.groupValues?.get(1)?.let(AmountNormalizer::parse)
+            if (nominal == null || nominal <= 0L) return ParseOutcome.Ignored
+            val src = trimTrailingNoise(m.groupValues[1]).take(40)
+            val dst = trimTrailingNoise(m.groupValues[2]).take(40)
+            if (src.isEmpty() || dst.isEmpty()) return ParseOutcome.Ignored
+            return buildPocketMove(WalletIds.BLU, nominal, raw.postTime, src, dst, balance)
+        }
+
+        if (!subPocketKeyword.containsMatchIn(full)) return null
+
+        if (moveCue.containsMatchIn(full)) {
+            val nominal = pocketAmountRegex.find(clean)?.groupValues?.get(1)?.let(AmountNormalizer::parse)
+            val pocket = (subPocketNameRegex.find(clean) ?: raw.title?.let(subPocketNameRegex::find))
+                ?.groupValues?.get(1)
+                ?.let(::trimTrailingNoise)
+                ?.take(40)
+                ?.takeIf { it.isNotEmpty() }
+            val intoSub = intoSubCue.containsMatchIn(full)
+            val outOfSub = outOfSubCue.containsMatchIn(full)
+            if (nominal != null && nominal > 0L && pocket != null && (intoSub xor outOfSub)) {
+                val (src, dst) = if (intoSub) "bluAccount" to pocket else pocket to "bluAccount"
+                return buildPocketMove(WalletIds.BLU, nominal, raw.postTime, src, dst, balance)
+            }
+        }
+        return ParseOutcome.Ignored
+    }
+
+    private companion object {
+        val anyPocketKeyword = Regex("""\b(?:bluAccount|bluSaving|bluDeposit|bluGether)\b""", RegexOption.IGNORE_CASE)
+        val subPocketKeyword = Regex("""\b(?:bluSaving|bluDeposit|bluGether)\b""", RegexOption.IGNORE_CASE)
+        val moveCue = Regex("""\b(?:top[\s-]*up|pindah(?:kan)?|setor|tarik|pencairan|cair)\b""", RegexOption.IGNORE_CASE)
+        val intoSubCue = Regex("""\b(?:top[\s-]*up|setor)\b|\bpindah(?:kan)?\b.*?\b(?:ke|to)\b""", RegexOption.IGNORE_CASE)
+        val outOfSubCue = Regex("""\b(?:tarik|pencairan|cair)\b|\bpindah(?:kan)?\b.*?\b(?:dari|from)\b""", RegexOption.IGNORE_CASE)
+        val subPocketNameRegex = Regex(
+            """\b((?:bluSaving|bluDeposit|bluGether)(?:\s+[A-Za-z0-9&.'\-]+){0,3}?)(?=\s+(?:Rp\.?|IDR|sebesar|berhasil|sukses|succeeded|completed|telah|pada|tgl|tanggal|ke|dari|to|from)\b|[,.!()\n]|$)""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+}
 
 class JeniusParser : StructuredIndonesianBankParser(
     id = "jenius",
     walletId = WalletIds.JENIUS,
     packages = setOf("com.btpn.dc"),
     defaultLabel = "Jenius",
+) {
+    override fun parseSpecial(raw: RawNotification, clean: String, balance: Long?): ParseOutcome? {
+        val full = listOfNotNull(raw.title?.trim()?.takeIf { it.isNotEmpty() }, clean).joinToString(" ")
+        if (!anyPocketKeyword.containsMatchIn(full)) return null
+
+        pocketFromToRegex.find(clean)?.let { m ->
+            val src = trimTrailingNoise(m.groupValues[1]).take(40)
+            val dst = trimTrailingNoise(m.groupValues[2]).take(40)
+            if (anyPocketKeyword.containsMatchIn(src) || anyPocketKeyword.containsMatchIn(dst)) {
+                val nominal = pocketAmountRegex.find(clean)?.groupValues?.get(1)?.let(AmountNormalizer::parse)
+                if (nominal == null || nominal <= 0L || src.isEmpty() || dst.isEmpty()) return ParseOutcome.Ignored
+                return buildPocketMove(WalletIds.JENIUS, nominal, raw.postTime, src, dst, balance)
+            }
+        }
+
+        if (subPocketKeyword.containsMatchIn(full) && moveCue.containsMatchIn(full)) {
+            val nominal = pocketAmountRegex.find(clean)?.groupValues?.get(1)?.let(AmountNormalizer::parse)
+            val pocket = (subPocketNameRegex.find(clean) ?: raw.title?.let(subPocketNameRegex::find))
+                ?.groupValues?.get(1)
+                ?.let(::trimTrailingNoise)
+                ?.take(40)
+                ?.takeIf { it.isNotEmpty() }
+            val intoSub = intoSubCue.containsMatchIn(full)
+            val outOfSub = outOfSubCue.containsMatchIn(full)
+            if (nominal != null && nominal > 0L && pocket != null && (intoSub xor outOfSub)) {
+                val (src, dst) = if (intoSub) "Saldo Aktif" to pocket else pocket to "Saldo Aktif"
+                return buildPocketMove(WalletIds.JENIUS, nominal, raw.postTime, src, dst, balance)
+            }
+            return ParseOutcome.Ignored
+        }
+
+        return null
+    }
+
+    private companion object {
+        val anyPocketKeyword = Regex(
+            """\b(?:Flexi\s+Saver|Dream\s+Saver|Maxi\s+Saver|e-Card|x-Card|m-Card|Saldo\s+Aktif|Active\s+Balance)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val subPocketKeyword = Regex(
+            """\b(?:Flexi\s+Saver|Dream\s+Saver|Maxi\s+Saver|e-Card|x-Card|m-Card)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val moveCue = Regex(
+            """\b(?:moved|move|transfer|pindah(?:kan)?|top[\s-]*up|setor|tarik|pencairan|cair|add\s+money|withdraw)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val intoSubCue = Regex(
+            """\b(?:top[\s-]*up|setor|add\s+money)\b|\b(?:pindah(?:kan)?|move(?:d)?|transfer)\b.*?\b(?:ke|to)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val outOfSubCue = Regex(
+            """\b(?:tarik|pencairan|cair|withdraw)\b|\b(?:pindah(?:kan)?|move(?:d)?|transfer)\b.*?\b(?:dari|from)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val subPocketNameRegex = Regex(
+            """\b((?:Flexi\s+Saver|Dream\s+Saver|Maxi\s+Saver|e-Card|x-Card|m-Card)(?:\s+[A-Za-z0-9&.'\-]+){0,2}?)(?=\s+(?:Rp\.?|IDR|sebesar|berhasil|sukses|succeeded|completed|telah|pada|tgl|tanggal|ke|dari|to|from)\b|[,.!()\n]|$)""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+}
+
+private val pocketAmountRegex = Regex("""$RP_AMOUNT""", RegexOption.IGNORE_CASE)
+private val pocketFromToRegex = Regex(
+    """\b(?:dari|from)\s+(.+?)\s+(?:ke|to)\s+([A-Za-z0-9&.'\- ]+?)(?=\s+(?:berhasil|sukses|succeeded|completed|telah|pada|tgl|tanggal|sebesar|Rp\.?|IDR)\b|[,.!()\n]|$)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun buildPocketMove(
+    walletId: String,
+    nominal: Long,
+    postTime: Long,
+    src: String,
+    dst: String,
+    balance: Long?,
+): ParseOutcome.Parsed = ParseOutcome.Parsed(
+    ParsedTransaction(
+        jenis = Jenis.PINDAH_DOMPET,
+        nominal = nominal,
+        waktu = postTime,
+        walletId = walletId,
+        walletTujuanId = walletId,
+        keterangan = "$src \u2192 $dst",
+        transferCandidate = false,
+        reportedBalance = balance,
+        pocketMoveFrom = src,
+        pocketMoveTo = dst,
+    ),
 )
 
 class BsiParser : StructuredIndonesianBankParser(

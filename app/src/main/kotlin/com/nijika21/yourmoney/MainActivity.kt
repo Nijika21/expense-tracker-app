@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
 
     private val openReminderSignal = MutableStateFlow(0)
+    private val openQuickCashSignal = MutableStateFlow(0)
+    private val openRecurringSignal = MutableStateFlow(0)
+    private val dismissBlindQuickCashSignal = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -39,12 +42,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val hasReminderDeepLink = handleReminderIntent(intent)
+        handleQuickCashIntent(intent)
+        handleRecurringIntent(intent)
         lifecycleScope.launch {
             appLockManager.initialize(hasReminderDeepLink = hasReminderDeepLink)
         }
 
         setContent {
             val reminderTick by openReminderSignal.collectAsStateWithLifecycle()
+            val quickCashTick by openQuickCashSignal.collectAsStateWithLifecycle()
+            val recurringTick by openRecurringSignal.collectAsStateWithLifecycle()
+            val dismissBlindTick by dismissBlindQuickCashSignal.collectAsStateWithLifecycle()
             YourMoneyTheme {
                 YourMoneyNavGraph(
                     onOpenListenerSettings = ::openListenerSettings,
@@ -56,6 +64,13 @@ class MainActivity : ComponentActivity() {
                     onRestartApp = ::restartAppCleanly,
                     openReminderSignal = reminderTick,
                     onReminderSignalConsumed = { openReminderSignal.value = 0 },
+                    openQuickCashSignal = quickCashTick,
+                    onQuickCashSignalConsumed = { openQuickCashSignal.value = 0 },
+                    openRecurringSignal = recurringTick,
+                    onRecurringSignalConsumed = { openRecurringSignal.value = 0 },
+                    dismissBlindQuickCashSignal = dismissBlindTick,
+                    onDismissBlindQuickCashConsumed = { dismissBlindQuickCashSignal.value = 0 },
+                    onExitBlindQuickEntry = { moveTaskToBack(true) },
                 )
             }
         }
@@ -76,8 +91,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (handleReminderIntent(intent)) {
+        val openedReminder = handleReminderIntent(intent)
+        val openedQuickCash = handleQuickCashIntent(intent)
+        val openedRecurring = handleRecurringIntent(intent)
+        if (openedReminder) {
             appLockManager.noteReminderDeepLink()
+        }
+        if (!openedReminder && !openedQuickCash && !openedRecurring) {
+            dismissBlindQuickCashSignal.value = dismissBlindQuickCashSignal.value + 1
         }
     }
 
@@ -85,6 +106,24 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_REMINDER, false) == true) {
             intent.removeExtra(EXTRA_OPEN_REMINDER)
             openReminderSignal.value = openReminderSignal.value + 1
+            return true
+        }
+        return false
+    }
+
+    private fun handleQuickCashIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_QUICK_CASH_ENTRY, false) == true) {
+            intent.removeExtra(EXTRA_QUICK_CASH_ENTRY)
+            openQuickCashSignal.value = openQuickCashSignal.value + 1
+            return true
+        }
+        return false
+    }
+
+    private fun handleRecurringIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_RECURRING, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_RECURRING)
+            openRecurringSignal.value = openRecurringSignal.value + 1
             return true
         }
         return false
@@ -159,5 +198,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_REMINDER = "open_reminder"
+        const val EXTRA_QUICK_CASH_ENTRY = "quick_cash_entry"
+        const val EXTRA_OPEN_RECURRING = "open_recurring"
     }
 }

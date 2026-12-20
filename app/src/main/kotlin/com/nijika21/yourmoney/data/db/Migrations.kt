@@ -178,3 +178,35 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         )
     }
 }
+
+/** 7 → 8: add multi-currency/sub-wallet columns and the recurring bills table. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE wallet ADD COLUMN currencyCode TEXT NOT NULL DEFAULT 'IDR'")
+        db.execSQL("ALTER TABLE wallet ADD COLUMN exchangeRateToIdr INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE wallet ADD COLUMN parentWalletId TEXT DEFAULT NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_wallet_parentWalletId ON wallet (parentWalletId)")
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN originalAmount INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN rateSnapshot INTEGER DEFAULT NULL")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS recurring_bill (
+                id TEXT NOT NULL PRIMARY KEY,
+                nama TEXT NOT NULL,
+                nominal INTEGER NOT NULL,
+                walletId TEXT NOT NULL,
+                categoryId TEXT,
+                dueDayOfMonth INTEGER NOT NULL,
+                aktif INTEGER NOT NULL DEFAULT 1,
+                lastPaidYearMonth TEXT,
+                reminderEnabled INTEGER NOT NULL DEFAULT 1,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_recurring_bill_aktif_dueDayOfMonth " +
+                "ON recurring_bill (aktif, dueDayOfMonth)",
+        )
+    }
+}

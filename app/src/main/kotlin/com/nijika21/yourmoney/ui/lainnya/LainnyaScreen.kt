@@ -74,9 +74,11 @@ fun LainnyaScreen(
     onReplayTutorial: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     budgetSummaryLabel: String = "Atur",
+    recurringDueCount: Int = 0,
     openTalanganCount: Int = 0,
     autoBackupLabel: String = "Nonaktif",
     onOpenBudget: () -> Unit = {},
+    onOpenRecurring: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
     onOpenTalangan: () -> Unit = {},
     onOpenAutoBackup: () -> Unit = {},
@@ -159,6 +161,14 @@ fun LainnyaScreen(
                         value = budgetSummaryLabel,
                         shape = shapes.cardTop,
                         onClick = onOpenBudget,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Repeat,
+                        title = "Tagihan rutin",
+                        badgeCount = recurringDueCount,
+                        shape = RectangleShape,
+                        onClick = onOpenRecurring,
                     )
                     RowDivider()
                     MenuRow(

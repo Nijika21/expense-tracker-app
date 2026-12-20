@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.domain.ledger
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.Wallet
 import com.nijika21.yourmoney.domain.model.WalletWithBalance
+import com.nijika21.yourmoney.domain.money.CurrencyFormat
 
 /**
  * The balance rule of TDD §6.3, in Kotlin.
@@ -29,26 +30,49 @@ import com.nijika21.yourmoney.domain.model.WalletWithBalance
 object BalanceCalculator {
 
     /**
-     * `saldoAwal` plus every effect this wallet takes, as source or as transfer
-     * destination. Soft-deleted rows are excluded (§6.4) — they stay in the
-     * table for the audit trail but must not move money.
+     * Native-currency balance mirroring `WalletDao`'s `nativeSaldo` SQL aggregate.
+     * Uses `originalAmount` when present and applies `biayaAdmin` only on IDR wallets.
      */
-    fun balanceOf(wallet: Wallet, transactions: List<Transaction>): Long {
+    fun nativeBalanceOf(wallet: Wallet, transactions: List<Transaction>): Long {
         var saldo = wallet.saldoAwal
+        val isIdr = !CurrencyFormat.isForeign(wallet.currencyCode)
         for (tx in transactions) {
             if (tx.isDeleted) continue
-            if (tx.walletId == wallet.id) saldo += tx.jenis.effectOnSource(tx.nominal) - tx.biayaAdmin
-            if (tx.walletTujuanId == wallet.id) saldo += tx.jenis.effectOnDestination(tx.nominal)
+            val nativeAmount = tx.originalAmount ?: tx.nominal
+            val fee = if (isIdr) tx.biayaAdmin else 0L
+            if (tx.walletId == wallet.id) saldo += tx.jenis.effectOnSource(nativeAmount) - fee
+            if (tx.walletTujuanId == wallet.id) saldo += tx.jenis.effectOnDestination(nativeAmount)
         }
         return saldo
     }
+
+    /**
+     * `saldoAwal` plus every effect this wallet takes, as source or as transfer
+     * destination, converted to whole IDR for foreign-currency wallets.
+     * Soft-deleted rows are excluded (§6.4) — they stay in the table for the
+     * audit trail but must not move money.
+     */
+    fun balanceOf(wallet: Wallet, transactions: List<Transaction>): Long =
+        if (CurrencyFormat.isForeign(wallet.currencyCode)) {
+            CurrencyFormat.toIdr(
+                nativeBalanceOf(wallet, transactions),
+                wallet.currencyCode,
+                wallet.exchangeRateToIdr,
+            )
+        } else {
+            nativeBalanceOf(wallet, transactions)
+        }
 
     /** Balances for a whole wallet set, in the wallets' own display order. */
     fun balances(
         wallets: List<Wallet>,
         transactions: List<Transaction>,
     ): List<WalletWithBalance> = wallets.map { wallet ->
-        WalletWithBalance(wallet = wallet, saldo = balanceOf(wallet, transactions))
+        WalletWithBalance(
+            wallet = wallet,
+            saldo = balanceOf(wallet, transactions),
+            nativeSaldo = nativeBalanceOf(wallet, transactions),
+        )
     }
 
     /**

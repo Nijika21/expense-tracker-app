@@ -14,6 +14,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.ParseState
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.Transaction
+import com.nijika21.yourmoney.domain.model.Wallet
 import com.nijika21.yourmoney.domain.parser.CustomRuleAction
 import com.nijika21.yourmoney.domain.parser.Deduplicator
 import com.nijika21.yourmoney.domain.parser.NotificationTemplateEngine
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -322,21 +324,41 @@ class ParsingRepository {
         return when (val resolved = outcome) {
             is ParseOutcome.Parsed -> {
                 val effectiveParserId = parserId ?: "builtin"
-                val destId = resolved.tx.walletTujuanId
-                val walletActive = ledger.isWalletActive(resolved.tx.walletId) &&
+                val txToPersist = if (resolved.tx.pocketMoveFrom != null || resolved.tx.pocketMoveTo != null) {
+                    val subWallets = ledger.activeSubWalletsOf(resolved.tx.walletId)
+                    val srcId = resolvePocketWalletId(resolved.tx.pocketMoveFrom, resolved.tx.walletId, subWallets)
+                    val dstId = resolvePocketWalletId(resolved.tx.pocketMoveTo, resolved.tx.walletId, subWallets)
+                    if (srcId != null && dstId != null && srcId != dstId &&
+                        ledger.isWalletActive(srcId) && ledger.isWalletActive(dstId)
+                    ) {
+                        resolved.tx.copy(
+                            jenis = Jenis.PINDAH_DOMPET,
+                            walletId = srcId,
+                            walletTujuanId = dstId,
+                            transferCandidate = false,
+                        )
+                    } else {
+                        rawDao.markState(raw.id, ParseState.IGNORED.name, effectiveParserId)
+                        return run.copy(ignored = run.ignored + 1)
+                    }
+                } else {
+                    resolved.tx
+                }
+                val destId = txToPersist.walletTujuanId
+                val walletActive = ledger.isWalletActive(txToPersist.walletId) &&
                     (destId == null || ledger.isWalletActive(destId))
                 if (!walletActive) {
                     rawDao.markState(raw.id, ParseState.IGNORED.name, effectiveParserId)
                     return run.copy(ignored = run.ignored + 1)
                 }
-                val autoCategoryId = if (resolved.tx.jenis == Jenis.KELUAR) {
-                    categoryRepository?.resolveCategory(Jenis.KELUAR, resolved.tx.keterangan, null)
+                val autoCategoryId = if (txToPersist.jenis == Jenis.KELUAR) {
+                    categoryRepository?.resolveCategory(Jenis.KELUAR, txToPersist.keterangan, null)
                 } else {
                     null
                 }
                 val written = inTransaction {
                     val tx = ledger.catatOtomatis(
-                        parsed = resolved.tx,
+                        parsed = txToPersist,
                         parserId = effectiveParserId,
                         parserVersion = parserVersion,
                         rawNotificationId = raw.id,
@@ -439,5 +461,54 @@ class ParsingRepository {
             expired++
         }
         return expired
+    }
+
+    private fun resolvePocketWalletId(
+        pocketName: String?,
+        parentWalletId: String,
+        subWallets: List<Wallet>,
+    ): String? {
+        val trimmed = pocketName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val normalized = normalizePocketName(trimmed)
+        if (normalized in MAIN_POCKET_ALIASES) return parentWalletId
+        return subWallets.firstOrNull { it.nama.trim().equals(trimmed, ignoreCase = true) }?.id
+            ?: subWallets.firstOrNull { normalizePocketName(it.nama) == normalized }?.id
+    }
+
+    private fun normalizePocketName(raw: String): String {
+        var normalized = raw.trim().lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, " ")
+        var changed: Boolean
+        do {
+            changed = false
+            for (prefix in LEADING_POCKET_WRAPPERS) {
+                if (normalized.startsWith(prefix)) {
+                    normalized = normalized.removePrefix(prefix).trimStart()
+                    changed = true
+                }
+            }
+            for (suffix in TRAILING_POCKET_WRAPPERS) {
+                if (normalized.endsWith(suffix)) {
+                    normalized = normalized.removeSuffix(suffix).trimEnd()
+                    changed = true
+                }
+            }
+        } while (changed)
+        return normalized.replace(WHITESPACE_REGEX, " ").trim()
+    }
+
+    private companion object {
+        val WHITESPACE_REGEX = Regex("""\s+""")
+        val LEADING_POCKET_WRAPPERS = listOf("kantong ", "pocket ", "your ")
+        val TRAILING_POCKET_WRAPPERS = listOf(" pocket")
+        val MAIN_POCKET_ALIASES = setOf(
+            "main",
+            "main pocket",
+            "utama",
+            "kantong utama",
+            "bluaccount",
+            "blu account",
+            "saldo aktif",
+            "active balance",
+        )
     }
 }

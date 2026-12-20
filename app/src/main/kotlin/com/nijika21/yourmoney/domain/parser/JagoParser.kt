@@ -7,8 +7,8 @@ import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.AmountNormalizer
 
 /**
- * Parses Bank Jago (`com.jago.digitalBanking`) EN/ID transfers, QRIS payments, and e-wallet top-ups,
- * ignoring internal sub-pocket transfers and GoPay Tabungan sub-pocket spends to prevent double counting.
+ * Parses Bank Jago (`com.jago.digitalBanking`) EN/ID transfers, QRIS payments, e-wallet top-ups,
+ * and internal pocket moves as `PINDAH_DOMPET` (never `KELUAR`), while ignoring GoPay Tabungan spends.
  */
 class JagoParser : NotificationParser {
 
@@ -24,53 +24,27 @@ class JagoParser : NotificationParser {
         val body = raw.body() ?: return ParseOutcome.NotMine
         val clean = stripFooters(body)
 
-        // Ignore GoPay Tabungan sub-pocket spend and internal sub-pocket <-> sub-pocket moves.
+        // Ignore GoPay Tabungan sub-pocket spend to prevent double counting.
         if (gopayTabunganSpend.containsMatchIn(clean)) return ParseOutcome.Ignored
-        pocketMoveBetween.find(clean)?.let { m ->
-            val src = m.groupValues[2].trim()
-            val dst = m.groupValues[3].trim()
-            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return ParseOutcome.Ignored
-            val srcIsMain = src.contains("Main Pocket", ignoreCase = true) || src.contains("Kantong Utama", ignoreCase = true)
-            val dstIsMain = dst.contains("Main Pocket", ignoreCase = true) || dst.contains("Kantong Utama", ignoreCase = true)
-            return when {
-                srcIsMain && !dstIsMain -> ParseOutcome.Parsed(
-                    ParsedTransaction(
-                        jenis = Jenis.KELUAR,
-                        nominal = nominal,
-                        waktu = raw.postTime,
-                        walletId = WalletIds.JAGO,
-                        keterangan = cleanPocketName(dst),
-                        transferCandidate = false,
-                    ),
-                )
-                !srcIsMain && dstIsMain -> ParseOutcome.Parsed(
-                    ParsedTransaction(
-                        jenis = Jenis.MASUK,
-                        nominal = nominal,
-                        waktu = raw.postTime,
-                        walletId = WalletIds.JAGO,
-                        keterangan = cleanPocketName(src),
-                        transferCandidate = false,
-                    ),
-                )
-                else -> ParseOutcome.Ignored
-            }
-        }
-        pocketMoveOutOf.find(clean)?.let { m ->
-            val nominal = AmountNormalizer.parse(m.groupValues[1]) ?: return ParseOutcome.Ignored
-            val src = m.groupValues[2].trim()
-            val srcIsMain = src.contains("Main Pocket", ignoreCase = true) || src.contains("Kantong Utama", ignoreCase = true)
+        matchPocketMoveBetween(clean)?.let { (amountRaw, srcRaw, dstRaw) ->
+            val nominal = AmountNormalizer.parse(amountRaw) ?: return ParseOutcome.Ignored
+            val src = cleanPocketName(srcRaw)
+            val dst = cleanPocketName(dstRaw)
             return ParseOutcome.Parsed(
                 ParsedTransaction(
-                    jenis = if (srcIsMain) Jenis.KELUAR else Jenis.MASUK,
+                    jenis = Jenis.PINDAH_DOMPET,
                     nominal = nominal,
                     waktu = raw.postTime,
                     walletId = WalletIds.JAGO,
-                    keterangan = cleanPocketName(src),
+                    walletTujuanId = WalletIds.JAGO,
+                    keterangan = "$src \u2192 $dst",
                     transferCandidate = false,
+                    pocketMoveFrom = src,
+                    pocketMoveTo = dst,
                 ),
             )
         }
+        if (pocketMoveOutOf.containsMatchIn(clean)) return ParseOutcome.Ignored
 
         enTransferIn.find(clean)?.let { m ->
             val sender = trimTrailingNoise(m.groupValues[1]).ifEmpty { "Transfer masuk" }
@@ -196,6 +170,14 @@ class JagoParser : NotificationParser {
             .let(::trimTrailingNoise)
             .ifEmpty { "Kantong Jago" }
 
+    private fun matchPocketMoveBetween(clean: String): Triple<String, String, String>? {
+        for (regex in pocketMoveBetweenPatterns) {
+            val m = regex.find(clean) ?: continue
+            return Triple(m.groupValues[1], m.groupValues[2].trim(), m.groupValues[3].trim())
+        }
+        return null
+    }
+
     private companion object {
         val multiSpace = Regex("""\s+""")
         val tanyaJagoFooter = Regex("""Need\s+help\?\s*Contact\s+Tanya\s+Jago.*$""", RegexOption.IGNORE_CASE)
@@ -203,9 +185,19 @@ class JagoParser : NotificationParser {
         val doublePocket = Regex("""\bPocket\s+Pocket\b""", RegexOption.IGNORE_CASE)
 
         val gopayTabunganSpend = Regex("""with\s+GoPay\s+Tabungan""", RegexOption.IGNORE_CASE)
-        val pocketMoveBetween = Regex(
-            """(?:You(?:'ve|\s+have)?\s+moved\s+)?$RP_AMOUNT(?:\s+has\s+been\s+moved)?\s+from\s+(?:your\s+)?(.+?)\s+to\s+(?:your\s+)?(.+?)\.?$""",
-            RegexOption.IGNORE_CASE,
+        val pocketMoveBetweenPatterns = listOf(
+            Regex(
+                """(?:You(?:'ve|\s+have)?\s+moved\s+)?$RP_AMOUNT(?:\s+has\s+been\s+moved)?\s+from\s+(?:your\s+)?(.+?)\s+to\s+(?:your\s+)?(.+?)\.?$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                """(?:kamu\s+telah\s+)?(?:memindahkan|pindah\s+dana|dipindahkan).*?$RP_AMOUNT\s+dari\s+(.+?)\s+ke\s+(.+?)\.?$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                """$RP_AMOUNT\s+(?:telah\s+)?dipindahkan\s+dari\s+(.+?)\s+ke\s+(.+?)\.?$""",
+                RegexOption.IGNORE_CASE,
+            ),
         )
         val pocketMoveOutOf = Regex(
             """You(?:'ve|\s+have)?\s+moved\s+$RP_AMOUNT\s+out\s+of\s+(?:your\s+)?(.+?)\.?$""",
