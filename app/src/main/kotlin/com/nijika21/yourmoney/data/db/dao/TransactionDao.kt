@@ -41,6 +41,18 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM `transaction`")
     suspend fun count(): Long
 
+    @Query("SELECT COUNT(*) FROM `transaction` WHERE walletId = :walletId OR walletTujuanId = :walletId")
+    suspend fun countForWallet(walletId: String): Int
+
+    @Query("SELECT * FROM `transaction` WHERE deletedAt IS NULL AND groupId = :groupId ORDER BY waktu ASC")
+    suspend fun byGroupId(groupId: String): List<TransactionEntity>
+
+    @Query("SELECT MAX(MAX(createdAt, IFNULL(editedAt, 0), IFNULL(deletedAt, 0))) FROM `transaction` WHERE waktu >= :from AND waktu < :until")
+    suspend fun latestMutationBetween(from: Long, until: Long): Long?
+
+    @Query("SELECT COALESCE(SUM(nominal), 0) FROM `transaction` WHERE deletedAt IS NULL AND walletId = 'tunai' AND jenis = 'KELUAR' AND (tanggalTransaksi = :epochDay OR (tanggalTransaksi IS NULL AND waktu >= :from AND waktu < :until))")
+    suspend fun cashKeluarOnDate(epochDay: Long, from: Long, until: Long): Long
+
     /** Half-open `[from, until)` window. */
     @Query(
         """
@@ -67,7 +79,7 @@ interface TransactionDao {
         WHERE deletedAt IS NULL
           AND waktu >= :from AND waktu < :until
           AND (:walletId IS NULL OR walletId = :walletId OR walletTujuanId = :walletId)
-          AND (:jenis IS NULL OR jenis = :jenis)
+          AND (:jenis IS NULL OR (:jenis = 'KOREKSI' AND jenis IN ('KOREKSI_NAIK', 'KOREKSI_TURUN')) OR jenis = :jenis)
           AND (:query IS NULL OR keterangan LIKE '%' || :query || '%' ESCAPE '\' OR catatan LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY
           CASE WHEN :sortBy = 'TERBARU'  THEN waktu END DESC,
@@ -113,6 +125,7 @@ interface TransactionDao {
         SET nominal = :nominal,
             biayaAdmin = :biayaAdmin,
             walletId = :walletId,
+            walletTujuanId = :walletTujuanId,
             waktu = :waktu,
             tanggalTransaksi = :tanggalTransaksi,
             keterangan = :keterangan,
@@ -126,6 +139,7 @@ interface TransactionDao {
         nominal: Long,
         biayaAdmin: Long,
         walletId: String,
+        walletTujuanId: String?,
         waktu: Long,
         tanggalTransaksi: Long?,
         keterangan: String,

@@ -26,7 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,9 +74,10 @@ fun HomeScreen(
     onAnswerDuplicate: (String, Boolean) -> Unit,
     onOpenUnmatched: (String) -> Unit,
     onRefreshDetectedApps: () -> Unit = {},
+    onRefreshOnResume: () -> Unit = onRefreshDetectedApps,
     onActivateDetectedWallet: (String) -> Unit = {},
     onDismissDetectedWallet: (String) -> Unit = {},
-    onConfirmReview: (RawNotification, String, Jenis, Long, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onConfirmReview: (RawNotification, String, Jenis, String?, Long, Long, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onIgnoreReview: (RawNotification, Boolean) -> Unit = { _, _ -> },
     focusSpotlightHero: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
@@ -90,10 +91,17 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
-    var activeReview by remember { mutableStateOf<ReviewNotificationUi?>(null) }
+    var activeReviewId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeReview = state.pendingReviews.firstOrNull { it.id == activeReviewId }
+
+    LaunchedEffect(state.pendingReviews, activeReviewId, state.loading) {
+        if (activeReviewId != null && !state.loading && activeReview == null) {
+            activeReviewId = null
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        onRefreshDetectedApps()
+        onRefreshOnResume()
     }
 
     LaunchedEffect(focusSpotlightHero) {
@@ -218,7 +226,7 @@ fun HomeScreen(
                             ReviewNotificationRow(
                                 item = item,
                                 shape = cardRowShape(index, lastIndex),
-                                onClick = { activeReview = item },
+                                onClick = { activeReviewId = item.id },
                             )
                         }
                     }
@@ -305,9 +313,16 @@ fun HomeScreen(
     activeReview?.let { item ->
         NotificationReviewSheet(
             item = item,
-            onConfirm = onConfirmReview,
-            onIgnore = onIgnoreReview,
-            onDismiss = { activeReview = null },
+            activeWallets = state.activeWalletChoices,
+            onConfirm = { raw, walletId, jenis, walletTujuanId, nominal, biayaAdmin, keterangan, rememberPattern ->
+                onConfirmReview(raw, walletId, jenis, walletTujuanId, nominal, biayaAdmin, keterangan, rememberPattern)
+                activeReviewId = null
+            },
+            onIgnore = { raw, rememberIgnore ->
+                onIgnoreReview(raw, rememberIgnore)
+                activeReviewId = null
+            },
+            onDismiss = { activeReviewId = null },
         )
     }
 }
@@ -501,7 +516,6 @@ private fun DuplicateRow(row: DuplicateRowUi, onAnswer: (String, Boolean) -> Uni
         modifier = Modifier
             .fillMaxWidth()
             .padding(dimens.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -512,8 +526,41 @@ private fun DuplicateRow(row: DuplicateRowUi, onAnswer: (String, Boolean) -> Uni
             )
             Text(row.amount, style = type.bodyMoney, color = colors.textPrimary)
         }
+        Spacer(Modifier.height(dimens.gapXs))
         Text(row.meta, style = type.rowMeta, color = colors.textMuted)
         Spacer(Modifier.height(dimens.gapS))
+        row.twin?.let { twin ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface, shapes.controlCompact)
+                    .padding(dimens.gapM),
+                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+            ) {
+                Text("Mirip dengan", style = type.caption, color = colors.textMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = twin.keterangan,
+                        style = type.caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(dimens.gapS))
+                    Text(
+                        text = twin.amount,
+                        style = type.caption,
+                        color = colors.textSecondary,
+                    )
+                }
+                Text(twin.meta, style = type.caption, color = colors.textMuted)
+            }
+            Spacer(Modifier.height(dimens.gapS))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
             DangerButton(
                 text = "Hapus satu",

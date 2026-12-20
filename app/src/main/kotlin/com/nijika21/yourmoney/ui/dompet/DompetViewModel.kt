@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
 import com.nijika21.yourmoney.data.db.entity.CaptureGapReason
+import com.nijika21.yourmoney.data.repository.AllowlistCache
 import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
@@ -21,12 +22,14 @@ import com.nijika21.yourmoney.domain.parser.GenericFallbackExtractor
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
 import com.nijika21.yourmoney.platform.apps.LaunchableApp
+import com.nijika21.yourmoney.ui.cashentry.WalletChoice
 import com.nijika21.yourmoney.ui.components.WalletRowUi
 import com.nijika21.yourmoney.ui.format.formatClock
 import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.review.ReviewNotificationUi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,6 +64,9 @@ data class ManageWalletItemUi(
     val terhubung: Boolean,
     val aktif: Boolean,
     val detected: Boolean = false,
+    val packageHint: String? = null,
+    val linkedAppLabel: String? = null,
+    val canHardDelete: Boolean = false,
 )
 
 data class ManageWalletsSheetState(
@@ -76,6 +83,7 @@ data class WalletSheetState(
     val walletNama: String = "",
     val saldoSaatIni: String = "",
     val saldoAwalInput: String = "",
+    val initialSaldoAwal: String = "",
     val reportedBalanceHint: String? = null,
     val belumTerbaca: Int = 0,
     val menyimpan: Boolean = false,
@@ -90,6 +98,7 @@ data class ReconcileSheetState(
     val walletId: String? = null,
     val walletNama: String = "",
     val saldoPrediksi: String = "",
+    val saldoPrediksiRaw: Long? = null,
     val saldoAsliInput: String = "",
     val reportedBalanceValue: Long? = null,
     val reportedBalanceLabel: String? = null,
@@ -106,10 +115,15 @@ class DompetViewModel @Inject constructor(
     private val captureHealth: CaptureHealthRepository,
     private val parsing: ParsingRepository,
     private val installedWalletDetector: InstalledWalletDetector,
+    private val allowlistCache: AllowlistCache,
     private val time: TimeProvider,
 ) : ViewModel() {
 
     private val wallets: StateFlow<List<WalletWithBalance>> = ledger.observeWallets()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val activeWalletChoices: StateFlow<List<WalletChoice>> = wallets
+        .map { list -> list.map { WalletChoice(it.wallet.id, it.wallet.nama) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val allWallets: StateFlow<List<WalletWithBalance>> = ledger.observeAllWallets()
@@ -118,40 +132,58 @@ class DompetViewModel @Inject constructor(
     private val detectedIds = MutableStateFlow<Set<String>>(emptySet())
     private val launchableApps = MutableStateFlow<List<LaunchableApp>>(emptyList())
     private val manageOpen = MutableStateFlow(false)
+    private val hardDeletableIds = MutableStateFlow<Set<String>>(emptySet())
     private val latestBelumTerbaca = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private var reviewQueueWalletId: String? = null
 
     private val _activeReview = MutableStateFlow<ReviewNotificationUi?>(null)
     val activeReview: StateFlow<ReviewNotificationUi?> = _activeReview.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            allWallets.collect { entries ->
+                if (manageOpen.value) {
+                    refreshHardDeletableIds(entries)
+                }
+            }
+        }
+    }
 
     val manageSheet: StateFlow<ManageWalletsSheetState> = combine(
         manageOpen,
         allWallets,
         detectedIds,
         launchableApps,
-    ) { open, entries, detected, apps ->
+        hardDeletableIds,
+    ) { open, entries, detected, apps, deletableIds ->
         if (!open) return@combine ManageWalletsSheetState()
         val existingIds = entries.mapTo(HashSet()) { it.wallet.id }
+        val appLabels = apps.associate { it.packageName to it.label }
         val automated = entries
-            .filter { it.wallet.terhubung && it.wallet.jenis != WalletJenis.CASH }
+            .filter { WalletCatalog.byId(it.wallet.id) != null }
             .map {
                 ManageWalletItemUi(
                     id = it.wallet.id,
                     nama = it.wallet.nama,
                     jenis = it.wallet.jenis,
-                    terhubung = true,
+                    terhubung = it.wallet.terhubung,
                     aktif = it.wallet.aktif,
                     detected = it.wallet.id in detected,
                 )
             }
         val custom = entries
-            .filter { !it.wallet.terhubung && it.wallet.jenis != WalletJenis.CASH }
+            .filter { WalletCatalog.byId(it.wallet.id) == null && it.wallet.jenis != WalletJenis.CASH }
             .map {
+                val pkg = it.wallet.packageHint?.trim()?.takeIf { p -> p.isNotEmpty() }
                 ManageWalletItemUi(
                     id = it.wallet.id,
                     nama = it.wallet.nama,
                     jenis = it.wallet.jenis,
-                    terhubung = false,
+                    terhubung = it.wallet.terhubung,
                     aktif = it.wallet.aktif,
+                    packageHint = pkg,
+                    linkedAppLabel = pkg?.let { p -> appLabels[p] },
+                    canHardDelete = it.wallet.id in deletableIds,
                 )
             }
         ManageWalletsSheetState(
@@ -226,41 +258,62 @@ class DompetViewModel @Inject constructor(
     fun openWallet(id: String) {
         val entry = wallets.value.firstOrNull { it.wallet.id == id } ?: return
         val reported = freshReportedBalance(entry)
+        val initialSaldo = entry.wallet.saldoAwal.toString()
         _sheet.value = WalletSheetState(
             walletId = id,
             walletNama = entry.wallet.nama,
             saldoSaatIni = formatHero(entry.saldo),
-            saldoAwalInput = entry.wallet.saldoAwal.toString(),
+            saldoAwalInput = initialSaldo,
+            initialSaldoAwal = initialSaldo,
             reportedBalanceHint = reported?.let { "Saldo di notifikasi: ${formatHero(it)}" },
             belumTerbaca = latestBelumTerbaca.value[id] ?: 0,
         )
     }
 
-    fun openReviewForWallet(walletId: String) {
-        val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
+    private suspend fun loadNextReviewForWallet(
+        walletId: String,
+        excludeRawId: String? = null,
+    ): ReviewNotificationUi? {
+        val entry = wallets.value.firstOrNull { it.wallet.id == walletId }
+            ?: ledger.observeWallets().first().firstOrNull { it.wallet.id == walletId }
+            ?: return null
         val pkgHint = entry.wallet.packageHint?.trim()?.takeIf { it.isNotEmpty() }
-        viewModelScope.launch {
-            val list = runCatching { capture.observeUnrecognized(50).first() }.getOrDefault(emptyList())
-            val match = list.firstOrNull { raw ->
+        val list = runCatching { capture.observeUnrecognized(50).first() }.getOrDefault(emptyList())
+        val match = list.firstOrNull { raw ->
+            raw.id != excludeRawId && (
                 SourceRegistry.walletFor(raw.packageName) == walletId ||
-                    (pkgHint != null && raw.packageName == pkgHint)
-            } ?: return@launch
-            val zone = time.zone()
-            _sheet.value = WalletSheetState()
-            val rawBody = match.bigText?.takeIf { it.isNotBlank() } ?: match.text.orEmpty()
-            _activeReview.value = ReviewNotificationUi(
-                id = match.id,
-                raw = match,
-                walletId = walletId,
-                walletName = entry.wallet.nama,
-                timeLabel = formatClock(match.postTime, zone),
-                snippet = rawBody.ifBlank { match.title.orEmpty() }.take(80),
-                draft = GenericFallbackExtractor.extract(match, entry.wallet.nama),
-            )
+                    (pkgHint != null && raw.packageName == pkgHint) ||
+                    allowlistCache.activeWalletIdFor(raw.packageName) == walletId
+                )
+        } ?: return null
+        val zone = time.zone()
+        val rawBody = match.bigText?.takeIf { it.isNotBlank() } ?: match.text.orEmpty()
+        return ReviewNotificationUi(
+            id = match.id,
+            raw = match,
+            walletId = walletId,
+            walletName = entry.wallet.nama,
+            timeLabel = formatClock(match.postTime, zone),
+            snippet = rawBody.ifBlank { match.title.orEmpty() }.take(80),
+            draft = GenericFallbackExtractor.extract(match, entry.wallet.nama),
+        )
+    }
+
+    fun openReviewForWallet(walletId: String) {
+        viewModelScope.launch {
+            reviewQueueWalletId = walletId
+            val next = loadNextReviewForWallet(walletId)
+            if (next != null) {
+                _sheet.value = WalletSheetState()
+                _activeReview.value = next
+            } else {
+                reviewQueueWalletId = null
+            }
         }
     }
 
     fun dismissReview() {
+        reviewQueueWalletId = null
         _activeReview.value = null
     }
 
@@ -268,12 +321,14 @@ class DompetViewModel @Inject constructor(
         raw: RawNotification,
         walletId: String,
         jenis: Jenis,
+        walletTujuanId: String?,
         nominal: Long,
+        biayaAdmin: Long,
         keterangan: String,
         rememberPattern: Boolean,
     ) {
         viewModelScope.launch {
-            runCatching {
+            val result = runCatching {
                 parsing.confirmReviewNotification(
                     raw = raw,
                     walletId = walletId,
@@ -281,14 +336,36 @@ class DompetViewModel @Inject constructor(
                     nominal = nominal,
                     keterangan = keterangan,
                     rememberPattern = rememberPattern,
+                    walletTujuanId = walletTujuanId,
+                    biayaAdmin = biayaAdmin,
                 )
+            }
+            if (result.isFailure) {
+                _events.trySend(result.exceptionOrNull()?.message ?: "Gagal menyimpan transaksi.")
+                return@launch
+            }
+            val queueId = reviewQueueWalletId
+            if (queueId != null) {
+                val next = loadNextReviewForWallet(queueId, excludeRawId = raw.id)
+                _activeReview.value = next
+                if (next == null) reviewQueueWalletId = null
             }
         }
     }
 
     fun ignoreReview(raw: RawNotification, rememberIgnore: Boolean) {
         viewModelScope.launch {
-            runCatching { parsing.ignoreReviewNotification(raw, rememberIgnore) }
+            val result = runCatching { parsing.ignoreReviewNotification(raw, rememberIgnore) }
+            if (result.isFailure) {
+                _events.trySend(result.exceptionOrNull()?.message ?: "Gagal mengabaikan notifikasi.")
+                return@launch
+            }
+            val queueId = reviewQueueWalletId
+            if (queueId != null) {
+                val next = loadNextReviewForWallet(queueId, excludeRawId = raw.id)
+                _activeReview.value = next
+                if (next == null) reviewQueueWalletId = null
+            }
         }
     }
 
@@ -334,6 +411,7 @@ class DompetViewModel @Inject constructor(
 
     fun openManageWallets() {
         manageOpen.value = true
+        refreshHardDeletableIds()
         viewModelScope.launch {
             detectedIds.value = runCatching {
                 installedWalletDetector.detectInstalledWalletIds()
@@ -346,6 +424,20 @@ class DompetViewModel @Inject constructor(
         }
     }
 
+    private fun refreshHardDeletableIds(entries: List<WalletWithBalance> = allWallets.value) {
+        viewModelScope.launch {
+            val ids = entries
+                .filter { WalletCatalog.byId(it.wallet.id) == null && it.wallet.jenis != WalletJenis.CASH }
+                .mapNotNull { entry ->
+                    val deletable = runCatching { ledger.canHardDeleteWallet(entry.wallet.id) }
+                        .getOrDefault(false)
+                    entry.wallet.id.takeIf { deletable }
+                }
+                .toSet()
+            hardDeletableIds.value = ids
+        }
+    }
+
     fun dismissManageWallets() {
         manageOpen.value = false
     }
@@ -354,6 +446,7 @@ class DompetViewModel @Inject constructor(
         if (walletId == WalletIds.TUNAI && !aktif) return
         viewModelScope.launch {
             runCatching { ledger.setWalletAktif(walletId, aktif) }
+                .onSuccess { refreshHardDeletableIds() }
                 .onFailure { _events.trySend("Gagal memperbarui dompet.") }
         }
     }
@@ -379,17 +472,101 @@ class DompetViewModel @Inject constructor(
         if (duplicateActive != null) return "Dompet \"$cleaned\" sudah aktif."
         viewModelScope.launch {
             runCatching { ledger.addCustomWallet(cleaned, jenis, linkedPackageName) }
-                .onSuccess { _events.trySend("Dompet ${it.nama} ditambahkan.") }
+                .onSuccess {
+                    refreshHardDeletableIds()
+                    _events.trySend("Dompet ${it.nama} ditambahkan.")
+                }
                 .onFailure { _events.trySend(it.message ?: "Gagal menambahkan dompet.") }
         }
         return null
     }
 
+    fun updateCustomWallet(
+        id: String,
+        nama: String,
+        jenis: WalletJenis,
+        linkedPackageName: String?,
+    ): String? {
+        val trimmed = nama.trim().take(24)
+        if (trimmed.isEmpty()) return "Nama dompet wajib diisi."
+        val duplicate = allWallets.value.firstOrNull {
+            it.wallet.id != id && it.wallet.nama.equals(trimmed, ignoreCase = true)
+        }
+        if (duplicate != null) return "Dompet \"$trimmed\" sudah ada."
+        viewModelScope.launch {
+            runCatching { ledger.updateCustomWallet(id, trimmed, jenis, linkedPackageName) }
+                .onSuccess {
+                    refreshHardDeletableIds()
+                    _events.trySend("Dompet diperbarui.")
+                }
+                .onFailure { _events.trySend(it.message ?: "Gagal memperbarui dompet.") }
+        }
+        return null
+    }
+
+    fun deleteCustomWalletPermanently(id: String) {
+        viewModelScope.launch {
+            runCatching { ledger.deleteCustomWalletPermanently(id) }
+                .onSuccess { deleted ->
+                    refreshHardDeletableIds()
+                    if (deleted) {
+                        _events.trySend("Dompet dihapus.")
+                    } else {
+                        _events.trySend("Dompet sudah memiliki transaksi.")
+                    }
+                }
+                .onFailure { _events.trySend(it.message ?: "Gagal menghapus dompet.") }
+        }
+    }
+
     fun openReconcile() {
-        _reconcile.value = ReconcileSheetState(
-            terbuka = true,
-            wallets = wallets.value.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) },
-        )
+        val current = wallets.value
+        val choices = current.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) }
+        if (current.size == 1) {
+            val sole = current.first()
+            val reported = freshReportedBalance(sole)
+            _reconcile.value = ReconcileSheetState(
+                terbuka = true,
+                pilihDompet = false,
+                wallets = choices,
+                walletId = sole.wallet.id,
+                walletNama = sole.wallet.nama,
+                saldoPrediksi = formatHero(sole.saldo),
+                saldoPrediksiRaw = sole.saldo,
+                reportedBalanceValue = reported,
+                reportedBalanceLabel = reported?.let { formatHero(it) },
+            )
+        } else {
+            _reconcile.value = ReconcileSheetState(
+                terbuka = true,
+                wallets = choices,
+            )
+        }
+    }
+
+    fun openReconcileForWallet(walletId: String) {
+        viewModelScope.launch {
+            var list = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
+            var target = list.firstOrNull { it.wallet.id == walletId }
+            if (target == null) {
+                delay(100L)
+                list = runCatching { ledger.observeWallets().first() }.getOrDefault(emptyList())
+                target = list.firstOrNull { it.wallet.id == walletId }
+            }
+            target ?: return@launch
+            val reported = freshReportedBalance(target)
+            _reconcile.value = ReconcileSheetState(
+                terbuka = true,
+                pilihDompet = false,
+                wallets = list.map { WalletChoiceUi(it.wallet.id, it.wallet.nama) },
+                walletId = target.wallet.id,
+                walletNama = target.wallet.nama,
+                saldoPrediksi = formatHero(target.saldo),
+                saldoPrediksiRaw = target.saldo,
+                reportedBalanceValue = reported,
+                reportedBalanceLabel = reported?.let { formatHero(it) },
+            )
+        }
     }
 
     fun dismissReconcile() {
@@ -404,6 +581,7 @@ class DompetViewModel @Inject constructor(
             walletId = id,
             walletNama = entry.wallet.nama,
             saldoPrediksi = formatHero(entry.saldo),
+            saldoPrediksiRaw = entry.saldo,
             saldoAsliInput = "",
             reportedBalanceValue = reported,
             reportedBalanceLabel = reported?.let { formatHero(it) },
@@ -426,9 +604,10 @@ class DompetViewModel @Inject constructor(
         val state = _reconcile.value
         if (state.menyimpan) return
         val walletId = state.walletId ?: return
-        val entry = wallets.value.firstOrNull { it.wallet.id == walletId } ?: return
+        val saldoPrediksi = wallets.value.firstOrNull { it.wallet.id == walletId }?.saldo
+            ?: state.saldoPrediksiRaw
+            ?: return
         val saldoAsli = state.saldoAsliInput.toLongOrNull() ?: return
-        val saldoPrediksi = entry.saldo
         _reconcile.value = state.copy(menyimpan = true)
         viewModelScope.launch {
             val result = runCatching { ledger.reconcile(walletId, saldoPrediksi, saldoAsli) }
@@ -442,6 +621,7 @@ class DompetViewModel @Inject constructor(
                 _reconcile.value = _reconcile.value.copy(
                     saldoAsliInput = "",
                     saldoPrediksi = formatHero(saldoAsli),
+                    saldoPrediksiRaw = saldoAsli,
                     hasilCocok = hasil,
                 )
             }.onFailure {

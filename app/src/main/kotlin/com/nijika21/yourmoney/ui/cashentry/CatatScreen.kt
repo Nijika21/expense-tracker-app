@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,9 +39,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +53,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -402,12 +407,20 @@ private fun FieldRow(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val resolvedFocusRequester = focusRequester ?: remember { FocusRequester() }
+    val rowInteractionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = dimens.rowMinHeight)
+            .clickable(
+                interactionSource = rowInteractionSource,
+                indication = null,
+            ) { resolvedFocusRequester.requestFocus() }
             .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -423,6 +436,12 @@ private fun FieldRow(
             cursorBrush = SolidColor(colors.accentLime),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                },
+            ),
             decorationBox = { inner ->
                 if (value.isEmpty() && !focused) {
                     Text(
@@ -440,7 +459,7 @@ private fun FieldRow(
             },
             modifier = Modifier
                 .weight(1f)
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+                .focusRequester(resolvedFocusRequester)
                 .onFocusChanged { focused = it.isFocused },
         )
     }
@@ -492,10 +511,25 @@ private fun NominalField(
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
+    var autoFocused by rememberSaveable { mutableStateOf(false) }
     val empty = digits.isEmpty()
 
+    LaunchedEffect(Unit) {
+        if (!autoFocused && digits.isEmpty()) {
+            autoFocused = true
+            focusRequester.requestFocus()
+        }
+    }
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+            ) { focusRequester.requestFocus() },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -524,6 +558,19 @@ private fun NominalField(
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(onNext = { onNext() }),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (empty) {
+                            Text(
+                                text = "0",
+                                style = type.catatMoney.copy(textAlign = TextAlign.Start),
+                                color = colors.textMuted,
+                            )
+                        }
+                        inner()
+                    }
+                },
+                modifier = Modifier.focusRequester(focusRequester),
             )
         }
         Spacer(Modifier.height(dimens.cardPadding))

@@ -258,12 +258,12 @@ class CatatViewModel @Inject constructor(
 
     fun setKeterangan(value: String) {
         _error.value = null
-        savedState[KEY_KETERANGAN] = value
+        savedState[KEY_KETERANGAN] = value.take(MAX_KETERANGAN_LEN)
     }
 
     fun setCatatan(value: String) {
         _error.value = null
-        savedState[KEY_CATATAN] = value
+        savedState[KEY_CATATAN] = value.take(MAX_CATATAN_LEN)
     }
 
     fun setTanggal(date: LocalDate) {
@@ -366,6 +366,8 @@ class CatatViewModel @Inject constructor(
 
     private companion object {
         const val MAX_DIGITS = 12
+        const val MAX_KETERANGAN_LEN = 64
+        const val MAX_CATATAN_LEN = 240
         const val KEY_NOMINAL = "nominal"
         const val KEY_BIAYA_ADMIN = "biayaAdmin"
         const val KEY_JENIS = "jenis"

@@ -199,8 +199,18 @@ class ParsingRepository {
         keterangan: String,
         rememberPattern: Boolean,
         customTemplate: String? = null,
+        walletTujuanId: String? = null,
+        biayaAdmin: Long = 0L,
     ): Boolean = gate.withLock {
         if (nominal <= 0L || keterangan.isBlank()) return@withLock false
+        val effectiveTujuan = if (jenis == Jenis.PINDAH_DOMPET) {
+            require(!walletTujuanId.isNullOrBlank() && walletTujuanId != walletId) {
+                "Pilih dompet tujuan yang berbeda."
+            }
+            walletTujuanId
+        } else {
+            null
+        }
         if (ledger.sudahAdaUntukRaw(raw.id)) {
             rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
             return@withLock true
@@ -210,8 +220,10 @@ class ParsingRepository {
                 parsed = ParsedTransaction(
                     jenis = jenis,
                     nominal = nominal,
+                    biayaAdmin = biayaAdmin.coerceAtLeast(0L),
                     waktu = raw.postTime,
                     walletId = walletId,
+                    walletTujuanId = effectiveTujuan,
                     keterangan = keterangan.trim(),
                     transferCandidate = false,
                 ),
@@ -220,7 +232,7 @@ class ParsingRepository {
                 rawNotificationId = raw.id,
             )
             rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
-            if (rememberPattern && customRuleDao != null) {
+            if (rememberPattern && jenis != Jenis.PINDAH_DOMPET && customRuleDao != null) {
                 val body = raw.body().orEmpty()
                 val tpl = customTemplate?.takeIf { NotificationTemplateEngine.validate(it) == null }
                     ?: NotificationTemplateEngine.synthesizeFromSample(body, keterangan)
@@ -241,7 +253,7 @@ class ParsingRepository {
             tx
         }
         resolve(written, ParseRun(parsed = 1))
-        if (rememberPattern && customRuleDao != null) {
+        if (rememberPattern && jenis != Jenis.PINDAH_DOMPET && customRuleDao != null) {
             for (entity in rawDao.byState(ParseState.UNRECOGNIZED.name, 200)) {
                 attemptParse(entity.toDomain(), ParseRun())
             }

@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.ui.reminder
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +81,8 @@ fun PengaturanPengingatScreen(
     onOpenNotificationSettings: () -> Unit,
     onKembali: () -> Unit,
     modifier: Modifier = Modifier,
+    onSetEnabled: (Boolean) -> Unit = {},
+    onRefreshPermissions: () -> Unit = {},
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -83,6 +90,10 @@ fun PengaturanPengingatScreen(
     val shapes = YourMoneyTheme.shapes
     val haptics = YourMoneyTheme.haptics
     val settings = state.settings
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefreshPermissions()
+    }
 
     var pickTime by remember { mutableStateOf(false) }
     var pickVibrate by remember { mutableStateOf(false) }
@@ -118,146 +129,210 @@ fun PengaturanPengingatScreen(
             Spacer(Modifier.height(dimens.gapL))
 
             CardGroup(bordered = false) {
-                SettingRow(
-                    title = "Jam pengingat",
-                    value = settings.formattedTime,
-                    valueAccent = true,
-                    shape = shapes.cardTop,
-                    onClick = { pickTime = true },
-                )
-                RowDivider()
-                SettingRow(
-                    title = "Maksimal getar",
-                    value = "${settings.vibrateMaxMinutes} menit",
-                    shape = RectangleShape,
-                    onClick = { pickVibrate = true },
-                )
-                RowDivider()
-                SettingRow(
-                    title = "Ulangi setiap",
-                    value = "${settings.repeatIntervalMinutes} menit",
-                    shape = shapes.cardBottom,
-                    onClick = { pickRepeat = true },
-                )
-            }
-
-            Spacer(Modifier.height(dimens.gapL))
-
-            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                SectionHeader("Pilihan tunda")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
-                    verticalArrangement = Arrangement.spacedBy(dimens.gapS),
-                ) {
-                    settings.snoozePresetsMinutes.forEachIndexed { idx, minutes ->
-                        Text(
-                            ReminderNotifier.formatSnoozeShort(minutes),
-                            style = type.label.copy(fontWeight = FontWeight.W600),
-                            color = colors.textPrimary,
-                            modifier = Modifier
-                                .pressable(
-                                    shape = shapes.chip,
-                                    fill = colors.card,
-                                    border = colors.borderStrong,
-                                    onClick = { editSnoozeIndex = idx },
-                                )
-                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(dimens.gapL))
-
-            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                SectionHeader("Jeda getar saat aplikasi aktif")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
-                    verticalArrangement = Arrangement.spacedBy(dimens.gapS),
-                ) {
-                    state.blacklistItems.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .pressable(
-                                    shape = shapes.chip,
-                                    fill = colors.pillOtomatisBg,
-                                    onClick = {
-                                        haptics.tabTick()
-                                        onToggleBlacklist(item.packageName)
-                                    },
-                                )
-                                .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
-                        ) {
-                            Text(
-                                item.label,
-                                style = type.caption.copy(fontWeight = FontWeight.W600),
-                                color = colors.pillOtomatisTeks,
-                            )
-                            YmIcon(
-                                icon = YourMoneyIcons.Close,
-                                tint = colors.pillOtomatisTeks,
-                                size = 16.dp,
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = dimens.rowMinHeight)
+                        .rowPressable(shape = shapes.card) {
+                            haptics.tabTick()
+                            onSetEnabled(!settings.enabled)
                         }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .pressable(
-                                shape = shapes.chip,
-                                fill = colors.accentTonalFace,
-                                border = colors.accentTonalLedge,
-                                onClick = { pickBlacklistApp = true },
-                            )
-                            .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
                     ) {
-                        YmIcon(
-                            icon = YourMoneyIcons.Plus,
-                            tint = colors.accentLime,
-                            size = 16.dp,
+                        Text(
+                            text = "Pengingat harian",
+                            style = type.rowTitle,
+                            color = colors.textPrimary,
                         )
                         Text(
-                            "Tambah",
-                            style = type.caption.copy(fontWeight = FontWeight.W600),
-                            color = colors.accentLime,
+                            text = "Ingatkan catat pengeluaran tunai setiap hari",
+                            style = type.caption,
+                            color = colors.textSecondary,
                         )
                     }
+                    Spacer(Modifier.width(dimens.gapM))
+                    Switch(
+                        checked = settings.enabled,
+                        onCheckedChange = null,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.accentLimeInk,
+                            checkedTrackColor = colors.accentLime,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.surface,
+                            uncheckedBorderColor = colors.borderStrong,
+                        ),
+                    )
                 }
             }
 
-            if (missingPermissions.isNotEmpty()) {
-                Spacer(Modifier.height(dimens.gapL))
-                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                    SectionHeader("Izin")
+            AnimatedVisibility(visible = !settings.enabled) {
+                Column {
+                    Spacer(Modifier.height(dimens.gapM))
+                    Text(
+                        text = "Pengingat harian dimatikan. Cocok jika kamu hanya memakai dompet non-tunai.",
+                        style = type.caption,
+                        color = colors.textMuted,
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = settings.enabled) {
+                Column {
+                    Spacer(Modifier.height(dimens.gapL))
+
                     CardGroup(bordered = false) {
-                        val last = missingPermissions.lastIndex
-                        missingPermissions.forEachIndexed { idx, (label, action) ->
-                            if (idx > 0) RowDivider()
-                            val rowShape = cardRowShape(idx, last)
-                            SettingRow(
-                                title = label,
-                                value = "Aktifkan",
-                                valueAccent = true,
-                                shape = rowShape,
-                                onClick = action,
-                            )
+                        SettingRow(
+                            title = "Jam pengingat",
+                            value = settings.formattedTime,
+                            valueAccent = true,
+                            shape = shapes.cardTop,
+                            onClick = { pickTime = true },
+                        )
+                        RowDivider()
+                        SettingRow(
+                            title = "Maksimal getar",
+                            value = "${settings.vibrateMaxMinutes} menit",
+                            shape = RectangleShape,
+                            onClick = { pickVibrate = true },
+                        )
+                        RowDivider()
+                        SettingRow(
+                            title = "Ulangi setiap",
+                            value = "${settings.repeatIntervalMinutes} menit",
+                            shape = shapes.cardBottom,
+                            onClick = { pickRepeat = true },
+                        )
+                    }
+
+                    Spacer(Modifier.height(dimens.gapL))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                        SectionHeader("Pilihan tunda")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
+                            verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+                        ) {
+                            settings.snoozePresetsMinutes.forEachIndexed { idx, minutes ->
+                                Text(
+                                    ReminderNotifier.formatSnoozeShort(minutes),
+                                    style = type.label.copy(fontWeight = FontWeight.W600),
+                                    color = colors.textPrimary,
+                                    modifier = Modifier
+                                        .pressable(
+                                            shape = shapes.chip,
+                                            fill = colors.card,
+                                            border = colors.borderStrong,
+                                            onClick = { editSnoozeIndex = idx },
+                                        )
+                                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "2 pilihan pertama muncul sebagai tombol di notifikasi (batas Android). Ketiganya tersedia di aplikasi.",
+                            style = type.caption,
+                            color = colors.textMuted,
+                        )
+                    }
+
+                    Spacer(Modifier.height(dimens.gapL))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                        SectionHeader("Jeda getar saat aplikasi aktif")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(dimens.gapS),
+                            verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+                        ) {
+                            state.blacklistItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .pressable(
+                                            shape = shapes.chip,
+                                            fill = colors.pillOtomatisBg,
+                                            onClick = {
+                                                haptics.tabTick()
+                                                onToggleBlacklist(item.packageName)
+                                            },
+                                        )
+                                        .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                                ) {
+                                    Text(
+                                        item.label,
+                                        style = type.caption.copy(fontWeight = FontWeight.W600),
+                                        color = colors.pillOtomatisTeks,
+                                    )
+                                    YmIcon(
+                                        icon = YourMoneyIcons.Close,
+                                        tint = colors.pillOtomatisTeks,
+                                        size = 16.dp,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .pressable(
+                                        shape = shapes.chip,
+                                        fill = colors.accentTonalFace,
+                                        border = colors.accentTonalLedge,
+                                        onClick = { pickBlacklistApp = true },
+                                    )
+                                    .padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                            ) {
+                                YmIcon(
+                                    icon = YourMoneyIcons.Plus,
+                                    tint = colors.accentLime,
+                                    size = 16.dp,
+                                )
+                                Text(
+                                    "Tambah",
+                                    style = type.caption.copy(fontWeight = FontWeight.W600),
+                                    color = colors.accentLime,
+                                )
+                            }
                         }
                     }
+
+                    if (missingPermissions.isNotEmpty()) {
+                        Spacer(Modifier.height(dimens.gapL))
+                        Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                            SectionHeader("Izin")
+                            CardGroup(bordered = false) {
+                                val last = missingPermissions.lastIndex
+                                missingPermissions.forEachIndexed { idx, (label, action) ->
+                                    if (idx > 0) RowDivider()
+                                    val rowShape = cardRowShape(idx, last)
+                                    SettingRow(
+                                        title = label,
+                                        value = "Aktifkan",
+                                        valueAccent = true,
+                                        shape = rowShape,
+                                        onClick = action,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(dimens.gapL))
+
+                    PrimaryButton(
+                        text = "Tes pengingat",
+                        onClick = {
+                            haptics.confirm()
+                            onTestReminder()
+                        },
+                    )
                 }
             }
-
-            Spacer(Modifier.height(dimens.gapL))
-
-            PrimaryButton(
-                text = "Tes pengingat",
-                onClick = {
-                    haptics.confirm()
-                    onTestReminder()
-                },
-            )
 
             Spacer(Modifier.height(dimens.gapXl))
         }
@@ -305,12 +380,15 @@ fun PengaturanPengingatScreen(
     }
 
     editSnoozeIndex?.let { idx ->
+        val currentValue = settings.snoozePresetsMinutes.getOrNull(idx) ?: 30
+        val usedByOthers = settings.snoozePresetsMinutes.filterIndexed { i, _ -> i != idx }.toSet()
+        val availableOptions = listOf(15, 30, 45, 60, 90, 120, 180)
+            .filter { it == currentValue || it !in usedByOthers }
+            .map { it to ReminderNotifier.formatSnoozeShort(it) }
         OptionPickerSheet(
             title = "Durasi tunda",
-            options = listOf(15, 30, 45, 60, 90, 120, 180).map {
-                it to ReminderNotifier.formatSnoozeShort(it)
-            },
-            selected = settings.snoozePresetsMinutes.getOrNull(idx) ?: 30,
+            options = availableOptions,
+            selected = currentValue,
             onPick = {
                 haptics.tabTick()
                 onSetSnoozePreset(idx, it)
@@ -366,7 +444,7 @@ private fun SettingRow(
         YmIcon(
             icon = YourMoneyIcons.ChevronRight,
             tint = colors.textMuted,
-            size = 18.dp,
+            size = 16.dp,
         )
     }
 }

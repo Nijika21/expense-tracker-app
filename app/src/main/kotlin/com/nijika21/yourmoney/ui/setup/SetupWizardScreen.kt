@@ -35,6 +35,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1262,6 +1265,9 @@ private fun PageOpeningBalances(
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val balanceWallets = state.activeBalanceWallets
+    val focusRequesters = remember(balanceWallets.map { it.id }) { List(balanceWallets.size) { FocusRequester() } }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val liveTotal = remember(balanceWallets, state.saldoInputs) {
         balanceWallets.sumOf { state.saldoInputs[it.id]?.toLongOrNull() ?: 0L }
     }
@@ -1277,7 +1283,11 @@ private fun PageOpeningBalances(
                 .verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(dimens.gapS))
-            Text("Saldo awal", style = type.screenTitle, color = colors.textPrimary)
+            Text(
+                text = if (state.restoredFromBackup) "Pemulihan selesai" else "Saldo awal",
+                style = type.screenTitle,
+                color = colors.textPrimary,
+            )
             Spacer(Modifier.height(dimens.gapS))
             Text(
                 text = if (state.restoredFromBackup) {
@@ -1310,13 +1320,12 @@ private fun PageOpeningBalances(
                     balanceWallets.forEachIndexed { idx, item ->
                         if (idx > 0) RowDivider()
                         val digits = state.saldoInputs[item.id].orEmpty()
-                        val focusRequester = remember(item.id) { FocusRequester() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = dimens.rowMinHeight)
                                 .rowPressable(shape = cardRowShape(idx, balanceWallets.lastIndex)) {
-                                    focusRequester.requestFocus()
+                                    focusRequesters[idx].requestFocus()
                                 }
                                 .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1337,6 +1346,13 @@ private fun PageOpeningBalances(
                                     keyboardType = KeyboardType.Number,
                                     imeAction = if (idx < balanceWallets.lastIndex) ImeAction.Next else ImeAction.Done,
                                 ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusRequesters.getOrNull(idx + 1)?.requestFocus() },
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        keyboard?.hide()
+                                    },
+                                ),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier
@@ -1356,7 +1372,7 @@ private fun PageOpeningBalances(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .focusRequester(focusRequester),
+                                    .focusRequester(focusRequesters[idx]),
                             )
                         }
                     }

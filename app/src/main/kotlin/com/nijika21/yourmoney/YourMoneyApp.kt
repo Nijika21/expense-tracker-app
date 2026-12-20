@@ -62,8 +62,12 @@ class YourMoneyApp : Application() {
             runCatching {
                 reminderNotifier.get().ensureChannel()
                 val settings = reminderSettingsRepository.get().current()
-                reminderScheduler.get().scheduleNextDaily(settings.hour, settings.minute)
-                reminderRepository.get().rollAndSync(includeToday = false)
+                if (settings.enabled) {
+                    reminderScheduler.get().scheduleNextDaily(settings.hour, settings.minute)
+                    reminderRepository.get().rollAndSync(includeToday = false)
+                } else {
+                    reminderScheduler.get().cancelAll()
+                }
             }.onFailure { Log.e("YM.App", "Reminder init failed", it) }
         }
     }

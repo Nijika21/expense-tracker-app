@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.ui.components.AddCustomWalletSheet
+import com.nijika21.yourmoney.ui.components.EditCustomWalletSheet
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
@@ -190,6 +190,8 @@ fun ManageWalletsSheetHost(
     onToggleWallet: (String, Boolean) -> Unit,
     onActivatePreset: (String) -> Unit,
     onAddCustomWallet: (String, WalletJenis, String?) -> String?,
+    onUpdateCustomWallet: (String, String, WalletJenis, String?) -> String? = { _, _, _, _ -> null },
+    onDeleteCustomWallet: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     if (!state.terbuka) return
@@ -200,6 +202,8 @@ fun ManageWalletsSheetHost(
     val shapes = YourMoneyTheme.shapes
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
+    var editingWalletId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingWallet = state.customWallets.firstOrNull { it.id == editingWalletId }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -246,13 +250,19 @@ fun ManageWalletsSheetHost(
                 state.customWallets.forEachIndexed { idx, item ->
                     if (idx > 0) RowDivider()
                     val jenisLabel = if (item.jenis == WalletJenis.BANK) "Bank" else "E-wallet"
+                    val meta = if (item.packageHint != null) {
+                        "Otomatis · ${item.linkedAppLabel ?: item.packageHint}"
+                    } else {
+                        "Manual · $jenisLabel"
+                    }
                     ManageWalletRow(
                         nama = item.nama,
-                        meta = "Manual · $jenisLabel",
+                        meta = meta,
                         metaAccent = false,
                         aktif = item.aktif,
                         shape = cardRowShape(idx, totalRows - 1),
                         onClick = { onToggleWallet(item.id, !item.aktif) },
+                        onEdit = { editingWalletId = item.id },
                     )
                 }
                 if (state.customWallets.isNotEmpty()) RowDivider()
@@ -303,6 +313,20 @@ fun ManageWalletsSheetHost(
             onActivatePreset = onActivatePreset,
         )
     }
+
+    if (editingWallet != null) {
+        EditCustomWalletSheet(
+            initialId = editingWallet.id,
+            initialNama = editingWallet.nama,
+            initialJenis = editingWallet.jenis,
+            initialLinkedPackageName = editingWallet.packageHint,
+            canHardDelete = editingWallet.canHardDelete,
+            launchableApps = state.launchableApps,
+            onSave = onUpdateCustomWallet,
+            onDeletePermanently = onDeleteCustomWallet,
+            onDismiss = { editingWalletId = null },
+        )
+    }
 }
 
 @Composable
@@ -313,10 +337,12 @@ private fun ManageWalletRow(
     aktif: Boolean,
     shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
     val indicatorFill by animateColorAsState(
         targetValue = if (aktif) colors.accentLime else Color.Transparent,
         animationSpec = tween(YourMoneyMotion.COLOR_MS),
@@ -333,11 +359,13 @@ private fun ManageWalletRow(
             .fillMaxWidth()
             .heightIn(min = dimens.rowMinHeight)
             .rowPressable(shape = shape, onClick = onClick)
-            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+            .padding(horizontal = dimens.cardPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = dimens.gapM),
             verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
         ) {
             Text(
@@ -353,7 +381,20 @@ private fun ManageWalletRow(
                 color = if (metaAccent && aktif) colors.masuk else colors.textMuted,
             )
         }
-        Spacer(Modifier.width(dimens.gapM))
+        if (onEdit != null) {
+            Spacer(Modifier.width(dimens.gapS))
+            Box(
+                modifier = Modifier
+                    .size(dimens.touchTarget)
+                    .pressable(shape = shapes.controlCompact, onClick = onEdit),
+                contentAlignment = Alignment.Center,
+            ) {
+                YmIcon(YourMoneyIcons.Edit, tint = colors.textSecondary, size = 20.dp)
+            }
+            Spacer(Modifier.width(dimens.gapXs))
+        } else {
+            Spacer(Modifier.width(dimens.gapM))
+        }
         Box(
             modifier = Modifier
                 .size(24.dp)
@@ -444,6 +485,8 @@ private fun WalletDetail(
             AmountInput(value = state.saldoAwalInput, onValueChange = onSaldoAwalInput)
         }
 
+        val hasSaldoChanged = state.saldoAwalInput.isNotEmpty() &&
+            state.saldoAwalInput.toLongOrNull() != state.initialSaldoAwal.toLongOrNull()
         PrimaryButton(
             text = "Simpan",
             shape = shapes.controlCompact,
@@ -451,7 +494,7 @@ private fun WalletDetail(
                 haptics.confirm()
                 onSimpanSaldoAwal()
             },
-            enabled = !state.menyimpan && state.saldoAwalInput.isNotEmpty(),
+            enabled = !state.menyimpan && hasSaldoChanged,
         )
 
         Spacer(Modifier.height(dimens.gapM))
@@ -499,6 +542,7 @@ fun ReconcileSheetHost(
                     onKembali = onKembali,
                     onSaldoAsliInput = onSaldoAsliInput,
                     onCocokkanSaldo = onCocokkanSaldo,
+                    onDismiss = onDismiss,
                 )
             }
         }
@@ -549,6 +593,7 @@ private fun ReconcileCocokkan(
     onKembali: () -> Unit,
     onSaldoAsliInput: (String) -> Unit,
     onCocokkanSaldo: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -567,16 +612,18 @@ private fun ReconcileCocokkan(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(dimens.touchTarget)
-                        .semantics { contentDescription = "Kembali" }
-                        .pressable(shape = shapes.controlCompact, onClick = onKembali),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    YmIcon(YourMoneyIcons.ArrowBack, tint = colors.textSecondary)
+                if (state.wallets.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.touchTarget)
+                            .semantics { contentDescription = "Kembali" }
+                            .pressable(shape = shapes.controlCompact, onClick = onKembali),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        YmIcon(YourMoneyIcons.ArrowBack, tint = colors.textSecondary)
+                    }
+                    Spacer(Modifier.width(dimens.gapXs))
                 }
-                Spacer(Modifier.width(dimens.gapXs))
                 Text(state.walletNama, style = type.screenTitle, color = colors.textPrimary)
             }
             Text("Tercatat: ${state.saldoPrediksi}", style = type.rowMeta, color = colors.textSecondary)
@@ -620,7 +667,7 @@ private fun ReconcileCocokkan(
             walletNama = state.walletNama,
             saldoBaru = state.saldoPrediksi,
             hasil = state.hasilCocok,
-            onDismissRequest = onKembali,
+            onDismissRequest = onDismiss,
         )
     }
 }

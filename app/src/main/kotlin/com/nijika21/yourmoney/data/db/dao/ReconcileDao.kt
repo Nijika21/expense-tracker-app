@@ -18,6 +18,9 @@ interface ReconcileDao {
     @Query("SELECT * FROM reconcile_event ORDER BY waktu ASC")
     suspend fun all(): List<ReconcileEventEntity>
 
+    @Query("DELETE FROM reconcile_event WHERE walletId = :walletId")
+    suspend fun deleteByWalletId(walletId: String)
+
     @Query("DELETE FROM reconcile_event")
     suspend fun deleteAll()
 }

@@ -51,6 +51,7 @@ data class RingkasanBulananUiState(
     val keluarNonTunai: String = Rupiah.grouped(0),
     val keluarTunai: String = Rupiah.grouped(0),
     val savedPdfUri: Uri? = null,
+    val pdfOutdated: Boolean = false,
     val pdfDisplayPath: String = "",
     val generatingPdf: Boolean = false,
     val pdfError: String? = null,
@@ -82,6 +83,10 @@ class RingkasanBulananViewModel @Inject constructor(
     val uiState: StateFlow<RingkasanBulananUiState> = _uiState.asStateFlow()
 
     init {
+        loadMonth(activeMonth)
+    }
+
+    fun refresh() {
         loadMonth(activeMonth)
     }
 
@@ -126,6 +131,7 @@ class RingkasanBulananViewModel @Inject constructor(
                         it.copy(
                             generatingPdf = false,
                             savedPdfUri = uri,
+                            pdfOutdated = false,
                             pdfError = null,
                         )
                     }
@@ -173,6 +179,14 @@ class RingkasanBulananViewModel @Inject constructor(
                     }.getOrDefault(false)
                 }
             }
+            val expectedPayloadJson =
+                """{"masuk":${summary.totalMasuk},"keluar":${summary.totalKeluar},"count":${summary.jumlahTransaksi}}"""
+            val pdfOutdated = if (validatedPdfUri != null) {
+                val latestMut = ledger.latestMutationBetween(from, until)
+                (latestMut != null && latestMut > savedRow.generatedAt) || savedRow.payloadJson != expectedPayloadJson
+            } else {
+                false
+            }
 
             val prevName = prevYm.format(MONTH_ONLY).replaceFirstChar { it.uppercase(ID_LOCALE) }
             val delta = summary.deltaPersenVsBulanLalu
@@ -209,6 +223,7 @@ class RingkasanBulananViewModel @Inject constructor(
                 keluarNonTunai = Rupiah.grouped(summary.keluarNonTunai),
                 keluarTunai = Rupiah.grouped(summary.keluarTunai),
                 savedPdfUri = validatedPdfUri,
+                pdfOutdated = pdfOutdated,
                 pdfDisplayPath = "Documents/Your Money/Riwayat/$ym.pdf",
                 generatingPdf = false,
                 pdfError = null,

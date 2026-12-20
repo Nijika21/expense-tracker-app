@@ -23,14 +23,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -60,6 +64,11 @@ import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val StringListSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { it.toList() },
+    restore = { it.toMutableStateList() },
+)
+
 /** Change PIN (verifies current PIN first) or Reset PIN (after recovery verification). */
 @Composable
 fun ChangeOrResetPinScreen(
@@ -68,6 +77,7 @@ fun ChangeOrResetPinScreen(
     onCommitNewPin: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    lockoutRemainingSeconds: Long = 0L,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -81,6 +91,14 @@ fun ChangeOrResetPinScreen(
     var weakWarning by remember { mutableStateOf(false) }
     var shakeTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    val lockedOut = step == 0 && lockoutRemainingSeconds > 0L
+
+    LaunchedEffect(lockedOut) {
+        if (lockedOut) {
+            digits = ""
+            errorText = null
+        }
+    }
 
     val heading = when (step) {
         0 -> "PIN saat ini"
@@ -89,7 +107,7 @@ fun ChangeOrResetPinScreen(
     }
 
     fun handleDigit(ch: Char) {
-        if (busy || digits.length >= PinCrypto.PIN_LENGTH) return
+        if (busy || lockedOut || digits.length >= PinCrypto.PIN_LENGTH) return
         val next = digits + ch
         digits = next
         errorText = null
@@ -178,16 +196,21 @@ fun ChangeOrResetPinScreen(
         PinDotsRow(filledCount = digits.length, shakeTick = shakeTick)
         Spacer(Modifier.height(dimens.gapM))
         Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
-            errorText?.let {
+            val statusMessage = if (lockedOut) {
+                "Terkunci. Coba lagi dalam ${formatCountdown(lockoutRemainingSeconds)}."
+            } else {
+                errorText
+            }
+            statusMessage?.let {
                 Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.weight(1f))
         PinKeypad(
-            enabled = !busy,
+            enabled = !busy && !lockedOut,
             showBiometric = false,
             onDigit = ::handleDigit,
-            onBackspace = { if (!busy && digits.isNotEmpty()) digits = digits.dropLast(1) },
+            onBackspace = { if (!busy && !lockedOut && digits.isNotEmpty()) digits = digits.dropLast(1) },
             onBiometric = {},
         )
         Spacer(Modifier.height(dimens.gapM))
@@ -216,20 +239,20 @@ fun SetupPinWithRecoveryScreen(
     var digits by remember { mutableStateOf("") }
     var firstPin by rememberSaveable { mutableStateOf("") }
     var confirmedPin by rememberSaveable { mutableStateOf("") }
-    var weakWarning by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var weakWarning by rememberSaveable { mutableStateOf(false) }
+    var errorText by rememberSaveable { mutableStateOf<String?>(null) }
     var shakeTick by remember { mutableIntStateOf(0) }
     var transitioning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
 
-    val questions = remember {
+    val questions = rememberSaveable(saver = StringListSaver) {
         mutableStateListOf(
             RecoveryMatcher.DEFAULT_QUESTIONS[0],
             RecoveryMatcher.DEFAULT_QUESTIONS[1],
             RecoveryMatcher.DEFAULT_QUESTIONS[2],
         )
     }
-    val answers = remember { mutableStateListOf("", "", "") }
+    val answers = rememberSaveable(saver = StringListSaver) { mutableStateListOf("", "", "") }
 
     BackHandler(enabled = !saving) {
         when (step) {
@@ -404,6 +427,7 @@ fun DisablePinScreen(
     onConfirmDisable: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    lockoutRemainingSeconds: Long = 0L,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -416,6 +440,14 @@ fun DisablePinScreen(
     var shakeTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
+    val lockedOut = lockoutRemainingSeconds > 0L
+
+    LaunchedEffect(lockedOut) {
+        if (lockedOut) {
+            digits = ""
+            errorText = null
+        }
+    }
 
     Column(
         modifier = modifier
@@ -450,14 +482,21 @@ fun DisablePinScreen(
         PinDotsRow(filledCount = digits.length, shakeTick = shakeTick)
         Spacer(Modifier.height(dimens.gapM))
         Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
-            errorText?.let { Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center) }
+            val statusMessage = if (lockedOut) {
+                "Terkunci. Coba lagi dalam ${formatCountdown(lockoutRemainingSeconds)}."
+            } else {
+                errorText
+            }
+            statusMessage?.let {
+                Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center)
+            }
         }
         Spacer(Modifier.weight(1f))
         PinKeypad(
-            enabled = !busy,
+            enabled = !busy && !lockedOut,
             showBiometric = false,
             onDigit = { ch ->
-                if (busy || digits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
+                if (busy || lockedOut || digits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
                 val next = digits + ch
                 digits = next
                 errorText = null
@@ -481,7 +520,7 @@ fun DisablePinScreen(
                     }
                 }
             },
-            onBackspace = { if (!busy && digits.isNotEmpty()) digits = digits.dropLast(1) },
+            onBackspace = { if (!busy && !lockedOut && digits.isNotEmpty()) digits = digits.dropLast(1) },
             onBiometric = {},
         )
         Spacer(Modifier.height(dimens.gapM))
@@ -733,17 +772,26 @@ fun EditRecoveryQuestionsScreen(
     onSave: (List<RecoveryPair>) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    lockoutRemainingSeconds: Long = 0L,
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val scope = rememberCoroutineScope()
 
-    var pinVerified by remember { mutableStateOf(false) }
+    var pinVerified by rememberSaveable { mutableStateOf(false) }
     var pinDigits by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf<String?>(null) }
+    var pinError by rememberSaveable { mutableStateOf<String?>(null) }
     var pinShake by remember { mutableIntStateOf(0) }
     var pinBusy by remember { mutableStateOf(false) }
+    val lockedOut = lockoutRemainingSeconds > 0L
+
+    LaunchedEffect(lockedOut) {
+        if (lockedOut) {
+            pinDigits = ""
+            pinError = null
+        }
+    }
 
     if (!pinVerified) {
         Column(
@@ -779,14 +827,21 @@ fun EditRecoveryQuestionsScreen(
             PinDotsRow(filledCount = pinDigits.length, shakeTick = pinShake)
             Spacer(Modifier.height(dimens.gapM))
             Box(Modifier.heightIn(min = dimens.gapL), contentAlignment = Alignment.Center) {
-                pinError?.let { Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center) }
+                val statusMessage = if (lockedOut) {
+                    "Terkunci. Coba lagi dalam ${formatCountdown(lockoutRemainingSeconds)}."
+                } else {
+                    pinError
+                }
+                statusMessage?.let {
+                    Text(it, style = type.caption, color = colors.danger, textAlign = TextAlign.Center)
+                }
             }
             Spacer(Modifier.weight(1f))
             PinKeypad(
-                enabled = !pinBusy,
+                enabled = !pinBusy && !lockedOut,
                 showBiometric = false,
                 onDigit = { ch ->
-                    if (pinBusy || pinDigits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
+                    if (pinBusy || lockedOut || pinDigits.length >= PinCrypto.PIN_LENGTH) return@PinKeypad
                     val next = pinDigits + ch
                     pinDigits = next
                     pinError = null
@@ -810,7 +865,7 @@ fun EditRecoveryQuestionsScreen(
                         }
                     }
                 },
-                onBackspace = { if (!pinBusy && pinDigits.isNotEmpty()) pinDigits = pinDigits.dropLast(1) },
+                onBackspace = { if (!pinBusy && !lockedOut && pinDigits.isNotEmpty()) pinDigits = pinDigits.dropLast(1) },
                 onBiometric = {},
             )
             Spacer(Modifier.height(dimens.gapM))
@@ -822,14 +877,14 @@ fun EditRecoveryQuestionsScreen(
     val collapseSource = rememberCollapseSource(scrollState)
     var saving by remember { mutableStateOf(false) }
 
-    val questions = remember(initialQuestions) {
+    val questions = rememberSaveable(initialQuestions, saver = StringListSaver) {
         mutableStateListOf(
             initialQuestions.getOrElse(0) { RecoveryMatcher.DEFAULT_QUESTIONS[0] },
             initialQuestions.getOrElse(1) { RecoveryMatcher.DEFAULT_QUESTIONS[1] },
             initialQuestions.getOrElse(2) { RecoveryMatcher.DEFAULT_QUESTIONS[2] },
         )
     }
-    val answers = remember { mutableStateListOf("", "", "") }
+    val answers = rememberSaveable(saver = StringListSaver) { mutableStateListOf("", "", "") }
     val validPairs = buildRecoveryPairsIfValid(questions, answers)
 
     CollapsingScreenScaffold(

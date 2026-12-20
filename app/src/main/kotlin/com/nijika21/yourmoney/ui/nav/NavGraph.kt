@@ -37,8 +37,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -281,6 +279,7 @@ fun YourMoneyNavGraph(
             val reconcileState by dompetViewModel.reconcile.collectAsStateWithLifecycle()
             val manageWalletsState by dompetViewModel.manageSheet.collectAsStateWithLifecycle()
             val dompetReview by dompetViewModel.activeReview.collectAsStateWithLifecycle()
+            val dompetWalletChoices by dompetViewModel.activeWalletChoices.collectAsStateWithLifecycle()
 
             val riwayatViewModel: RiwayatViewModel = hiltViewModel()
             val riwayatState by riwayatViewModel.uiState.collectAsStateWithLifecycle()
@@ -374,7 +373,18 @@ fun YourMoneyNavGraph(
                                 onAnswerDuplicate = homeViewModel::answerDuplicate,
                                 onOpenUnmatched = { id -> navController.navigate(Destination.catat(unmatchedId = id)) { launchSingleTop = true } },
                                 onRefreshDetectedApps = homeViewModel::refreshDetectedNewApps,
-                                onActivateDetectedWallet = homeViewModel::activateDetectedWallet,
+                                onRefreshOnResume = homeViewModel::refreshOnResume,
+                                onActivateDetectedWallet = { presetId ->
+                                    homeViewModel.activateDetectedWallet(presetId) { activatedId ->
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(
+                                                NavTab.DOMPET.ordinal,
+                                                animationSpec = YourMoneyMotion.pagerTabSpring,
+                                            )
+                                        }
+                                        dompetViewModel.openReconcileForWallet(activatedId)
+                                    }
+                                },
                                 onDismissDetectedWallet = homeViewModel::dismissDetectedWallet,
                                 onConfirmReview = homeViewModel::confirmReview,
                                 onIgnoreReview = homeViewModel::ignoreReview,
@@ -397,6 +407,7 @@ fun YourMoneyNavGraph(
                                 navController.navigate(Destination.ringkasanBulanan(ym)) { launchSingleTop = true }
                             },
                             onDismissMonthlyBanner = riwayatViewModel::dismissMonthlyBanner,
+                            onRefreshOnResume = riwayatViewModel::refreshOnResume,
                             focusSpotlightFilter = tutorialActive && tutorialStep == 4,
                             bottomBarClearance = bottomBarClearance,
                         )
@@ -507,6 +518,7 @@ fun YourMoneyNavGraph(
                     onSambungkanPindah = sheetViewModel::sambungkanPindah,
                     onCatatan = sheetViewModel::setCatatan,
                     onSetWallet = sheetViewModel::setWalletId,
+                    onSetWalletTujuan = sheetViewModel::setWalletTujuan,
                     onSetWaktu = sheetViewModel::setWaktu,
                     onSimpanPerubahan = sheetViewModel::simpanPerubahan,
                     onDismiss = sheetViewModel::dismiss,
@@ -536,12 +548,15 @@ fun YourMoneyNavGraph(
                     onToggleWallet = dompetViewModel::toggleWalletAktif,
                     onActivatePreset = dompetViewModel::activatePresetWallet,
                     onAddCustomWallet = dompetViewModel::addCustomWallet,
+                    onUpdateCustomWallet = dompetViewModel::updateCustomWallet,
+                    onDeleteCustomWallet = dompetViewModel::deleteCustomWalletPermanently,
                     onDismiss = dompetViewModel::dismissManageWallets,
                 )
 
                 dompetReview?.let { item ->
                     NotificationReviewSheet(
                         item = item,
+                        activeWallets = dompetWalletChoices,
                         onConfirm = dompetViewModel::confirmReview,
                         onIgnore = dompetViewModel::ignoreReview,
                         onDismiss = dompetViewModel::dismissReview,
@@ -634,6 +649,15 @@ fun YourMoneyNavGraph(
                         }
                     }
                 },
+                onTandaiTercatat = {
+                    reminderPromptViewModel.markTercatat { hasMore ->
+                        if (hasMore) {
+                            navController.popBackStack()
+                        } else {
+                            navController.popBackStack(Destination.MAIN, inclusive = false)
+                        }
+                    }
+                },
                 onKembali = { navController.popBackStack() },
             )
         }
@@ -673,12 +697,9 @@ fun YourMoneyNavGraph(
             val vm: ReminderSettingsViewModel = hiltViewModel()
             val settingsState by vm.uiState.collectAsStateWithLifecycle()
 
-            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                vm.refreshPermissions()
-            }
-
             PengaturanPengingatScreen(
                 state = settingsState,
+                onSetEnabled = vm::setEnabled,
                 onSetTime = vm::setReminderTime,
                 onSetVibrateMax = vm::setVibrateMaxMinutes,
                 onSetRepeatInterval = vm::setRepeatIntervalMinutes,
@@ -688,6 +709,7 @@ fun YourMoneyNavGraph(
                 onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                 onOpenUsageAccessSettings = onOpenUsageAccessSettings,
                 onOpenNotificationSettings = onOpenNotificationSettings,
+                onRefreshPermissions = vm::refreshPermissions,
                 onKembali = { navController.popBackStack() },
             )
         }
@@ -742,15 +764,13 @@ fun YourMoneyNavGraph(
             val viewModel: DiagnosticsViewModel = hiltViewModel()
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshListenerState()
-            }
-
             DiagnosticsScreen(
                 state = state,
                 onOpenListenerSettings = onOpenListenerSettings,
                 onToggleDiscoveryScan = viewModel::toggleDiscoveryScan,
                 onClearDiscovered = viewModel::clearDiscovered,
+                onReprocess = viewModel::reprocessUnrecognized,
+                onRefreshListener = viewModel::refreshListenerState,
                 onBack = { navController.popBackStack() },
             )
         }
@@ -766,6 +786,7 @@ fun YourMoneyNavGraph(
                 state = state,
                 onDeleteRule = vm::deleteRule,
                 onSampleChange = vm::setSampleInput,
+                onSampleTitleChange = vm::onSampleTitleChange,
                 onRunTest = vm::runLocalTest,
                 onBack = { navController.popBackStack() },
             )
@@ -795,6 +816,7 @@ fun YourMoneyNavGraph(
                     dompetViewModel.openReconcile()
                     navController.popBackStack(Destination.MAIN, inclusive = false)
                 },
+                onRefresh = vm::refresh,
                 onBack = { navController.popBackStack() },
             )
         }
@@ -822,6 +844,7 @@ fun YourMoneyNavGraph(
         ) {
             ChangeOrResetPinScreen(
                 requireCurrentPin = true,
+                lockoutRemainingSeconds = pinGateState.lockoutRemainingSeconds,
                 onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
                 onCommitNewPin = { newPin ->
                     securityViewModel.saveNewPin(newPin) {
@@ -839,6 +862,7 @@ fun YourMoneyNavGraph(
             popExitTransition = { subExit() },
         ) {
             DisablePinScreen(
+                lockoutRemainingSeconds = pinGateState.lockoutRemainingSeconds,
                 onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
                 onConfirmDisable = {
                     securityViewModel.disablePin {
@@ -857,6 +881,7 @@ fun YourMoneyNavGraph(
         ) {
             EditRecoveryQuestionsScreen(
                 initialQuestions = securitySettings.recoveryQuestions,
+                lockoutRemainingSeconds = pinGateState.lockoutRemainingSeconds,
                 onVerifyCurrentPin = securityViewModel::verifyCurrentPin,
                 onSave = { pairs ->
                     securityViewModel.saveRecoveryPairs(pairs) {

@@ -46,6 +46,12 @@ interface WalletDao {
     @Query("UPDATE wallet SET aktif = :aktif WHERE id = :id")
     suspend fun setAktif(id: String, aktif: Boolean)
 
+    @Query("UPDATE wallet SET nama = :nama, jenis = :jenis, terhubung = :terhubung, packageHint = :packageHint, aktif = :aktif WHERE id = :id")
+    suspend fun updateDetails(id: String, nama: String, jenis: String, terhubung: Boolean, packageHint: String?, aktif: Boolean)
+
+    @Query("DELETE FROM wallet WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM wallet")
     suspend fun deleteAll()
 

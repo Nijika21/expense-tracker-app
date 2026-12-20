@@ -20,6 +20,8 @@ import com.nijika21.yourmoney.ui.format.formatHero
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileNotFoundException
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -196,7 +198,13 @@ class MonthlyPdfGenerator @Inject constructor(
         } else {
             drawTableHeader()
             for (tx in transactions) {
-                if (y > PAGE_H - MARGIN - 24f) {
+                val note = tx.catatan
+                    ?.replace('\n', ' ')
+                    ?.replace('\r', ' ')
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                val rowHeight = if (note != null) 26f else 16f
+                if (y + rowHeight > PAGE_H - MARGIN - 24f) {
                     canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
                     doc.finishPage(page)
                     pageNumber++
@@ -205,7 +213,16 @@ class MonthlyPdfGenerator @Inject constructor(
                     y = MARGIN
                     drawTableHeader()
                 }
-                val dateStr = formatDateTime(tx.waktu, zone)
+                val txZoned = Instant.ofEpochMilli(tx.waktu).atZone(zone)
+                val effectiveMillis = tx.tanggalTransaksi?.let { epochDay ->
+                    val effDate = LocalDate.ofEpochDay(epochDay)
+                    if (effDate != txZoned.toLocalDate()) {
+                        effDate.atTime(txZoned.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
+                    } else {
+                        tx.waktu
+                    }
+                } ?: tx.waktu
+                val dateStr = formatDateTime(effectiveMillis, zone)
                 val baseLabel = displayKeterangan(tx.keterangan, tx.jenis)
                 val feeNote = tx.biayaAdmin.takeIf { it > 0L }?.let { " (+${Rupiah.grouped(it)})" } ?: ""
                 val descStr = if (feeNote.isEmpty()) {
@@ -227,7 +244,10 @@ class MonthlyPdfGenerator @Inject constructor(
                 canvas.drawText(descStr, descX, y, bodyPaint)
                 canvas.drawText(walletStr, walletX, y, bodyPaint)
                 canvas.drawText(amtStr, PAGE_W - MARGIN, y, amountPaint)
-                y += 16f
+                if (note != null) {
+                    canvas.drawText(ellipsize(note, mutedPaint, descMaxW), descX, y + 11f, mutedPaint)
+                }
+                y += rowHeight
             }
         }
 

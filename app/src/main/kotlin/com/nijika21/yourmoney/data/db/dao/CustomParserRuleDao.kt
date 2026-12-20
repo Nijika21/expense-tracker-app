@@ -28,6 +28,9 @@ interface CustomParserRuleDao {
     @Query("DELETE FROM custom_parser_rule WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("DELETE FROM custom_parser_rule WHERE walletId = :walletId")
+    suspend fun deleteByWalletId(walletId: String)
+
     @Query("DELETE FROM custom_parser_rule")
     suspend fun deleteAll()
 }

@@ -31,6 +31,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val settings = settingsRepository.current()
+                if (!settings.enabled) {
+                    scheduler.cancelAll()
+                    ReminderForegroundService.stop(context)
+                    return@launch
+                }
                 if (action == ACTION_DAILY_ALARM) {
                     scheduler.scheduleNextDaily(settings.hour, settings.minute)
                 }
@@ -75,6 +80,14 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (action != ACTION_SNOOZE && action != ACTION_REPOST) return@launch
+                val settings = settingsRepository.current()
+                if (!settings.enabled) {
+                    scheduler.cancelAll()
+                    ReminderForegroundService.stop(context)
+                    notifier.cancel()
+                    return@launch
+                }
                 when (action) {
                     ACTION_SNOOZE -> {
                         val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 30)
@@ -84,7 +97,6 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         ReminderForegroundService.stop(context)
                     }
                     ACTION_REPOST -> {
-                        val settings = settingsRepository.current()
                         val pending = reminderRepository.pendingDays()
                         if (pending.isNotEmpty()) {
                             val held = foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)
@@ -120,6 +132,10 @@ class BootAndTimeReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val settings = settingsRepository.current()
+                if (!settings.enabled) {
+                    scheduler.cancelAll()
+                    return@launch
+                }
                 scheduler.scheduleNextDaily(settings.hour, settings.minute)
                 val now = time.nowMillis()
                 when {

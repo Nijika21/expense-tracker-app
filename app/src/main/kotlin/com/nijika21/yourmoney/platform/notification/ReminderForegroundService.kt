@@ -46,12 +46,10 @@ class ReminderForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_TEST -> {
-                startInForeground(pendingCount = 1, snoozePresets = listOf(30, 60, 120))
                 runReminderCycle(forceTest = true)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             else -> {
-                startInForeground(pendingCount = 1, snoozePresets = listOf(30, 60, 120))
                 runReminderCycle(forceTest = false)
                 return START_STICKY
             }
@@ -75,38 +73,86 @@ class ReminderForegroundService : Service() {
         activeJob?.cancel()
         activeJob = serviceScope.launch {
             val settings = settingsRepository.current()
-            val pending = reminderRepository.rollAndSync(includeToday = true)
-            if (!forceTest && pending.isEmpty()) {
+            if (!isActive) return@launch
+
+            if (forceTest) {
+                startInForeground(
+                    pendingCount = 1,
+                    snoozePresets = settings.snoozePresetsMinutes,
+                    held = false,
+                )
+                vibrator.start(TEST_DURATION_MILLIS, serviceScope)
+                delay(TEST_DURATION_MILLIS)
                 stopReminder()
                 return@launch
             }
-            val count = maxOf(pending.size, 1)
 
-            if (!forceTest && foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)) {
+            if (!settings.enabled) {
+                // Satisfy Android 12+ startForegroundService() contract before stopping immediately.
+                startInForeground(
+                    pendingCount = 0,
+                    snoozePresets = settings.snoozePresetsMinutes,
+                    held = false,
+                )
+                scheduler.cancelAll()
+                stopReminder()
+                return@launch
+            }
+
+            val pending = reminderRepository.rollAndSync(includeToday = true)
+            if (!isActive) return@launch
+            if (pending.isEmpty()) {
+                startInForeground(
+                    pendingCount = 0,
+                    snoozePresets = settings.snoozePresetsMinutes,
+                    held = false,
+                )
+                stopReminder()
+                return@launch
+            }
+
+            val initialHeld = foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)
+            startInForeground(
+                pendingCount = pending.size,
+                snoozePresets = settings.snoozePresetsMinutes,
+                held = initialHeld,
+            )
+
+            if (initialHeld) {
                 vibrator.stop()
-                notifier.notify(count, settings.snoozePresetsMinutes, heldForBlacklist = true)
                 while (isActive && foregroundMonitor.isBlacklistedInForeground(settings.blacklistedPackages)) {
                     delay(BLACKLIST_POLL_MILLIS)
                 }
                 if (!isActive) return@launch
-                if (reminderRepository.pendingDays().isEmpty()) {
+                val latestSettings = settingsRepository.current()
+                if (!latestSettings.enabled) {
+                    scheduler.cancelAll()
                     stopReminder()
                     return@launch
                 }
+                val latestPending = reminderRepository.pendingDays()
+                if (latestPending.isEmpty()) {
+                    stopReminder()
+                    return@launch
+                }
+                notifier.notify(
+                    pendingCount = latestPending.size,
+                    snoozePresetsMinutes = latestSettings.snoozePresetsMinutes,
+                    heldForBlacklist = false,
+                )
+                vibrator.start(latestSettings.vibrateMaxMinutes * 60_000L, serviceScope)
+                scheduler.scheduleRepeat(latestSettings.repeatIntervalMinutes)
+                return@launch
             }
 
-            notifier.notify(count, settings.snoozePresetsMinutes, heldForBlacklist = false)
-            val maxVibrateMs = if (forceTest) 15_000L else settings.vibrateMaxMinutes * 60_000L
-            vibrator.start(maxVibrateMs, serviceScope)
-
-            if (!forceTest) {
-                scheduler.scheduleRepeat(settings.repeatIntervalMinutes)
-            }
+            vibrator.start(settings.vibrateMaxMinutes * 60_000L, serviceScope)
+            scheduler.scheduleRepeat(settings.repeatIntervalMinutes)
         }
     }
 
     private fun stopReminder() {
         activeJob?.cancel()
+        activeJob = null
         vibrator.stop()
         notifier.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -125,6 +171,7 @@ class ReminderForegroundService : Service() {
         const val ACTION_STOP = "com.nijika21.yourmoney.action.REMINDER_STOP"
 
         private const val BLACKLIST_POLL_MILLIS = 15_000L
+        private const val TEST_DURATION_MILLIS = 15_000L
 
         fun start(context: Context) {
             val intent = Intent(context, ReminderForegroundService::class.java).apply {

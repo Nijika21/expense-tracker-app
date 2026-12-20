@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
@@ -48,8 +50,12 @@ fun RingkasanBulananScreen(
     onSharePdf: (Uri) -> Unit,
     onSamakanSaldo: () -> Unit,
     onBack: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefresh()
+    }
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
@@ -195,6 +201,39 @@ fun RingkasanBulananScreen(
             SectionHeader("Laporan PDF")
             Spacer(Modifier.height(dimens.gapS))
 
+            val hasSavedPdf = state.savedPdfUri != null
+            val isOutdated = hasSavedPdf && state.pdfOutdated
+            val pdfIconTint = when {
+                isOutdated -> colors.warning
+                hasSavedPdf -> colors.masuk
+                else -> colors.textSecondary
+            }
+            val pdfTitle = when {
+                isOutdated -> "PDF perlu diperbarui"
+                hasSavedPdf -> "PDF tersimpan"
+                else -> "Ekspor ke PDF"
+            }
+            val pdfCaption = if (isOutdated) {
+                "Ada perubahan transaksi sejak PDF terakhir dibuat."
+            } else {
+                state.pdfDisplayPath
+            }
+            fun sharePdf(uri: Uri) {
+                haptics.confirm()
+                onSharePdf(uri)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    setType("application/pdf")
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri("", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
+                }.onFailure {
+                    Toast.makeText(context, "Tidak ada aplikasi untuk membagikan PDF.", Toast.LENGTH_SHORT).show()
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,26 +244,44 @@ fun RingkasanBulananScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     YmIcon(
                         YourMoneyIcons.FileText,
-                        tint = if (state.savedPdfUri != null) colors.masuk else colors.textSecondary,
+                        tint = pdfIconTint,
                         size = 20.dp,
                     )
                     Spacer(Modifier.width(dimens.gapM))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (state.savedPdfUri != null) "PDF tersimpan" else "Ekspor ke PDF",
+                            pdfTitle,
                             style = type.rowTitle,
-                            color = colors.textPrimary,
+                            color = if (isOutdated) colors.warning else colors.textPrimary,
                         )
-                        Text(state.pdfDisplayPath, style = type.caption, color = colors.textSecondary)
+                        Text(pdfCaption, style = type.caption, color = colors.textSecondary)
                     }
                 }
                 state.pdfError?.let { err ->
                     Text(err, style = type.caption, color = colors.danger)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                    if (state.savedPdfUri == null) {
+                    val savedUri = state.savedPdfUri
+                    if (savedUri == null) {
                         PrimaryButton(
                             text = if (state.generatingPdf) "Menyimpan…" else "Simpan PDF",
+                            enabled = !state.generatingPdf,
+                            shape = shapes.pillInner,
+                            onClick = {
+                                haptics.confirm()
+                                onExportPdf()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else if (isOutdated) {
+                        TonalButton(
+                            text = "Bagikan",
+                            shape = shapes.pillInner,
+                            onClick = { sharePdf(savedUri) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrimaryButton(
+                            text = if (state.generatingPdf) "Memperbarui…" else "Perbarui PDF",
                             enabled = !state.generatingPdf,
                             shape = shapes.pillInner,
                             onClick = {
@@ -247,21 +304,7 @@ fun RingkasanBulananScreen(
                         PrimaryButton(
                             text = "Bagikan",
                             shape = shapes.pillInner,
-                            onClick = {
-                                haptics.confirm()
-                                onSharePdf(state.savedPdfUri)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    setType("application/pdf")
-                                    putExtra(Intent.EXTRA_STREAM, state.savedPdfUri)
-                                    clipData = ClipData.newRawUri("", state.savedPdfUri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(intent, "Bagikan PDF"))
-                                }.onFailure {
-                                    Toast.makeText(context, "Tidak ada aplikasi untuk membagikan PDF.", Toast.LENGTH_SHORT).show()
-                                }
-                            },
+                            onClick = { sharePdf(savedUri) },
                             modifier = Modifier.weight(1f),
                         )
                     }

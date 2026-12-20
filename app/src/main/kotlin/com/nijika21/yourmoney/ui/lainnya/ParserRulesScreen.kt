@@ -20,22 +20,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
+import com.nijika21.yourmoney.ui.components.DangerButton
 import com.nijika21.yourmoney.ui.components.EmptyState
 import com.nijika21.yourmoney.ui.components.PrimaryButton
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.icons.YmIcon
@@ -50,6 +55,7 @@ fun ParserRulesScreen(
     onRunTest: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onSampleTitleChange: (String) -> Unit = {},
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -58,6 +64,10 @@ fun ParserRulesScreen(
     val haptics = YourMoneyTheme.haptics
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
+    var pendingDeleteRuleId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingDeleteRule = pendingDeleteRuleId?.let { id ->
+        state.rules.firstOrNull { it.id == id }
+    }
 
     CollapsingScreenScaffold(
         collapseSource = collapseSource,
@@ -133,10 +143,8 @@ fun ParserRulesScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(dimens.touchTarget)
-                                        .semantics { contentDescription = "Hapus pola ${rule.walletName}" }
                                         .pressable(shape = shapes.controlCompact) {
-                                            haptics.reject()
-                                            onDeleteRule(rule.id)
+                                            pendingDeleteRuleId = rule.id
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -163,6 +171,35 @@ fun ParserRulesScreen(
                     verticalArrangement = Arrangement.spacedBy(dimens.gapM),
                 ) {
                     BasicTextField(
+                        value = state.sampleTitle,
+                        onValueChange = onSampleTitleChange,
+                        singleLine = true,
+                        textStyle = type.body.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accentLime),
+                        decorationBox = { inner ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = dimens.touchTarget)
+                                    .background(colors.surface, shapes.controlCompact)
+                                    .border(dimens.hairline, colors.border, shapes.controlCompact)
+                                    .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.sampleTitle.isEmpty()) {
+                                    Text(
+                                        "Judul notifikasi (opsional)",
+                                        style = type.body,
+                                        color = colors.textMuted,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    BasicTextField(
                         value = state.sampleInput,
                         onValueChange = onSampleChange,
                         textStyle = type.body.copy(color = colors.textPrimary),
@@ -179,7 +216,7 @@ fun ParserRulesScreen(
                             ) {
                                 if (state.sampleInput.isEmpty()) {
                                     Text(
-                                        "Tempel isi notifikasi di sini",
+                                        "Teks notifikasi",
                                         style = type.body,
                                         color = colors.textMuted,
                                     )
@@ -207,5 +244,55 @@ fun ParserRulesScreen(
                 }
             }
         }
+    }
+
+    pendingDeleteRule?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRuleId = null },
+            containerColor = colors.surface,
+            shape = shapes.dialog,
+            title = {
+                Text("Hapus pola ini?", style = type.screenTitle, color = colors.textPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(dimens.gapXs)) {
+                        Text(
+                            text = "${rule.walletName} · ${rule.actionLabel}",
+                            style = type.rowTitle,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = rule.templatePattern,
+                            style = type.caption,
+                            color = colors.textSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
+                        TonalButton(
+                            text = "Batal",
+                            shape = shapes.controlCompact,
+                            onClick = { pendingDeleteRuleId = null },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DangerButton(
+                            text = "Ya, hapus",
+                            shape = shapes.controlCompact,
+                            onClick = {
+                                haptics.reject()
+                                pendingDeleteRuleId = null
+                                onDeleteRule(rule.id)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+        )
     }
 }

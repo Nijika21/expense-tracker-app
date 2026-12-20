@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.repository.CustomWalletSpec
@@ -144,13 +145,20 @@ class SetupWizardViewModel @Inject constructor(
     private val foregroundMonitor: ForegroundAppMonitor,
     private val batteryHelper: BatteryOptimizationHelper,
     private val installedWalletDetector: InstalledWalletDetector,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SetupWizardUiState())
+    private var draftPin: String = savedStateHandle.get<String>(KEY_DRAFT_PIN).orEmpty()
+    private var draftRecovery: List<RecoveryPair> = readDraftRecovery()
+
+    private val _uiState = MutableStateFlow(
+        SetupWizardUiState(
+            draftPinSet = draftPin.length == 6,
+            readiness = ReadinessStatus(pinConfigured = draftPin.length == 6),
+        ),
+    )
     val uiState: StateFlow<SetupWizardUiState> = _uiState.asStateFlow()
 
-    private var draftPin: String = ""
-    private var draftRecovery: List<RecoveryPair> = emptyList()
     private var refreshJob: Job? = null
     private var userModifiedSelection = false
 
@@ -317,6 +325,9 @@ class SetupWizardViewModel @Inject constructor(
     fun setDraftPinWithRecovery(pin: String, pairs: List<RecoveryPair>) {
         draftPin = pin
         draftRecovery = pairs
+        savedStateHandle[KEY_DRAFT_PIN] = pin
+        savedStateHandle[KEY_DRAFT_REC_QUESTIONS] = ArrayList(pairs.map { it.question })
+        savedStateHandle[KEY_DRAFT_REC_ANSWERS] = ArrayList(pairs.map { it.answer })
         _uiState.update { state ->
             val balanceIdx = state.pages.indexOf(SetupPage.BALANCES).coerceAtLeast(0)
             state.copy(
@@ -331,6 +342,7 @@ class SetupWizardViewModel @Inject constructor(
     fun clearDraftPin() {
         draftPin = ""
         draftRecovery = emptyList()
+        clearPersistedDraftPin()
         _uiState.update {
             it.copy(
                 draftPinSet = false,
@@ -388,6 +400,9 @@ class SetupWizardViewModel @Inject constructor(
                     securityStore.setSetupCompleted(true)
                     securityStore.setTutorialPending(!restored)
                 }
+                draftPin = ""
+                draftRecovery = emptyList()
+                clearPersistedDraftPin()
                 lockManager.markUnlocked()
             } catch (e: CancellationException) {
                 throw e
@@ -400,5 +415,24 @@ class SetupWizardViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun readDraftRecovery(): List<RecoveryPair> {
+        val questions = savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_REC_QUESTIONS) ?: return emptyList()
+        val answers = savedStateHandle.get<ArrayList<String>>(KEY_DRAFT_REC_ANSWERS) ?: return emptyList()
+        if (questions.size != answers.size) return emptyList()
+        return questions.zip(answers) { q, a -> RecoveryPair(question = q, answer = a) }
+    }
+
+    private fun clearPersistedDraftPin() {
+        savedStateHandle.remove<String>(KEY_DRAFT_PIN)
+        savedStateHandle.remove<ArrayList<String>>(KEY_DRAFT_REC_QUESTIONS)
+        savedStateHandle.remove<ArrayList<String>>(KEY_DRAFT_REC_ANSWERS)
+    }
+
+    private companion object {
+        const val KEY_DRAFT_PIN = "draft_pin"
+        const val KEY_DRAFT_REC_QUESTIONS = "draft_rec_questions"
+        const val KEY_DRAFT_REC_ANSWERS = "draft_rec_answers"
     }
 }

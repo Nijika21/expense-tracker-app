@@ -3,6 +3,7 @@ package com.nijika21.yourmoney.data.repository
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -21,6 +22,7 @@ private val Context.reminderDataStore: DataStore<Preferences> by preferencesData
 )
 
 data class ReminderSettings(
+    val enabled: Boolean = true,
     val hour: Int = 20,
     val minute: Int = 0,
     val vibrateMaxMinutes: Int = 3,
@@ -56,10 +58,11 @@ class ReminderSettingsRepository @Inject constructor(
             ?.split(",")
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?.filter { it > 0 }
-            ?.takeIf { it.size == 3 }
+            ?.takeIf { it.size == 3 && it.distinct().size == 3 }
             ?: listOf(30, 60, 120)
 
         ReminderSettings(
+            enabled = prefs[KEY_ENABLED] ?: true,
             hour = (prefs[KEY_HOUR] ?: 20).coerceIn(0, 23),
             minute = (prefs[KEY_MINUTE] ?: 0).coerceIn(0, 59),
             vibrateMaxMinutes = (prefs[KEY_VIBRATE_MAX] ?: 3).coerceIn(1, 10),
@@ -71,6 +74,12 @@ class ReminderSettingsRepository @Inject constructor(
     }
 
     suspend fun current(): ReminderSettings = settings.first()
+
+    suspend fun setEnabled(enabled: Boolean) {
+        store.edit { prefs ->
+            prefs[KEY_ENABLED] = enabled
+        }
+    }
 
     suspend fun setReminderTime(hour: Int, minute: Int) {
         store.edit { prefs ->
@@ -92,7 +101,7 @@ class ReminderSettingsRepository @Inject constructor(
     }
 
     suspend fun setSnoozePresets(presets: List<Int>) {
-        if (presets.size != 3 || presets.any { it <= 0 }) return
+        if (presets.size != 3 || presets.any { it <= 0 } || presets.distinct().size != 3) return
         store.edit { prefs ->
             prefs[KEY_SNOOZE_PRESETS] = presets.joinToString(",")
         }
@@ -120,10 +129,13 @@ class ReminderSettingsRepository @Inject constructor(
         repeatIntervalMinutes: Int,
         snoozePresetsMinutes: List<Int>,
         blacklistedPackages: Set<String>,
+        enabled: Boolean = true,
     ) {
-        val validPresets = snoozePresetsMinutes.takeIf { it.size == 3 && it.all { m -> m > 0 } }
-            ?: listOf(30, 60, 120)
+        val validPresets = snoozePresetsMinutes.takeIf {
+            it.size == 3 && it.all { m -> m > 0 } && it.distinct().size == 3
+        } ?: listOf(30, 60, 120)
         store.edit { prefs ->
+            prefs[KEY_ENABLED] = enabled
             prefs[KEY_HOUR] = hour.coerceIn(0, 23)
             prefs[KEY_MINUTE] = minute.coerceIn(0, 59)
             prefs[KEY_VIBRATE_MAX] = vibrateMaxMinutes.coerceIn(1, 10)
@@ -139,6 +151,7 @@ class ReminderSettingsRepository @Inject constructor(
     }
 
     private companion object {
+        val KEY_ENABLED = booleanPreferencesKey("reminder_enabled")
         val KEY_HOUR = intPreferencesKey("reminder_hour")
         val KEY_MINUTE = intPreferencesKey("reminder_minute")
         val KEY_VIBRATE_MAX = intPreferencesKey("vibrate_max_minutes")

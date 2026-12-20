@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,8 @@ fun DiagnosticsScreen(
     onClearDiscovered: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onReprocess: () -> Unit = {},
+    onRefreshListener: () -> Unit = {},
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
@@ -83,6 +87,10 @@ fun DiagnosticsScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val collapseSource = rememberCollapseSource(listState)
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefreshListener()
+    }
 
     var showOtherApps by remember { mutableStateOf(false) }
     var showIgnored by remember { mutableStateOf(false) }
@@ -128,40 +136,41 @@ fun DiagnosticsScreen(
             }
 
             item(key = "discovery_toggle") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = dimens.rowMinHeight)
-                        .background(colors.card, shapes.card)
-                        .rowPressable(shape = shapes.card) {
-                            onToggleDiscoveryScan(!state.discoveryScanEnabled)
-                        }
-                        .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                CardGroup(bordered = false) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.rowMinHeight)
+                            .rowPressable(shape = shapes.card) {
+                                onToggleDiscoveryScan(!state.discoveryScanEnabled)
+                            }
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Pindai aplikasi lain", style = type.rowTitle, color = colors.textPrimary)
-                        Text(
-                            "Aktifkan sementara untuk melihat paket aplikasi di luar daftar dompet.",
-                            style = type.caption,
-                            color = colors.textSecondary,
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                        ) {
+                            Text("Pindai aplikasi lain", style = type.rowTitle, color = colors.textPrimary)
+                            Text(
+                                "Aktifkan sementara untuk melihat paket aplikasi di luar daftar dompet.",
+                                style = type.caption,
+                                color = colors.textSecondary,
+                            )
+                        }
+                        Spacer(Modifier.width(dimens.gapM))
+                        Switch(
+                            checked = state.discoveryScanEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.accentLimeInk,
+                                checkedTrackColor = colors.accentLime,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.surface,
+                                uncheckedBorderColor = colors.borderStrong,
+                            ),
                         )
                     }
-                    Spacer(Modifier.width(dimens.gapM))
-                    Switch(
-                        checked = state.discoveryScanEnabled,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.accentLimeInk,
-                            checkedTrackColor = colors.accentLime,
-                            uncheckedThumbColor = colors.textSecondary,
-                            uncheckedTrackColor = colors.surface,
-                            uncheckedBorderColor = colors.borderStrong,
-                        ),
-                    )
                 }
             }
 
@@ -173,6 +182,24 @@ fun DiagnosticsScreen(
 
             item(key = "last_run") {
                 LastRunCard(state.lastRun)
+            }
+
+            item(key = "reprocess_action") {
+                Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                    TonalButton(
+                        text = if (state.reprocessing) "Memproses..." else "Proses ulang",
+                        enabled = !state.reprocessing,
+                        shape = shapes.controlCompact,
+                        onClick = onReprocess,
+                    )
+                    state.reprocessMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = type.caption,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
             }
 
             item(key = "sources_header") {
@@ -247,7 +274,13 @@ fun DiagnosticsScreen(
                     Spacer(Modifier.height(dimens.gapS))
                     SectionHeader("Mungkin transaksi (${state.mungkin.size})")
                 }
-                items(state.mungkin, key = { "maybe_${it.raw.id}" }) { row -> RawRow(row.raw, row.signal) }
+                items(state.mungkin, key = { "maybe_${it.raw.id}" }) { row ->
+                    RawRow(
+                        raw = row.raw,
+                        signal = row.signal,
+                        onCopyRedacted = { copyRedactedSample(row.raw) },
+                    )
+                }
             }
 
             if (state.unrecognizedRows.isNotEmpty()) {
@@ -274,7 +307,13 @@ fun DiagnosticsScreen(
                     )
                 }
                 if (showIgnored) {
-                    items(state.bukan, key = { "ign_${it.raw.id}" }) { row -> RawRow(row.raw, row.signal) }
+                    items(state.bukan, key = { "ign_${it.raw.id}" }) { row ->
+                        RawRow(
+                            raw = row.raw,
+                            signal = row.signal,
+                            onCopyRedacted = { copyRedactedSample(row.raw) },
+                        )
+                    }
                 }
             }
         }

@@ -175,6 +175,7 @@ class FakeTransactionDao : TransactionDao {
         nominal: Long,
         biayaAdmin: Long,
         walletId: String,
+        walletTujuanId: String?,
         waktu: Long,
         tanggalTransaksi: Long?,
         keterangan: String,
@@ -187,6 +188,7 @@ class FakeTransactionDao : TransactionDao {
             nominal = nominal,
             biayaAdmin = biayaAdmin,
             walletId = walletId,
+            walletTujuanId = walletTujuanId,
             waktu = waktu,
             tanggalTransaksi = tanggalTransaksi,
             keterangan = keterangan,
@@ -196,6 +198,29 @@ class FakeTransactionDao : TransactionDao {
     }
 
     override suspend fun count(): Long = rows.size.toLong()
+
+    override suspend fun countForWallet(walletId: String): Int =
+        rows.values.count { it.walletId == walletId || it.walletTujuanId == walletId }
+
+    override suspend fun byGroupId(groupId: String): List<TransactionEntity> =
+        rows.values
+            .filter { it.deletedAt == null && it.groupId == groupId }
+            .sortedBy { it.waktu }
+
+    override suspend fun latestMutationBetween(from: Long, until: Long): Long? =
+        rows.values
+            .filter { it.waktu >= from && it.waktu < until }
+            .maxOfOrNull { maxOf(it.createdAt, it.editedAt ?: 0L, it.deletedAt ?: 0L) }
+
+    override suspend fun cashKeluarOnDate(epochDay: Long, from: Long, until: Long): Long =
+        rows.values
+            .filter {
+                it.deletedAt == null &&
+                    it.walletId == "tunai" &&
+                    it.jenis == "KELUAR" &&
+                    (it.tanggalTransaksi == epochDay || (it.tanggalTransaksi == null && it.waktu >= from && it.waktu < until))
+            }
+            .sumOf { it.nominal }
 
     override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = emptyFlow()
     override fun observeBetween(from: Long, until: Long): Flow<List<TransactionEntity>> = emptyFlow()
@@ -214,8 +239,31 @@ class FakeTransactionDao : TransactionDao {
         sortBy: String,
     ): PagingSource<Int, TransactionEntity> = object : PagingSource<Int, TransactionEntity>() {
         override fun getRefreshKey(state: PagingState<Int, TransactionEntity>): Int? = null
-        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TransactionEntity> =
-            LoadResult.Page(emptyList(), prevKey = null, nextKey = null)
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TransactionEntity> {
+            val unescapedQuery = query?.let { Regex("""\\([%_\\])""").replace(it, "$1") }
+            val filtered = rows.values
+                .filter { it.deletedAt == null && it.waktu >= from && it.waktu < until }
+                .filter { walletId == null || it.walletId == walletId || it.walletTujuanId == walletId }
+                .filter {
+                    when (jenis) {
+                        null -> true
+                        "KOREKSI" -> it.jenis == "KOREKSI_NAIK" || it.jenis == "KOREKSI_TURUN"
+                        else -> it.jenis == jenis
+                    }
+                }
+                .filter {
+                    unescapedQuery == null ||
+                        it.keterangan.contains(unescapedQuery, ignoreCase = true) ||
+                        (it.catatan?.contains(unescapedQuery, ignoreCase = true) == true)
+                }
+            val sorted = when (sortBy) {
+                "TERLAMA" -> filtered.sortedWith(compareBy<TransactionEntity> { it.waktu }.thenBy { it.id })
+                "TERBESAR" -> filtered.sortedWith(compareByDescending<TransactionEntity> { it.nominal }.thenByDescending { it.waktu }.thenBy { it.id })
+                "TERKECIL" -> filtered.sortedWith(compareBy<TransactionEntity> { it.nominal }.thenByDescending { it.waktu }.thenBy { it.id })
+                else -> filtered.sortedWith(compareByDescending<TransactionEntity> { it.waktu }.thenBy { it.id })
+            }
+            return LoadResult.Page(sorted, prevKey = null, nextKey = null)
+        }
     }
     override fun observeHome(from: Long, until: Long): Flow<List<TransactionEntity>> =
         flowOf(
@@ -317,6 +365,30 @@ class FakeWalletDao : WalletDao {
         if (idx >= 0) wallets[idx] = wallets[idx].copy(aktif = aktif)
     }
 
+    override suspend fun updateDetails(
+        id: String,
+        nama: String,
+        jenis: String,
+        terhubung: Boolean,
+        packageHint: String?,
+        aktif: Boolean,
+    ) {
+        val idx = wallets.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            wallets[idx] = wallets[idx].copy(
+                nama = nama,
+                jenis = jenis,
+                terhubung = terhubung,
+                packageHint = packageHint,
+                aktif = aktif,
+            )
+        }
+    }
+
+    override suspend fun deleteById(id: String) {
+        wallets.removeAll { it.id == id }
+    }
+
     override suspend fun deleteAll() = wallets.clear()
 
     override suspend fun updateSaldoAwal(id: String, saldoAwal: Long) {
@@ -372,6 +444,10 @@ class FakeReconcileDao : ReconcileDao {
 
     override suspend fun all(): List<ReconcileEventEntity> = events.toList()
 
+    override suspend fun deleteByWalletId(walletId: String) {
+        events.removeAll { it.walletId == walletId }
+    }
+
     override suspend fun deleteAll() = events.clear()
 }
 
@@ -396,6 +472,10 @@ class FakeCustomParserRuleDao : CustomParserRuleDao {
 
     override suspend fun deleteById(id: String) {
         rules.remove(id)
+    }
+
+    override suspend fun deleteByWalletId(walletId: String) {
+        rules.entries.removeAll { it.value.walletId == walletId }
     }
 
     override suspend fun deleteAll() = rules.clear()

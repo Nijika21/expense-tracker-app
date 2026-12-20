@@ -11,6 +11,7 @@ import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.reminder.DayRoller
 import com.nijika21.yourmoney.domain.time.TimeProvider
+import com.nijika21.yourmoney.domain.time.dayWindow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -84,14 +85,8 @@ class ReminderRepository @Inject constructor(
     }
 
     suspend fun cashKeluarOn(date: LocalDate): Long {
-        val zone = time.zone()
-        val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        val until = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val todayEnd = time.today().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val searchUntil = maxOf(until, todayEnd) - 1L
-        return cashKeluarBetween(from, searchUntil, zone)
-            .filter { (txDate, _) -> txDate == date }
-            .sumOf { (_, tx) -> tx.nominal }
+        val window = time.dayWindow(date)
+        return transactionDao.cashKeluarOnDate(date.toEpochDay(), window.from, window.until)
     }
 
     private suspend fun cashKeluarBetween(

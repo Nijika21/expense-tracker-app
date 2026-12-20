@@ -49,9 +49,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
-import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.TransactionSort
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
@@ -80,16 +81,20 @@ fun RiwayatScreen(
     onStepPeriod: (Int) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectWallet: (String?) -> Unit,
-    onSelectJenis: (Jenis?) -> Unit,
+    onSelectJenis: (RiwayatJenisFilter?) -> Unit,
     onSelectSort: (TransactionSort) -> Unit,
     onResetFilters: (Boolean) -> Unit,
     onTransactionClick: (String) -> Unit,
     onOpenMonthlySummary: (String) -> Unit,
     onDismissMonthlyBanner: (String) -> Unit,
+    onRefreshOnResume: () -> Unit = {},
     focusSpotlightFilter: Boolean = false,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onRefreshOnResume()
+    }
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
@@ -269,13 +274,7 @@ fun RiwayatScreen(
                         verticalArrangement = Arrangement.spacedBy(dimens.gapS),
                     ) {
                         state.selectedJenis?.let { jenis ->
-                            val lbl = when (jenis) {
-                                Jenis.KELUAR -> "Keluar"
-                                Jenis.MASUK -> "Masuk"
-                                Jenis.PINDAH_DOMPET -> "Pindah"
-                                Jenis.KOREKSI_NAIK, Jenis.KOREKSI_TURUN -> "Koreksi"
-                            }
-                            ActiveFilterPill(lbl) { onSelectJenis(null) }
+                            ActiveFilterPill(jenis.label) { onSelectJenis(null) }
                         }
                         state.selectedWalletId?.let { wid ->
                             val wName = state.wallets.firstOrNull { it.id == wid }?.nama ?: wid
@@ -450,7 +449,7 @@ fun RiwayatScreen(
 private fun RiwayatFilterSheet(
     state: RiwayatUiState,
     onSelectSort: (TransactionSort) -> Unit,
-    onSelectJenis: (Jenis?) -> Unit,
+    onSelectJenis: (RiwayatJenisFilter?) -> Unit,
     onSelectWallet: (String?) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
@@ -556,10 +555,8 @@ private fun RiwayatFilterSheet(
                 verticalArrangement = Arrangement.spacedBy(dimens.gapS),
             ) {
                 SheetChoiceChip("Semua", state.selectedJenis == null) { onSelectJenis(null) }
-                SheetChoiceChip("Keluar", state.selectedJenis == Jenis.KELUAR) { onSelectJenis(Jenis.KELUAR) }
-                SheetChoiceChip("Masuk", state.selectedJenis == Jenis.MASUK) { onSelectJenis(Jenis.MASUK) }
-                SheetChoiceChip("Pindah", state.selectedJenis == Jenis.PINDAH_DOMPET) {
-                    onSelectJenis(Jenis.PINDAH_DOMPET)
+                RiwayatJenisFilter.entries.forEach { option ->
+                    SheetChoiceChip(option.label, state.selectedJenis == option) { onSelectJenis(option) }
                 }
             }
 

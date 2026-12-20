@@ -16,6 +16,7 @@ import com.nijika21.yourmoney.domain.capture.TransactionSignal
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +39,8 @@ data class DiagnosticsUiState(
     val discoveryScanEnabled: Boolean = false,
     val capturedCount: Long = 0,
     val lastRun: ParseRun = ParseRun(),
+    val reprocessing: Boolean = false,
+    val reprocessMessage: String? = null,
     val recentGaps: List<CaptureGapEntity> = emptyList(),
     val transaksi: List<CapturedRow> = emptyList(),
     val mungkin: List<CapturedRow> = emptyList(),
@@ -66,6 +69,8 @@ class DiagnosticsViewModel @Inject constructor(
     private val listenerEnabled = MutableStateFlow(
         TxNotificationListenerService.isEnabled(application),
     )
+    private val reprocessing = MutableStateFlow(false)
+    private val reprocessMessage = MutableStateFlow<String?>(null)
 
     private val core: Flow<CoreDiagnostics> = combine(
         listenerEnabled.asStateFlow(),
@@ -84,12 +89,17 @@ class DiagnosticsViewModel @Inject constructor(
         Triple(connected, scanEnabled, gaps)
     }
 
+    private val reprocessState = combine(reprocessing, reprocessMessage) { busy, msg ->
+        busy to msg
+    }
+
     val uiState: StateFlow<DiagnosticsUiState> = combine(
         core,
         captureRepository.observeUnrecognized(),
         parsingRepository.lastRun,
         healthFlow,
-    ) { c, unrecognized, lastRun, (connected, scanEnabled, gaps) ->
+        reprocessState,
+    ) { c, unrecognized, lastRun, (connected, scanEnabled, gaps), (busy, message) ->
         val captured = c.recent.map { raw ->
             CapturedRow(raw, TransactionSignal.classify(raw.title, raw.text, raw.bigText))
         }
@@ -100,6 +110,8 @@ class DiagnosticsViewModel @Inject constructor(
             discoveryScanEnabled = scanEnabled,
             capturedCount = c.capturedCount,
             lastRun = lastRun,
+            reprocessing = busy,
+            reprocessMessage = message,
             recentGaps = gaps,
             transaksi = captured.filter { it.signal == CaptureSignal.TRANSAKSI },
             mungkin = captured.filter { it.signal == CaptureSignal.MUNGKIN },
@@ -128,5 +140,24 @@ class DiagnosticsViewModel @Inject constructor(
 
     fun clearDiscovered() {
         viewModelScope.launch { captureRepository.clearDiscoveredSources() }
+    }
+
+    fun reprocessUnrecognized() {
+        if (reprocessing.value) return
+        reprocessing.value = true
+        reprocessMessage.value = null
+        viewModelScope.launch {
+            try {
+                val run = parsingRepository.sweepIncludingUnrecognized()
+                reprocessMessage.value =
+                    "Selesai diproses ulang: ${run.parsed} tercatat, ${run.unrecognized} perlu dicek."
+            } catch (c: CancellationException) {
+                throw c
+            } catch (err: Exception) {
+                reprocessMessage.value = err.message ?: "Gagal memproses ulang notifikasi."
+            } finally {
+                reprocessing.value = false
+            }
+        }
     }
 }

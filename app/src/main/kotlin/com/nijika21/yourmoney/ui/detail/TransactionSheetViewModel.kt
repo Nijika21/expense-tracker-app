@@ -17,8 +17,10 @@ import com.nijika21.yourmoney.ui.format.formatDateTime
 import com.nijika21.yourmoney.ui.format.formatRowAmount
 import com.nijika21.yourmoney.ui.format.waktuLagi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -66,12 +68,17 @@ data class TransactionSheetState(
     val otomatis: Boolean = false,
     val sudahDiubah: Boolean = false,
     val dapatDiubah: Boolean = false,
+    val isTransfer: Boolean = false,
     val options: List<WalletChoice> = emptyList(),
+    val walletTujuanOptions: List<WalletChoice> = emptyList(),
     val dirty: Boolean = false,
     val bisaSimpan: Boolean = false,
     val draftWalletId: String? = null,
+    val draftWalletTujuanId: String? = null,
     val draftEpochDay: Long = 0,
     val draftMenit: Int = 0,
+    val menyimpan: Boolean = false,
+    val errorText: String? = null,
 ) {
     val terbuka: Boolean get() = id != null
 }
@@ -84,6 +91,7 @@ data class Edits(
     val nominal: String? = null,
     val biayaAdmin: String? = null,
     val keterangan: String? = null,
+    val walletTujuanId: String? = null,
 )
 
 /** Returns the effective calendar date of [tx] (transcribed day for back-dated rows, else `waktu`). */
@@ -111,9 +119,13 @@ fun editsDirty(edits: Edits, tx: Transaction, zone: ZoneId): Boolean {
         edits.nominal.toLongOrNull() != tx.nominal
     val keteranganChanged = tx.sumber == Sumber.MANUAL &&
         !koreksi &&
-        tx.jenis != Jenis.PINDAH_DOMPET &&
         edits.keterangan != null &&
         edits.keterangan.trim() != tx.keterangan
+    val tujuanChanged = tx.sumber == Sumber.MANUAL &&
+        !koreksi &&
+        tx.jenis == Jenis.PINDAH_DOMPET &&
+        edits.walletTujuanId != null &&
+        edits.walletTujuanId != tx.walletTujuanId
     val effWallet = edits.wallet ?: tx.walletId
     val biayaChanged = !koreksi &&
         effWallet != WalletIds.TUNAI &&
@@ -122,6 +134,7 @@ fun editsDirty(edits: Edits, tx: Transaction, zone: ZoneId): Boolean {
     return nominalChanged ||
         biayaChanged ||
         keteranganChanged ||
+        tujuanChanged ||
         (!koreksi && edits.wallet != null && edits.wallet != tx.walletId) ||
         dateChanged || menitChanged ||
         cleaned(edits.catatan) != tx.catatan
@@ -137,12 +150,15 @@ class TransactionSheetViewModel @Inject constructor(
 
     private val openId = savedState.getStateFlow<String?>(KEY_OPEN_ID, null)
     private val draftWallet = savedState.getStateFlow<String?>(KEY_WALLET, null)
+    private val draftWalletTujuan = savedState.getStateFlow<String?>(KEY_WALLET_TUJUAN, null)
     private val draftEpochDay = savedState.getStateFlow<Long?>(KEY_EPOCH_DAY, null)
     private val draftMenit = savedState.getStateFlow<Int?>(KEY_MENIT, null)
     private val draftNominal = savedState.getStateFlow<String?>(KEY_NOMINAL, null)
     private val draftBiayaAdmin = savedState.getStateFlow<String?>(KEY_BIAYA_ADMIN, null)
     private val draftKeterangan = savedState.getStateFlow<String?>(KEY_KETERANGAN, null)
     val draft: StateFlow<String> = savedState.getStateFlow(KEY_DRAFT, "")
+    private val _menyimpan = MutableStateFlow(false)
+    private val _errorText = MutableStateFlow<String?>(null)
 
     private val walletFlow = ledger.observeAllWallets()
 
@@ -156,27 +172,41 @@ class TransactionSheetViewModel @Inject constructor(
         if (id == null) flowOf(emptyList()) else ledger.observeRecent(limit = 60)
     }
 
+    private val draftWallets = combine(draftWallet, draftWalletTujuan) { w, wt -> w to wt }
     private val draftAmounts = combine(draftNominal, draftBiayaAdmin, draftKeterangan) { n, b, k -> Triple(n, b, k) }
+    private val submitState = combine(_menyimpan, _errorText) { saving, error -> saving to error }
     private var openJob: Job? = null
     private var submitInFlight = false
 
     val state: StateFlow<TransactionSheetState> = combine(
         combine(transaction, walletFlow, recentFlow) { tx, wallets, recent -> Triple(tx, wallets, recent) },
-        combine(draftWallet, draftEpochDay, draftMenit, draft, draftAmounts) { w, d, m, c, (n, b, k) ->
-            Edits(w, d, m, c, n, b, k)
+        combine(draftWallets, draftEpochDay, draftMenit, draft, draftAmounts) { (w, wt), d, m, c, (n, b, k) ->
+            Edits(w, d, m, c, n, b, k, wt)
         },
-    ) { (tx, wallets, recent), edits ->
+        submitState,
+    ) { (tx, wallets, recent), edits, (menyimpan, errorText) ->
         if (tx == null) return@combine TransactionSheetState()
 
         val zone = time.zone()
         val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
-        val options = wallets
-            .filter { it.wallet.aktif || it.wallet.id == tx.walletId }
-            .filterNot { it.wallet.id == tx.walletTujuanId }
-            .map { WalletChoice(it.wallet.id, it.wallet.nama) }
-
+        val isTransfer = tx.jenis == Jenis.PINDAH_DOMPET
         val koreksi = tx.jenis.isKoreksi
         val effWallet = edits.wallet ?: tx.walletId
+        val effTujuan = if (isTransfer) (edits.walletTujuanId ?: tx.walletTujuanId) else null
+        val options = wallets
+            .filter { it.wallet.aktif || it.wallet.id == tx.walletId || it.wallet.id == effWallet }
+            .map { WalletChoice(it.wallet.id, it.wallet.nama) }
+        val walletTujuanOptions = if (isTransfer) {
+            wallets
+                .filter {
+                    (it.wallet.aktif || it.wallet.id == tx.walletTujuanId || it.wallet.id == effTujuan) &&
+                        it.wallet.id != effWallet
+                }
+                .map { WalletChoice(it.wallet.id, it.wallet.nama) }
+        } else {
+            emptyList()
+        }
+
         val effDate = edits.epochDay?.let { LocalDate.ofEpochDay(it) } ?: tanggalTersimpan(tx, zone)
         val effMenit = when (edits.menit) {
             MENIT_OTOMATIS -> LocalTime.now(time.clock).toSecondOfDay() / 60
@@ -186,7 +216,7 @@ class TransactionSheetViewModel @Inject constructor(
         val effBiayaText = edits.biayaAdmin ?: if (tx.biayaAdmin > 0L) tx.biayaAdmin.toString() else ""
         val effKeteranganDraft = edits.keterangan ?: tx.keterangan
         val nominalBisaDiedit = tx.sumber == Sumber.MANUAL && !koreksi
-        val keteranganBisaDiedit = tx.sumber == Sumber.MANUAL && !koreksi && tx.jenis != Jenis.PINDAH_DOMPET
+        val keteranganBisaDiedit = tx.sumber == Sumber.MANUAL && !koreksi
         val biayaBisaDiedit = !koreksi && effWallet != WalletIds.TUNAI
         val bisaSambungkanPindah = tx.jenis == Jenis.MASUK || tx.jenis == Jenis.KELUAR
 
@@ -236,6 +266,8 @@ class TransactionSheetViewModel @Inject constructor(
         val nominalValid = !nominalBisaDiedit || (effNominalText.toLongOrNull() ?: 0L) > 0L
         val keteranganValid = !keteranganBisaDiedit || effKeteranganDraft.isNotBlank()
 
+        val tujuanValid = !isTransfer || (!effTujuan.isNullOrBlank() && effTujuan != effWallet)
+
         val displayMillis = effDate
             .atTime(LocalTime.ofSecondOfDay(effMenit * 60L))
             .atZone(zone).toInstant().toEpochMilli()
@@ -256,17 +288,22 @@ class TransactionSheetViewModel @Inject constructor(
             kandidatPindah = kandidatPindah,
             jenis = tx.jenis,
             walletNama = walletNames[effWallet] ?: effWallet,
-            walletTujuanNama = tx.walletTujuanId?.let { walletNames[it] },
+            walletTujuanNama = effTujuan?.let { walletNames[it] ?: it },
             waktu = formatDateTime(displayMillis, zone) + (lagi?.let { " ($it)" } ?: ""),
             otomatis = tx.sumber == Sumber.OTOMATIS,
             sudahDiubah = tx.editedAt != null,
-            dapatDiubah = tx.sumber == Sumber.MANUAL && tx.jenis != Jenis.PINDAH_DOMPET && !koreksi,
+            dapatDiubah = tx.sumber == Sumber.MANUAL && !koreksi,
+            isTransfer = isTransfer,
             options = options,
+            walletTujuanOptions = walletTujuanOptions,
             dirty = dirty,
-            bisaSimpan = dirty && nominalValid && keteranganValid,
+            bisaSimpan = dirty && nominalValid && keteranganValid && tujuanValid && !menyimpan,
             draftWalletId = effWallet,
+            draftWalletTujuanId = effTujuan,
             draftEpochDay = effDate.toEpochDay(),
             draftMenit = effMenit,
+            menyimpan = menyimpan,
+            errorText = errorText,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -277,12 +314,14 @@ class TransactionSheetViewModel @Inject constructor(
     fun open(id: String) {
         openJob?.cancel()
         clearDrafts()
+        _errorText.value = null
         savedState[KEY_OPEN_ID] = id
         openJob = viewModelScope.launch {
             val tx = ledger.transaksi(id) ?: return@launch
             if (openId.value != id) return@launch
             val zone = time.zone()
             savedState[KEY_WALLET] = tx.walletId
+            savedState[KEY_WALLET_TUJUAN] = tx.walletTujuanId
             savedState[KEY_EPOCH_DAY] = tanggalTersimpan(tx, zone).toEpochDay()
             savedState[KEY_MENIT] = menitTersimpan(tx, zone)
             savedState[KEY_DRAFT] = tx.catatan.orEmpty()
@@ -293,26 +332,42 @@ class TransactionSheetViewModel @Inject constructor(
     }
 
     fun setNominal(raw: String) {
+        _errorText.value = null
         savedState[KEY_NOMINAL] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
     }
 
     fun setBiayaAdmin(raw: String) {
+        _errorText.value = null
         savedState[KEY_BIAYA_ADMIN] = raw.filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
     }
 
     fun setKeterangan(value: String) {
-        savedState[KEY_KETERANGAN] = value
+        _errorText.value = null
+        savedState[KEY_KETERANGAN] = value.take(MAX_KETERANGAN_LEN)
     }
 
     fun setCatatan(value: String) {
-        savedState[KEY_DRAFT] = value
+        _errorText.value = null
+        savedState[KEY_DRAFT] = value.take(MAX_CATATAN_LEN)
     }
 
     fun setWalletId(walletId: String) {
+        _errorText.value = null
+        val prevDari = savedState.get<String>(KEY_WALLET)
+        val prevTujuan = savedState.get<String>(KEY_WALLET_TUJUAN)
         savedState[KEY_WALLET] = walletId
+        if (state.value.isTransfer && walletId == prevTujuan && prevDari != null && prevDari != walletId) {
+            savedState[KEY_WALLET_TUJUAN] = prevDari
+        }
+    }
+
+    fun setWalletTujuan(id: String) {
+        _errorText.value = null
+        savedState[KEY_WALLET_TUJUAN] = id
     }
 
     fun setWaktu(date: LocalDate, menit: Int?) {
+        _errorText.value = null
         savedState[KEY_EPOCH_DAY] = date.toEpochDay()
         savedState[KEY_MENIT] = menit ?: MENIT_OTOMATIS
     }
@@ -323,6 +378,7 @@ class TransactionSheetViewModel @Inject constructor(
         val id = openId.value ?: return
         val date = savedState.get<Long>(KEY_EPOCH_DAY)?.let { LocalDate.ofEpochDay(it) } ?: return
         val wallet = savedState.get<String>(KEY_WALLET) ?: return
+        val walletTujuan = savedState.get<String>(KEY_WALLET_TUJUAN)
         val catatan = savedState.get<String>(KEY_DRAFT).orEmpty()
         val nominal = savedState.get<String>(KEY_NOMINAL)?.toLongOrNull()
         val biayaAdmin = savedState.get<String>(KEY_BIAYA_ADMIN)?.toLongOrNull() ?: 0L
@@ -330,10 +386,24 @@ class TransactionSheetViewModel @Inject constructor(
         val rawMenit = savedState.get<Int>(KEY_MENIT)
         val menit = rawMenit?.takeIf { it != MENIT_OTOMATIS }
         submitInFlight = true
+        _menyimpan.value = true
+        _errorText.value = null
         viewModelScope.launch {
             try {
-                val tx = ledger.transaksi(id) ?: return@launch
-                if (tx.sumber == Sumber.MANUAL && !tx.jenis.isKoreksi && (nominal == null || nominal <= 0L)) return@launch
+                val tx = ledger.transaksi(id)
+                if (tx == null) {
+                    _errorText.value = "Transaksi tidak ditemukan."
+                    return@launch
+                }
+                if (tx.sumber == Sumber.MANUAL && !tx.jenis.isKoreksi && (nominal == null || nominal <= 0L)) {
+                    _errorText.value = "Nominal harus lebih dari 0."
+                    return@launch
+                }
+                val effTujuan = if (tx.jenis == Jenis.PINDAH_DOMPET) {
+                    walletTujuan ?: tx.walletTujuanId
+                } else {
+                    null
+                }
                 val zone = time.zone()
                 val dateChanged = date != tanggalTersimpan(tx, zone)
                 val menitChanged = rawMenit != null && rawMenit != menitTersimpan(tx, zone)
@@ -358,9 +428,17 @@ class TransactionSheetViewModel @Inject constructor(
                     nominal = nominal,
                     biayaAdmin = biayaAdmin,
                     keterangan = keterangan,
+                    walletTujuanId = effTujuan,
                 )
                 close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                _errorText.value = e.message ?: "Periksa kembali data transaksi."
+            } catch (_: Exception) {
+                _errorText.value = "Gagal menyimpan perubahan. Coba lagi."
             } finally {
+                _menyimpan.value = false
                 submitInFlight = false
             }
         }
@@ -401,12 +479,14 @@ class TransactionSheetViewModel @Inject constructor(
     private fun close() {
         openJob?.cancel()
         savedState[KEY_OPEN_ID] = null
+        _errorText.value = null
         clearDrafts()
     }
 
     private fun clearDrafts() {
         savedState[KEY_DRAFT] = ""
         savedState[KEY_WALLET] = null
+        savedState[KEY_WALLET_TUJUAN] = null
         savedState[KEY_EPOCH_DAY] = null
         savedState[KEY_MENIT] = null
         savedState[KEY_NOMINAL] = null
@@ -416,9 +496,12 @@ class TransactionSheetViewModel @Inject constructor(
 
     private companion object {
         const val MAX_DIGITS = 12
+        const val MAX_KETERANGAN_LEN = 64
+        const val MAX_CATATAN_LEN = 240
         const val KEY_OPEN_ID = "openId"
         const val KEY_DRAFT = "catatanDraft"
         const val KEY_WALLET = "walletDraft"
+        const val KEY_WALLET_TUJUAN = "walletTujuanDraft"
         const val KEY_EPOCH_DAY = "dateDraft"
         const val KEY_MENIT = "menitDraft"
         const val KEY_NOMINAL = "nominalDraft"

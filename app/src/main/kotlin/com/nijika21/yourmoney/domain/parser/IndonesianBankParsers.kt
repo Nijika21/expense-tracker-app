@@ -40,13 +40,7 @@ abstract class StructuredIndonesianBankParser(
         val nominal = AmountNormalizer.parse(amountMatch.groupValues[1]) ?: return ParseOutcome.NotMine
         if (nominal <= 0L) return ParseOutcome.NotMine
 
-        val hasIn = inflowCue.containsMatchIn(combined)
-        val hasOut = outflowCue.containsMatchIn(combined)
-        val jenis = when {
-            hasIn && !hasOut -> Jenis.MASUK
-            hasOut && !hasIn -> Jenis.KELUAR
-            else -> return ParseOutcome.NotMine
-        }
+        val jenis = resolveDirection(raw.title, clean) ?: return ParseOutcome.NotMine
 
         val counterparty = extractCounterparty(clean, jenis) ?: defaultLabel
         val isTransfer = transferCue.containsMatchIn(combined)
@@ -64,6 +58,39 @@ abstract class StructuredIndonesianBankParser(
     }
 
     protected open fun parseSpecial(raw: RawNotification, clean: String, balance: Long?): ParseOutcome? = null
+
+    private fun resolveDirection(title: String?, cleanBody: String): Jenis? {
+        val coreBody = memoClause.replace(cleanBody, "").trim()
+        val titleText = title?.trim().orEmpty()
+        val coreCombined = listOfNotNull(
+            titleText.takeIf { it.isNotEmpty() },
+            coreBody.takeIf { it.isNotEmpty() },
+        ).joinToString(" ")
+
+        val hasIn = inflowCue.containsMatchIn(coreCombined)
+        val hasOut = outflowCue.containsMatchIn(coreCombined)
+        if (hasIn && !hasOut) return Jenis.MASUK
+        if (hasOut && !hasIn) return Jenis.KELUAR
+
+        val strongIn = strongInflowCue.containsMatchIn(coreCombined)
+        val strongOut = strongOutflowCue.containsMatchIn(coreCombined)
+        if (strongIn && !strongOut) return Jenis.MASUK
+        if (strongOut && !strongIn) return Jenis.KELUAR
+
+        if (titleText.isNotEmpty()) {
+            val titleIn = inflowCue.containsMatchIn(titleText)
+            val titleOut = outflowCue.containsMatchIn(titleText)
+            if (titleIn && !titleOut) return Jenis.MASUK
+            if (titleOut && !titleIn) return Jenis.KELUAR
+        }
+
+        val inFirst = inflowCue.find(coreBody)
+        val outFirst = outflowCue.find(coreBody)
+        if (inFirst != null && outFirst != null && inFirst.range.first != outFirst.range.first) {
+            return if (inFirst.range.first < outFirst.range.first) Jenis.MASUK else Jenis.KELUAR
+        }
+        return null
+    }
 
     private fun extractCounterparty(clean: String, jenis: Jenis): String? {
         val pattern = if (jenis == Jenis.MASUK) inCounterparty else outCounterparty
@@ -84,6 +111,18 @@ abstract class StructuredIndonesianBankParser(
         )
         val outflowCue = Regex(
             """\b(?:pembayaran|membayar|bayar|qris|transaksi\s+keluar|transfer\s+ke|kirim\s+ke|dikirim\s+ke|pembelian|dibebankan|penarikan|tarik\s+tunai|debet|debit|payment|spent|paid|transferred|\bDB\b)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val memoClause = Regex(
+            """\b(?:ket\.?|keterangan|berita|catatan|memo|notes?)\s*[:\-]\s*.*$""",
+            RegexOption.IGNORE_CASE,
+        )
+        val strongInflowCue = Regex(
+            """\b(?:uang\s+masuk|dana\s+masuk|transfer\s+masuk|kredit\s+masuk|masuk\s+ke\s+rekening|isi\s+saldo\s+berhasil|top[\s-]*up\s+berhasil|bunga\s+harian|kamu\s+menerima|anda\s+menerima|menerima\s+(?:transfer|uang|dana|pembayaran)|diterima\s+dari|received\s+from|credited\s+to)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val strongOutflowCue = Regex(
+            """\b(?:pembayaran\s+qris|transaksi\s+qris|pembayaran\s+berhasil|pembayaran\s+ke|transaksi\s+keluar|transfer\s+ke|kirim\s+ke|dikirim\s+ke|pembelian\s+di|penarikan\s+tunai|tarik\s+tunai|dibebankan|debited\s+from|paid\s+to)\b""",
             RegexOption.IGNORE_CASE,
         )
         val transferCue = Regex(

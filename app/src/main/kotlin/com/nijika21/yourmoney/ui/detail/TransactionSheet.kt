@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
-import com.nijika21.yourmoney.ui.cashentry.WalletChoice
 import com.nijika21.yourmoney.ui.components.BiayaFieldRow
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
 import com.nijika21.yourmoney.ui.components.CardGroup
@@ -82,6 +81,7 @@ fun TransactionSheetHost(
     onSambungkanPindah: (String, String) -> Unit,
     onCatatan: (String) -> Unit,
     onSetWallet: (String) -> Unit,
+    onSetWalletTujuan: (String) -> Unit = {},
     onSetWaktu: (LocalDate, Int?) -> Unit,
     onSimpanPerubahan: () -> Unit,
     onDismiss: () -> Unit,
@@ -92,6 +92,7 @@ fun TransactionSheetHost(
 
     var mintaBuang by remember { mutableStateOf(false) }
     var pilihDompet by remember { mutableStateOf(false) }
+    var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
     var pilihPasangan by remember { mutableStateOf(false) }
 
@@ -112,8 +113,9 @@ fun TransactionSheetHost(
     ModalBottomSheet(
         onDismissRequest = {
             when {
-                pilihDompet || pilihWaktu || pilihPasangan -> {
+                pilihDompet || pilihDompetTujuan || pilihWaktu || pilihPasangan -> {
                     pilihDompet = false
+                    pilihDompetTujuan = false
                     pilihWaktu = false
                     pilihPasangan = false
                 }
@@ -133,6 +135,7 @@ fun TransactionSheetHost(
             onSetKeterangan = onSetKeterangan,
             onCatatan = onCatatan,
             onPilihDompet = { pilihDompet = true },
+            onPilihDompetTujuan = { pilihDompetTujuan = true },
             onPilihWaktu = { pilihWaktu = true },
             onPilihPasangan = { pilihPasangan = true },
             onSimpanPerubahan = onSimpanPerubahan,
@@ -156,6 +159,18 @@ fun TransactionSheetHost(
                 pilihDompet = false
             },
             onDismiss = { pilihDompet = false },
+        )
+    }
+
+    if (pilihDompetTujuan) {
+        WalletPickerSheet(
+            wallets = state.walletTujuanOptions,
+            selectedId = state.draftWalletTujuanId,
+            onPick = {
+                onSetWalletTujuan(it)
+                pilihDompetTujuan = false
+            },
+            onDismiss = { pilihDompetTujuan = false },
         )
     }
 
@@ -192,6 +207,7 @@ fun TransactionDetail(
     onSetKeterangan: (String) -> Unit,
     onCatatan: (String) -> Unit,
     onPilihDompet: () -> Unit,
+    onPilihDompetTujuan: () -> Unit = {},
     onPilihWaktu: () -> Unit,
     onPilihPasangan: () -> Unit,
     onSimpanPerubahan: () -> Unit,
@@ -287,14 +303,19 @@ fun TransactionDetail(
         }
 
         CardGroup(shape = shapes.controlCompact) {
+            val walletLabel = if (state.jenis == Jenis.PINDAH_DOMPET) "Dari" else "Dompet"
             if (state.dapatDiubah) {
-                EditableFieldRow("Dompet", state.walletNama, onClick = onPilihDompet)
+                EditableFieldRow(walletLabel, state.walletNama, onClick = onPilihDompet)
             } else {
-                DetailRow("Dompet", state.walletNama)
+                DetailRow(walletLabel, state.walletNama)
             }
-            state.walletTujuanNama?.let {
+            state.walletTujuanNama?.let { tujuanNama ->
                 RowDivider()
-                DetailRow("Ke", it)
+                if (state.dapatDiubah && state.jenis == Jenis.PINDAH_DOMPET) {
+                    EditableFieldRow("Ke", tujuanNama, onClick = onPilihDompetTujuan)
+                } else {
+                    DetailRow("Ke", tujuanNama)
+                }
             }
             RowDivider()
             if (state.dapatDiubah) {
@@ -344,13 +365,21 @@ fun TransactionDetail(
                 .onFocusChanged { catatanFocused = it.isFocused },
         )
 
+        state.errorText?.let { err ->
+            Text(
+                text = err,
+                style = type.caption,
+                color = colors.danger,
+            )
+        }
+
         AnimatedVisibility(
             visible = state.dirty,
             enter = expandVertically() + fadeIn(tween(YourMoneyMotion.SHEET_SWAP_MS)),
             exit = shrinkVertically() + fadeOut(tween(180)),
         ) {
             PrimaryButton(
-                text = "Simpan",
+                text = if (state.menyimpan) "Menyimpan..." else "Simpan",
                 shape = shapes.controlCompact,
                 onClick = {
                     haptics.confirm()

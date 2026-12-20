@@ -464,6 +464,23 @@ object YourMoneyIcons {
             }
         }
     }
+
+    val Edit: ImageVector by lazy {
+        strokeIcon("Edit") {
+            strokePath {
+                moveTo(4f, 20f)
+                lineTo(5f, 15.5f)
+                lineTo(15.5f, 5f)
+                curveTo(16.3f, 4.2f, 17.6f, 4.2f, 18.4f, 5f)
+                lineTo(19f, 5.6f)
+                curveTo(19.8f, 6.4f, 19.8f, 7.7f, 19f, 8.5f)
+                lineTo(8.5f, 19f)
+                close()
+                moveTo(13.5f, 7f)
+                lineTo(17f, 10.5f)
+            }
+        }
+    }
 }
 
 @Composable

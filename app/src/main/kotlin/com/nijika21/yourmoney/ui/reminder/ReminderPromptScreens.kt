@@ -23,11 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.ui.components.CardGroup
 import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
@@ -218,12 +218,14 @@ fun KonfirmasiNolScreen(
     onYaTandaiNol: () -> Unit,
     onKembali: () -> Unit,
     modifier: Modifier = Modifier,
+    onTandaiTercatat: () -> Unit = {},
 ) {
     val colors = YourMoneyTheme.colors
     val type = YourMoneyTheme.typography
     val dimens = YourMoneyTheme.dimens
     val shapes = YourMoneyTheme.shapes
     val haptics = YourMoneyTheme.haptics
+    val hasCashExpense = state.cashKeluarActiveDayRaw > 0L
 
     Column(
         modifier = modifier
@@ -287,18 +289,44 @@ fun KonfirmasiNolScreen(
                 )
             }
 
+            if (hasCashExpense) {
+                Spacer(Modifier.height(dimens.gapM))
+                Text(
+                    text = "Sudah ada pengeluaran tunai ${Rupiah.format(state.cashKeluarActiveDayRaw)} di hari ini. Tidak bisa ditandai Rp 0.",
+                    style = type.caption,
+                    color = colors.warning,
+                )
+            }
+
             Spacer(Modifier.height(dimens.gapXl))
 
-            PrimaryButton(
-                text = "Catat pengeluaran",
-                onClick = onAdaSayaMauCatat,
-                shape = shapes.ctaLime,
-            )
+            if (hasCashExpense) {
+                PrimaryButton(
+                    text = "Tandai sudah tercatat",
+                    onClick = {
+                        haptics.confirm()
+                        onTandaiTercatat()
+                    },
+                    shape = shapes.ctaLime,
+                )
+                Spacer(Modifier.height(dimens.gapM))
+                TonalButton(
+                    text = "Catat pengeluaran",
+                    onClick = onAdaSayaMauCatat,
+                )
+            } else {
+                PrimaryButton(
+                    text = "Catat pengeluaran",
+                    onClick = onAdaSayaMauCatat,
+                    shape = shapes.ctaLime,
+                )
+            }
 
             Spacer(Modifier.height(dimens.gapM))
 
             TonalButton(
                 text = "Ya, Rp 0",
+                enabled = !hasCashExpense,
                 onClick = {
                     haptics.confirm()
                     onYaTandaiNol()

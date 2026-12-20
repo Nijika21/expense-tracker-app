@@ -27,6 +27,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,9 +36,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -54,6 +57,13 @@ enum class RiwayatPeriod(val label: String) {
     BULAN("Bulan"),
 }
 
+enum class RiwayatJenisFilter(val label: String, val queryValue: String) {
+    KELUAR("Keluar", "KELUAR"),
+    MASUK("Masuk", "MASUK"),
+    PINDAH("Pindah", "PINDAH_DOMPET"),
+    KOREKSI("Koreksi", "KOREKSI"),
+}
+
 sealed interface RiwayatListItem {
     data class DayHeader(val key: String, val label: String) : RiwayatListItem
     data class Row(val tx: TxRowUi, val dayKey: String) : RiwayatListItem
@@ -68,7 +78,7 @@ data class RiwayatUiState(
     val previousMonthIso: String = "",
     val query: String = "",
     val selectedWalletId: String? = null,
-    val selectedJenis: Jenis? = null,
+    val selectedJenis: RiwayatJenisFilter? = null,
     val sort: TransactionSort = TransactionSort.TERBARU,
     val wallets: List<WalletChoice> = emptyList(),
     val masuk: String = Rupiah.grouped(0),
@@ -86,7 +96,7 @@ private data class RiwayatQuery(
     val period: RiwayatPeriod,
     val offset: Int,
     val walletId: String?,
-    val jenis: Jenis?,
+    val jenis: RiwayatJenisFilter?,
     val sort: TransactionSort,
     val query: String,
 )
@@ -101,9 +111,28 @@ class RiwayatViewModel @Inject constructor(
     private val period = MutableStateFlow(RiwayatPeriod.BULAN)
     private val periodOffset = MutableStateFlow(0)
     private val selectedWalletId = MutableStateFlow<String?>(null)
-    private val selectedJenis = MutableStateFlow<Jenis?>(null)
+    private val selectedJenis = MutableStateFlow<RiwayatJenisFilter?>(null)
     private val sort = MutableStateFlow(TransactionSort.TERBARU)
     private val searchQuery = MutableStateFlow("")
+    private val dayRefresh = MutableStateFlow(0)
+
+    private val todayFlow: Flow<LocalDate> = flow {
+        while (true) {
+            val today = time.today()
+            val zone = time.zone()
+            emit(today)
+            val nextMidnightMillis = today.plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+            val waitMillis = (nextMidnightMillis - time.nowMillis() + 50L).coerceAtLeast(1_000L)
+            delay(waitMillis)
+        }
+    }
+
+    private val activeToday: Flow<LocalDate> = combine(todayFlow, dayRefresh) { _, _ ->
+        time.today()
+    }.distinctUntilChanged()
 
     @OptIn(FlowPreview::class)
     private val debouncedQuery = searchQuery.debounce(180)
@@ -134,8 +163,12 @@ class RiwayatViewModel @Inject constructor(
         .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val periodTransactions: Flow<List<Transaction>> = combine(period, periodOffset) { p, off ->
-        resolveBounds(p, off, time.today(), time.zone())
+    private val periodTransactions: Flow<List<Transaction>> = combine(
+        period,
+        periodOffset,
+        activeToday,
+    ) { p, off, today ->
+        resolveBounds(p, off, today, time.zone())
     }.flatMapLatest { bounds ->
         ledger.observeBetween(bounds.fromMillis, bounds.untilMillis)
     }
@@ -145,15 +178,22 @@ class RiwayatViewModel @Inject constructor(
         walletsFlow,
         periodTransactions,
         securityStore.dismissedBannerMonth,
-    ) { filter, wallets, txs, dismissedMonth ->
-        val today = time.today()
+        activeToday,
+    ) { filter, wallets, txs, dismissedMonth, today ->
         val zone = time.zone()
         val bounds = resolveBounds(filter.period, filter.offset, today, zone)
 
         val q = filter.query.trim()
         val filtered = txs.filter { tx ->
+            val jenisMatches = when (filter.jenis) {
+                null -> true
+                RiwayatJenisFilter.KELUAR -> tx.jenis == Jenis.KELUAR
+                RiwayatJenisFilter.MASUK -> tx.jenis == Jenis.MASUK
+                RiwayatJenisFilter.PINDAH -> tx.jenis == Jenis.PINDAH_DOMPET
+                RiwayatJenisFilter.KOREKSI -> tx.jenis == Jenis.KOREKSI_NAIK || tx.jenis == Jenis.KOREKSI_TURUN
+            }
             (filter.walletId == null || tx.walletId == filter.walletId || tx.walletTujuanId == filter.walletId) &&
-                (filter.jenis == null || tx.jenis == filter.jenis) &&
+                jenisMatches &&
                 (q.isEmpty() || tx.keterangan.contains(q, ignoreCase = true) ||
                     tx.catatan?.contains(q, ignoreCase = true) == true)
         }
@@ -226,10 +266,10 @@ class RiwayatViewModel @Inject constructor(
     val pagedItems: Flow<PagingData<RiwayatListItem>> = combine(
         filterFlow,
         walletNamesFlow,
-    ) { filter, walletNames ->
-        filter to walletNames
-    }.flatMapLatest { (filter, walletNames) ->
-        val today = time.today()
+        activeToday,
+    ) { filter, walletNames, today ->
+        Triple(filter, walletNames, today)
+    }.flatMapLatest { (filter, walletNames, today) ->
         val zone = time.zone()
         val bounds = resolveBounds(filter.period, filter.offset, today, zone)
         val byDate = filter.sort == TransactionSort.TERBARU || filter.sort == TransactionSort.TERLAMA
@@ -238,7 +278,7 @@ class RiwayatViewModel @Inject constructor(
             from = bounds.fromMillis,
             until = bounds.untilMillis,
             walletId = filter.walletId,
-            jenis = filter.jenis,
+            jenisFilter = filter.jenis?.queryValue,
             query = filter.query,
             sort = filter.sort,
         ).map { pagingData ->
@@ -307,8 +347,12 @@ class RiwayatViewModel @Inject constructor(
         selectedWalletId.value = if (walletId != null && selectedWalletId.value == walletId) null else walletId
     }
 
-    fun selectJenis(jenis: Jenis?) {
+    fun selectJenis(jenis: RiwayatJenisFilter?) {
         selectedJenis.value = if (jenis != null && selectedJenis.value == jenis) null else jenis
+    }
+
+    fun refreshOnResume() {
+        dayRefresh.update { it + 1 }
     }
 
     fun setSort(newSort: TransactionSort) {

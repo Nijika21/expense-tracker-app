@@ -1,5 +1,6 @@
 package com.nijika21.yourmoney.data.repository
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
@@ -33,6 +34,9 @@ import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
+import com.nijika21.yourmoney.platform.notification.ReminderNotifier
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -60,6 +64,7 @@ data class BackupPreview(
 /** Handles passphrase-encrypted `.ymbackup` export, inspection, and atomic Room restore. */
 @Singleton
 class BackupRepository @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val db: YourMoneyDatabase,
     private val walletDao: WalletDao,
     private val transactionDao: TransactionDao,
@@ -72,6 +77,7 @@ class BackupRepository @Inject constructor(
     private val captureGapDao: CaptureGapDao,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
+    private val reminderNotifier: ReminderNotifier,
     private val securityStore: SecurityStore,
     private val time: TimeProvider,
 ) {
@@ -144,6 +150,7 @@ class BackupRepository @Inject constructor(
                         repeatIntervalMinutes = reminder.repeatIntervalMinutes,
                         snoozePresetsMinutes = reminder.snoozePresetsMinutes,
                         blacklistedPackages = reminder.blacklistedPackages.sorted(),
+                        enabled = reminder.enabled,
                     ),
                     customParserRules = customParserRuleDao.all().map {
                         BackupParserRuleDto(
@@ -294,6 +301,8 @@ class BackupRepository @Inject constructor(
         }
 
         val r = payload.reminderSettings
+        ReminderForegroundService.stop(context)
+        reminderNotifier.cancel()
         reminderSettingsRepository.replaceAll(
             hour = r.hour,
             minute = r.minute,
@@ -301,9 +310,14 @@ class BackupRepository @Inject constructor(
             repeatIntervalMinutes = r.repeatIntervalMinutes,
             snoozePresetsMinutes = r.snoozePresetsMinutes,
             blacklistedPackages = r.blacklistedPackages.toSet(),
+            enabled = r.enabled,
         )
-        reminderScheduler.cancelSnoozeAndRepeat()
-        reminderScheduler.scheduleNextDaily(r.hour, r.minute)
+        if (r.enabled) {
+            reminderScheduler.cancelSnoozeAndRepeat()
+            reminderScheduler.scheduleNextDaily(r.hour, r.minute)
+        } else {
+            reminderScheduler.cancelAll()
+        }
     }
 
     private fun readBoundedBackupBytes(input: InputStream): ByteArray {

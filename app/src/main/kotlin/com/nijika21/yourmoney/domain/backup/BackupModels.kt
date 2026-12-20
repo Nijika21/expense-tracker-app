@@ -72,6 +72,7 @@ data class BackupReminderSettingsDto(
     val repeatIntervalMinutes: Int,
     val snoozePresetsMinutes: List<Int>,
     val blacklistedPackages: List<String>,
+    val enabled: Boolean = true,
 )
 
 @Serializable

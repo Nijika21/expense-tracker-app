@@ -17,6 +17,7 @@ import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderForegroundService
+import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.platform.usage.ForegroundAppMonitor
 import com.nijika21.yourmoney.ui.format.formatDate
 import com.nijika21.yourmoney.ui.format.formatHero
@@ -49,6 +50,7 @@ data class QueueDayUi(
 )
 
 data class ReminderPromptUiState(
+    val enabled: Boolean = true,
     val activeIsoDate: String = "",
     val isToday: Boolean = true,
     val activeDateLabel: String = "Hari ini",
@@ -57,6 +59,7 @@ data class ReminderPromptUiState(
     val reminderTime: String = "20:00",
     val snoozePresets: List<Int> = listOf(30, 60, 120),
     val cashKeluarActiveDay: String = Rupiah.grouped(0),
+    val cashKeluarActiveDayRaw: Long = 0L,
     val saldoTunai: String = formatHero(0),
     val queueRows: List<QueueDayUi> = emptyList(),
 )
@@ -139,14 +142,16 @@ class ReminderPromptViewModel @Inject constructor(
         }
 
         ReminderPromptUiState(
+            enabled = settings.enabled,
             activeIsoDate = activeDate.toString(),
             isToday = isToday,
             activeDateLabel = if (isToday) "Hari ini" else formatDate(activeDate),
-            pendingCount = pending.size,
+            pendingCount = if (settings.enabled) pending.size else 0,
             overdueBanner = overdueBanner,
-            reminderTime = settings.formattedTime,
+            reminderTime = if (settings.enabled) settings.formattedTime else "Nonaktif",
             snoozePresets = settings.snoozePresetsMinutes,
             cashKeluarActiveDay = Rupiah.grouped(cashKeluar),
+            cashKeluarActiveDayRaw = cashKeluar,
             saldoTunai = formatHero(tunaiSaldo),
             queueRows = queueRows,
         )
@@ -167,21 +172,41 @@ class ReminderPromptViewModel @Inject constructor(
         actionInFlight = true
         viewModelScope.launch {
             try {
+                if (reminderRepository.cashKeluarOn(date) > 0L) return@launch
                 reminderRepository.markNol(date)
-                val remaining = reminderRepository.pendingDays()
-                if (remaining.isEmpty()) {
-                    scheduler.cancelSnoozeAndRepeat()
-                    settingsRepository.setSnoozedUntil(0L)
-                    ReminderForegroundService.stop(context)
-                    selectedIsoDate.value = null
-                } else {
-                    selectedIsoDate.value = remaining.first().date
-                }
-                onFinished(remaining.isNotEmpty())
+                settlePendingAfterAnswer(onFinished)
             } finally {
                 actionInFlight = false
             }
         }
+    }
+
+    fun markTercatat(onFinished: (hasMorePending: Boolean) -> Unit) {
+        if (actionInFlight) return
+        val dateStr = uiState.value.activeIsoDate
+        val date = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: time.today()
+        actionInFlight = true
+        viewModelScope.launch {
+            try {
+                reminderRepository.markTercatat(date)
+                settlePendingAfterAnswer(onFinished)
+            } finally {
+                actionInFlight = false
+            }
+        }
+    }
+
+    private suspend fun settlePendingAfterAnswer(onFinished: (hasMorePending: Boolean) -> Unit) {
+        val remaining = reminderRepository.pendingDays()
+        if (remaining.isEmpty()) {
+            scheduler.cancelSnoozeAndRepeat()
+            settingsRepository.setSnoozedUntil(0L)
+            ReminderForegroundService.stop(context)
+            selectedIsoDate.value = null
+        } else {
+            selectedIsoDate.value = remaining.first().date
+        }
+        onFinished(remaining.isNotEmpty())
     }
 
     fun snooze(minutes: Int, onDone: () -> Unit) {
@@ -226,6 +251,7 @@ class ReminderSettingsViewModel @Inject constructor(
     private val settingsRepository: ReminderSettingsRepository,
     private val scheduler: ReminderScheduler,
     private val foregroundMonitor: ForegroundAppMonitor,
+    private val notifier: ReminderNotifier,
 ) : ViewModel() {
 
     private val permissionTick = MutableStateFlow(0)
@@ -279,10 +305,27 @@ class ReminderSettingsViewModel @Inject constructor(
         permissionTick.value = permissionTick.value + 1
     }
 
+    fun setEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setEnabled(enabled)
+            if (!enabled) {
+                scheduler.cancelAll()
+                settingsRepository.setSnoozedUntil(0L)
+                ReminderForegroundService.stop(context)
+                notifier.cancel()
+            } else {
+                val current = settingsRepository.current()
+                scheduler.scheduleNextDaily(current.hour, current.minute)
+            }
+        }
+    }
+
     fun setReminderTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             settingsRepository.setReminderTime(hour, minute)
-            scheduler.scheduleNextDaily(hour, minute)
+            if (settingsRepository.current().enabled) {
+                scheduler.scheduleNextDaily(hour, minute)
+            }
         }
     }
 
@@ -296,7 +339,11 @@ class ReminderSettingsViewModel @Inject constructor(
 
     fun setSnoozePreset(index: Int, minutes: Int) {
         viewModelScope.launch {
-            val updated = settingsRepository.current().snoozePresetsMinutes.toMutableList()
+            val current = settingsRepository.current()
+            if (current.snoozePresetsMinutes.filterIndexed { i, _ -> i != index }.contains(minutes)) {
+                return@launch
+            }
+            val updated = current.snoozePresetsMinutes.toMutableList()
             if (index in updated.indices) {
                 updated[index] = minutes
                 settingsRepository.setSnoozePresets(updated)
