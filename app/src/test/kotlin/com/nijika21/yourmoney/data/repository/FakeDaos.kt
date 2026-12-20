@@ -2,6 +2,8 @@ package com.nijika21.yourmoney.data.repository
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.nijika21.yourmoney.data.db.dao.BudgetDao
+import com.nijika21.yourmoney.data.db.dao.CategoryDao
 import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.PackageCount
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
@@ -9,7 +11,10 @@ import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.CategoryEntity
 import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
+import com.nijika21.yourmoney.data.db.entity.MerchantCategoryRuleEntity
+import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
@@ -196,6 +201,63 @@ class FakeTransactionDao : TransactionDao {
             editedAt = now,
         )
     }
+
+    override suspend fun updateCategory(id: String, categoryId: String?, now: Long) {
+        val row = rows[id] ?: return
+        rows[id] = row.copy(categoryId = categoryId, editedAt = now)
+    }
+
+    override suspend fun clearCategory(categoryId: String) {
+        rows.entries.forEach { (id, row) ->
+            if (row.categoryId == categoryId) {
+                rows[id] = row.copy(categoryId = null)
+            }
+        }
+    }
+
+    override suspend fun updateTalangan(
+        id: String,
+        talanganState: String?,
+        talanganRefId: String?,
+        groupId: String?,
+        now: Long,
+    ) {
+        val row = rows[id] ?: return
+        rows[id] = row.copy(
+            talanganState = talanganState,
+            talanganRefId = talanganRefId,
+            groupId = groupId ?: row.groupId,
+            editedAt = now,
+        )
+    }
+
+    override fun observeByTalanganState(state: String): Flow<List<TransactionEntity>> =
+        flowOf(
+            rows.values
+                .filter { it.deletedAt == null && it.talanganState == state }
+                .sortedByDescending { it.waktu },
+        )
+
+    override suspend fun openTalanganSince(sinceMillis: Long): List<TransactionEntity> =
+        rows.values
+            .filter {
+                it.deletedAt == null &&
+                    it.talanganState == "OPEN" &&
+                    it.jenis == "KELUAR" &&
+                    it.waktu >= sinceMillis
+            }
+            .sortedByDescending { it.waktu }
+
+    override suspend fun recentUnlinkedMasuk(sinceMillis: Long, limit: Int): List<TransactionEntity> =
+        rows.values
+            .filter {
+                it.deletedAt == null &&
+                    it.jenis == "MASUK" &&
+                    it.talanganState == null &&
+                    it.waktu >= sinceMillis
+            }
+            .sortedByDescending { it.waktu }
+            .take(limit)
 
     override suspend fun count(): Long = rows.size.toLong()
 
@@ -479,4 +541,86 @@ class FakeCustomParserRuleDao : CustomParserRuleDao {
     }
 
     override suspend fun deleteAll() = rules.clear()
+}
+
+class FakeCategoryDao : CategoryDao {
+    val categories = linkedMapOf<String, CategoryEntity>()
+    val rules = linkedMapOf<String, MerchantCategoryRuleEntity>()
+
+    private fun sortedCategories(): List<CategoryEntity> =
+        categories.values.sortedWith(compareBy<CategoryEntity> { it.urutan }.thenBy { it.nama })
+
+    override fun observeCategories(): Flow<List<CategoryEntity>> = flowOf(sortedCategories())
+
+    override suspend fun allCategories(): List<CategoryEntity> = sortedCategories()
+
+    override suspend fun insertCategoryIgnore(entity: CategoryEntity) {
+        categories.putIfAbsent(entity.id, entity)
+    }
+
+    override suspend fun insertCategoriesIgnore(entities: List<CategoryEntity>) {
+        entities.forEach { categories.putIfAbsent(it.id, it) }
+    }
+
+    override suspend fun upsertCategory(entity: CategoryEntity) {
+        categories[entity.id] = entity
+    }
+
+    override suspend fun deleteCategoryById(id: String) {
+        categories.remove(id)
+    }
+
+    override suspend fun deleteAllCategories() = categories.clear()
+
+    private fun sortedRules(): List<MerchantCategoryRuleEntity> =
+        rules.values.sortedByDescending { it.createdAt }
+
+    override fun observeRules(): Flow<List<MerchantCategoryRuleEntity>> = flowOf(sortedRules())
+
+    override suspend fun allRules(): List<MerchantCategoryRuleEntity> = sortedRules()
+
+    override suspend fun upsertRule(rule: MerchantCategoryRuleEntity) {
+        rules[rule.id] = rule
+    }
+
+    override suspend fun insertRules(rules: List<MerchantCategoryRuleEntity>) {
+        rules.forEach { this.rules[it.id] = it }
+    }
+
+    override suspend fun deleteRuleById(id: String) {
+        rules.remove(id)
+    }
+
+    override suspend fun deleteRulesByCategory(categoryId: String) {
+        rules.entries.removeAll { it.value.categoryId == categoryId }
+    }
+
+    override suspend fun deleteAllRules() = rules.clear()
+}
+
+class FakeBudgetDao : BudgetDao {
+    val budgets = linkedMapOf<String, MonthlyBudgetEntity>()
+
+    private fun sortedBudgets(): List<MonthlyBudgetEntity> =
+        budgets.values.sortedBy { it.id }
+
+    override fun observeAll(): Flow<List<MonthlyBudgetEntity>> = flowOf(sortedBudgets())
+
+    override suspend fun all(): List<MonthlyBudgetEntity> = sortedBudgets()
+
+    override suspend fun byId(id: String): MonthlyBudgetEntity? = budgets[id]
+
+    override suspend fun upsert(entity: MonthlyBudgetEntity) {
+        budgets[entity.id] = entity
+    }
+
+    override suspend fun insertAll(entities: List<MonthlyBudgetEntity>) {
+        entities.forEach { budgets[it.id] = it }
+    }
+
+    override suspend fun deleteById(id: String) {
+        budgets.remove(id)
+    }
+
+    override suspend fun deleteAll() = budgets.clear()
 }

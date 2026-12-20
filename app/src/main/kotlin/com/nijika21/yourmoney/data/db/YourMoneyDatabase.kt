@@ -2,7 +2,9 @@ package com.nijika21.yourmoney.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.nijika21.yourmoney.data.db.dao.BudgetDao
 import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
+import com.nijika21.yourmoney.data.db.dao.CategoryDao
 import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
@@ -12,9 +14,12 @@ import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.CaptureGapEntity
+import com.nijika21.yourmoney.data.db.entity.CategoryEntity
 import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.DailyCashStatusEntity
 import com.nijika21.yourmoney.data.db.entity.DiscoveredSourceEntity
+import com.nijika21.yourmoney.data.db.entity.MerchantCategoryRuleEntity
+import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.db.entity.RawNotificationEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
@@ -32,8 +37,11 @@ import com.nijika21.yourmoney.data.db.entity.WalletEntity
         DiscoveredSourceEntity::class,
         CustomParserRuleEntity::class,
         CaptureGapEntity::class,
+        CategoryEntity::class,
+        MerchantCategoryRuleEntity::class,
+        MonthlyBudgetEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class YourMoneyDatabase : RoomDatabase() {
@@ -46,6 +54,8 @@ abstract class YourMoneyDatabase : RoomDatabase() {
     abstract fun monthlySummaryDao(): MonthlySummaryDao
     abstract fun customParserRuleDao(): CustomParserRuleDao
     abstract fun captureGapDao(): CaptureGapDao
+    abstract fun categoryDao(): CategoryDao
+    abstract fun budgetDao(): BudgetDao
 
     companion object {
         const val NAME = "yourmoney.db"

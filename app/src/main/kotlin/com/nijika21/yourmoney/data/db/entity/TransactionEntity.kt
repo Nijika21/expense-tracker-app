@@ -8,6 +8,7 @@ import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.Transaction
 
 /**
@@ -35,6 +36,8 @@ import com.nijika21.yourmoney.domain.model.Transaction
         Index(value = ["matchState", "waktu"]),
         /** Serves `observeDuplicateQuestions` and the repair pass. */
         Index(value = ["dupState"]),
+        Index(value = ["categoryId"]),
+        Index(value = ["talanganState"]),
     ],
 )
 data class TransactionEntity(
@@ -55,6 +58,9 @@ data class TransactionEntity(
     val matchState: String? = null,
     val dupState: String? = null,
     val groupId: String? = null,
+    val categoryId: String? = null,
+    val talanganState: String? = null,
+    val talanganRefId: String? = null,
     val tanggalTransaksi: Long? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
@@ -84,6 +90,9 @@ fun TransactionEntity.toDomain(): Transaction = Transaction(
     matchState = matchState?.let { stored -> MatchState.entries.firstOrNull { it.name == stored } },
     dupState = dupState?.let { stored -> DupState.entries.firstOrNull { it.name == stored } },
     groupId = groupId,
+    categoryId = categoryId,
+    talanganState = talanganState?.let { stored -> TalanganState.entries.firstOrNull { it.name == stored } },
+    talanganRefId = talanganRefId,
     tanggalTransaksi = tanggalTransaksi,
     createdAt = createdAt,
     editedAt = editedAt,
@@ -107,6 +116,9 @@ fun Transaction.toEntity(): TransactionEntity = TransactionEntity(
     matchState = matchState?.name,
     dupState = dupState?.name,
     groupId = groupId,
+    categoryId = categoryId,
+    talanganState = talanganState?.name,
+    talanganRefId = talanganRefId,
     tanggalTransaksi = tanggalTransaksi,
     createdAt = createdAt,
     editedAt = editedAt,

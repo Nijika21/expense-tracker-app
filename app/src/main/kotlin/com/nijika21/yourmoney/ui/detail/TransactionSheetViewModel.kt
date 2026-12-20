@@ -3,9 +3,12 @@ package com.nijika21.yourmoney.ui.detail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
+import com.nijika21.yourmoney.domain.model.Category
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Sumber
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.money.Rupiah
@@ -71,6 +74,14 @@ data class TransactionSheetState(
     val isTransfer: Boolean = false,
     val options: List<WalletChoice> = emptyList(),
     val walletTujuanOptions: List<WalletChoice> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val categoryIdDraft: String? = null,
+    val categoryNama: String = "Tanpa kategori",
+    val categoryBisaDiedit: Boolean = false,
+    val saveMerchantRule: Boolean = false,
+    val talanganState: TalanganState? = null,
+    val talanganPersistedOpen: Boolean = false,
+    val talanganBisaDiedit: Boolean = false,
     val dirty: Boolean = false,
     val bisaSimpan: Boolean = false,
     val draftWalletId: String? = null,
@@ -92,6 +103,11 @@ data class Edits(
     val biayaAdmin: String? = null,
     val keterangan: String? = null,
     val walletTujuanId: String? = null,
+    val categoryId: String? = null,
+    val categoryChanged: Boolean = false,
+    val saveMerchantRule: Boolean = false,
+    val talanganOpen: Boolean? = null,
+    val talanganChanged: Boolean = false,
 )
 
 /** Returns the effective calendar date of [tx] (transcribed day for back-dated rows, else `waktu`). */
@@ -131,10 +147,22 @@ fun editsDirty(edits: Edits, tx: Transaction, zone: ZoneId): Boolean {
         effWallet != WalletIds.TUNAI &&
         edits.biayaAdmin != null &&
         (edits.biayaAdmin.toLongOrNull() ?: 0L) != tx.biayaAdmin
+    val categoryChanged = !koreksi &&
+        tx.jenis == Jenis.KELUAR &&
+        edits.categoryChanged &&
+        (edits.categoryId != tx.categoryId || (edits.saveMerchantRule && edits.categoryId != null))
+    val effTalangan = if (edits.talanganOpen == true) TalanganState.OPEN else null
+    val talanganChanged = !koreksi &&
+        tx.jenis == Jenis.KELUAR &&
+        tx.talanganState != TalanganState.SETTLED &&
+        edits.talanganChanged &&
+        effTalangan != tx.talanganState
     return nominalChanged ||
         biayaChanged ||
         keteranganChanged ||
         tujuanChanged ||
+        categoryChanged ||
+        talanganChanged ||
         (!koreksi && edits.wallet != null && edits.wallet != tx.walletId) ||
         dateChanged || menitChanged ||
         cleaned(edits.catatan) != tx.catatan
@@ -144,6 +172,7 @@ fun editsDirty(edits: Edits, tx: Transaction, zone: ZoneId): Boolean {
 @HiltViewModel
 class TransactionSheetViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val categoryRepository: CategoryRepository,
     private val time: TimeProvider,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -156,6 +185,11 @@ class TransactionSheetViewModel @Inject constructor(
     private val draftNominal = savedState.getStateFlow<String?>(KEY_NOMINAL, null)
     private val draftBiayaAdmin = savedState.getStateFlow<String?>(KEY_BIAYA_ADMIN, null)
     private val draftKeterangan = savedState.getStateFlow<String?>(KEY_KETERANGAN, null)
+    private val draftCategoryId = savedState.getStateFlow<String?>(KEY_CATEGORY_ID, null)
+    private val draftCategoryChanged = savedState.getStateFlow(KEY_CATEGORY_CHANGED, false)
+    private val draftSaveMerchantRule = savedState.getStateFlow(KEY_SAVE_MERCHANT_RULE, false)
+    private val draftTalanganOpen = savedState.getStateFlow<Boolean?>(KEY_TALANGAN_OPEN, null)
+    private val draftTalanganChanged = savedState.getStateFlow(KEY_TALANGAN_CHANGED, false)
     val draft: StateFlow<String> = savedState.getStateFlow(KEY_DRAFT, "")
     private val _menyimpan = MutableStateFlow(false)
     private val _errorText = MutableStateFlow<String?>(null)
@@ -172,19 +206,57 @@ class TransactionSheetViewModel @Inject constructor(
         if (id == null) flowOf(emptyList()) else ledger.observeRecent(limit = 60)
     }
 
+    private data class ExtraDrafts(
+        val categoryId: String?,
+        val categoryChanged: Boolean,
+        val saveMerchantRule: Boolean,
+        val talanganOpen: Boolean?,
+        val talanganChanged: Boolean,
+    )
+
     private val draftWallets = combine(draftWallet, draftWalletTujuan) { w, wt -> w to wt }
     private val draftAmounts = combine(draftNominal, draftBiayaAdmin, draftKeterangan) { n, b, k -> Triple(n, b, k) }
+    private val draftExtras = combine(
+        draftCategoryId,
+        draftCategoryChanged,
+        draftSaveMerchantRule,
+        draftTalanganOpen,
+        draftTalanganChanged,
+    ) { cid, cChanged, saveRule, tOpen, tChanged ->
+        ExtraDrafts(cid, cChanged, saveRule, tOpen, tChanged)
+    }
+    private val editsFlow = combine(
+        combine(draftWallets, draftEpochDay, draftMenit) { ww, d, m -> Triple(ww, d, m) },
+        draft,
+        draftAmounts,
+        draftExtras,
+    ) { (ww, d, m), c, (n, b, k), extras ->
+        Edits(
+            wallet = ww.first,
+            epochDay = d,
+            menit = m,
+            catatan = c,
+            nominal = n,
+            biayaAdmin = b,
+            keterangan = k,
+            walletTujuanId = ww.second,
+            categoryId = extras.categoryId,
+            categoryChanged = extras.categoryChanged,
+            saveMerchantRule = extras.saveMerchantRule,
+            talanganOpen = extras.talanganOpen,
+            talanganChanged = extras.talanganChanged,
+        )
+    }
     private val submitState = combine(_menyimpan, _errorText) { saving, error -> saving to error }
     private var openJob: Job? = null
     private var submitInFlight = false
 
     val state: StateFlow<TransactionSheetState> = combine(
-        combine(transaction, walletFlow, recentFlow) { tx, wallets, recent -> Triple(tx, wallets, recent) },
-        combine(draftWallets, draftEpochDay, draftMenit, draft, draftAmounts) { (w, wt), d, m, c, (n, b, k) ->
-            Edits(w, d, m, c, n, b, k, wt)
-        },
+        combine(transaction, walletFlow) { tx, wallets -> tx to wallets },
+        combine(recentFlow, categoryRepository.observeCategories()) { recent, categories -> recent to categories },
+        editsFlow,
         submitState,
-    ) { (tx, wallets, recent), edits, (menyimpan, errorText) ->
+    ) { (tx, wallets), (recent, categories), edits, (menyimpan, errorText) ->
         if (tx == null) return@combine TransactionSheetState()
 
         val zone = time.zone()
@@ -261,6 +333,17 @@ class TransactionSheetViewModel @Inject constructor(
             emptyList()
         }
 
+        val categoryBisaDiedit = !koreksi && tx.jenis == Jenis.KELUAR
+        val effCategoryId = if (categoryBisaDiedit && edits.categoryChanged) edits.categoryId else tx.categoryId
+        val categoryNama = effCategoryId?.let { id -> categories.firstOrNull { it.id == id }?.nama } ?: "Tanpa kategori"
+        val talanganBisaDiedit = !koreksi && tx.jenis == Jenis.KELUAR && tx.talanganState != TalanganState.SETTLED
+        val effTalanganState: TalanganState? = when {
+            tx.jenis != Jenis.KELUAR || koreksi -> null
+            tx.talanganState == TalanganState.SETTLED -> TalanganState.SETTLED
+            edits.talanganChanged -> if (edits.talanganOpen == true) TalanganState.OPEN else null
+            else -> tx.talanganState
+        }
+
         val draftsLoaded = edits.wallet != null
         val dirty = draftsLoaded && editsDirty(edits, tx, zone)
         val nominalValid = !nominalBisaDiedit || (effNominalText.toLongOrNull() ?: 0L) > 0L
@@ -296,6 +379,14 @@ class TransactionSheetViewModel @Inject constructor(
             isTransfer = isTransfer,
             options = options,
             walletTujuanOptions = walletTujuanOptions,
+            categories = categories,
+            categoryIdDraft = effCategoryId,
+            categoryNama = categoryNama,
+            categoryBisaDiedit = categoryBisaDiedit,
+            saveMerchantRule = categoryBisaDiedit && edits.saveMerchantRule && effCategoryId != null,
+            talanganState = effTalanganState,
+            talanganPersistedOpen = tx.talanganState == TalanganState.OPEN && effTalanganState == TalanganState.OPEN,
+            talanganBisaDiedit = talanganBisaDiedit,
             dirty = dirty,
             bisaSimpan = dirty && nominalValid && keteranganValid && tujuanValid && !menyimpan,
             draftWalletId = effWallet,
@@ -328,6 +419,11 @@ class TransactionSheetViewModel @Inject constructor(
             savedState[KEY_NOMINAL] = tx.nominal.toString()
             savedState[KEY_BIAYA_ADMIN] = if (tx.biayaAdmin > 0L) tx.biayaAdmin.toString() else ""
             savedState[KEY_KETERANGAN] = tx.keterangan
+            savedState[KEY_CATEGORY_ID] = tx.categoryId
+            savedState[KEY_CATEGORY_CHANGED] = false
+            savedState[KEY_SAVE_MERCHANT_RULE] = false
+            savedState[KEY_TALANGAN_OPEN] = tx.talanganState == TalanganState.OPEN
+            savedState[KEY_TALANGAN_CHANGED] = false
         }
     }
 
@@ -372,6 +468,21 @@ class TransactionSheetViewModel @Inject constructor(
         savedState[KEY_MENIT] = menit ?: MENIT_OTOMATIS
     }
 
+    fun setCategory(id: String?, saveRuleForMerchant: Boolean = false) {
+        _errorText.value = null
+        savedState[KEY_CATEGORY_ID] = id
+        savedState[KEY_CATEGORY_CHANGED] = true
+        savedState[KEY_SAVE_MERCHANT_RULE] = id != null && saveRuleForMerchant
+    }
+
+    fun toggleTalangan() {
+        val current = state.value
+        if (!current.talanganBisaDiedit) return
+        _errorText.value = null
+        savedState[KEY_TALANGAN_OPEN] = current.talanganState != TalanganState.OPEN
+        savedState[KEY_TALANGAN_CHANGED] = true
+    }
+
     /** Commits edited fields; preserves original `waktu`/`tanggalTransaksi` unless date or time changed. */
     fun simpanPerubahan() {
         if (submitInFlight) return
@@ -383,6 +494,11 @@ class TransactionSheetViewModel @Inject constructor(
         val nominal = savedState.get<String>(KEY_NOMINAL)?.toLongOrNull()
         val biayaAdmin = savedState.get<String>(KEY_BIAYA_ADMIN)?.toLongOrNull() ?: 0L
         val keterangan = savedState.get<String>(KEY_KETERANGAN)
+        val catId = savedState.get<String>(KEY_CATEGORY_ID)
+        val catChanged = savedState.get<Boolean>(KEY_CATEGORY_CHANGED) ?: false
+        val saveMerchantRule = savedState.get<Boolean>(KEY_SAVE_MERCHANT_RULE) ?: false
+        val talOpen = savedState.get<Boolean>(KEY_TALANGAN_OPEN)
+        val talChanged = savedState.get<Boolean>(KEY_TALANGAN_CHANGED) ?: false
         val rawMenit = savedState.get<Int>(KEY_MENIT)
         val menit = rawMenit?.takeIf { it != MENIT_OTOMATIS }
         submitInFlight = true
@@ -419,6 +535,18 @@ class TransactionSheetViewModel @Inject constructor(
                 } else {
                     tx.waktu to tx.tanggalTransaksi
                 }
+                val canEditCategory = !tx.jenis.isKoreksi && tx.jenis == Jenis.KELUAR
+                val canEditTalangan = !tx.jenis.isKoreksi &&
+                    tx.jenis == Jenis.KELUAR &&
+                    tx.talanganState != TalanganState.SETTLED
+                val effCategoryId = if (canEditCategory && catChanged) catId else tx.categoryId
+                val shouldUpdateCategory = canEditCategory && catChanged && effCategoryId != tx.categoryId
+                val effTalanganState = if (canEditTalangan && talChanged) {
+                    if (talOpen == true) TalanganState.OPEN else null
+                } else {
+                    tx.talanganState
+                }
+                val shouldUpdateTalangan = canEditTalangan && talChanged && effTalanganState != tx.talanganState
                 ledger.updateUserEdits(
                     id = id,
                     walletId = wallet,
@@ -429,7 +557,21 @@ class TransactionSheetViewModel @Inject constructor(
                     biayaAdmin = biayaAdmin,
                     keterangan = keterangan,
                     walletTujuanId = effTujuan,
+                    categoryId = effCategoryId,
+                    updateCategory = shouldUpdateCategory,
+                    talanganState = effTalanganState,
+                    updateTalangan = shouldUpdateTalangan,
                 )
+                val effKet = (
+                    if (tx.sumber == Sumber.MANUAL && !tx.jenis.isKoreksi && !keterangan.isNullOrBlank()) {
+                        keterangan
+                    } else {
+                        tx.keterangan
+                    }
+                    ).trim()
+                if (canEditCategory && saveMerchantRule && effCategoryId != null && effKet.length >= 2) {
+                    runCatching { categoryRepository.addMerchantRule(effKet, effCategoryId) }
+                }
                 close()
             } catch (e: CancellationException) {
                 throw e
@@ -492,6 +634,11 @@ class TransactionSheetViewModel @Inject constructor(
         savedState[KEY_NOMINAL] = null
         savedState[KEY_BIAYA_ADMIN] = null
         savedState[KEY_KETERANGAN] = null
+        savedState[KEY_CATEGORY_ID] = null
+        savedState[KEY_CATEGORY_CHANGED] = false
+        savedState[KEY_SAVE_MERCHANT_RULE] = false
+        savedState[KEY_TALANGAN_OPEN] = null
+        savedState[KEY_TALANGAN_CHANGED] = false
     }
 
     private companion object {
@@ -507,5 +654,10 @@ class TransactionSheetViewModel @Inject constructor(
         const val KEY_NOMINAL = "nominalDraft"
         const val KEY_BIAYA_ADMIN = "biayaAdminDraft"
         const val KEY_KETERANGAN = "keteranganDraft"
+        const val KEY_CATEGORY_ID = "categoryDraft"
+        const val KEY_CATEGORY_CHANGED = "categoryChanged"
+        const val KEY_SAVE_MERCHANT_RULE = "saveMerchantRule"
+        const val KEY_TALANGAN_OPEN = "talanganOpen"
+        const val KEY_TALANGAN_CHANGED = "talanganChanged"
     }
 }

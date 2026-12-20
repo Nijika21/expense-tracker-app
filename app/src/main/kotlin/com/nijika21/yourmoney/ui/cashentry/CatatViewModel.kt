@@ -4,10 +4,14 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ReminderRepository
 import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
+import com.nijika21.yourmoney.domain.ledger.CategoryAutoTagger
+import com.nijika21.yourmoney.domain.model.Category
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.domain.model.WalletJenis
 import com.nijika21.yourmoney.domain.time.TimeProvider
@@ -70,6 +74,11 @@ data class CatatUiState(
     val wallets: List<WalletChoice> = emptyList(),
     val walletId: String? = null,
     val walletTujuanId: String? = null,
+    val categories: List<Category> = emptyList(),
+    val selectedCategoryId: String? = null,
+    val selectedCategoryName: String = "Otomatis",
+    val isAutoCategory: Boolean = false,
+    val isTalangan: Boolean = false,
     val menyimpan: Boolean = false,
     val errorText: String? = null,
 ) {
@@ -90,6 +99,7 @@ data class CatatUiState(
 class CatatViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val ledger: LedgerRepository,
+    private val categoryRepository: CategoryRepository,
     private val reminderRepository: ReminderRepository,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
@@ -106,6 +116,9 @@ class CatatViewModel @Inject constructor(
     private val waktuMenit = savedState.getStateFlow<Int?>(KEY_WAKTU_MENIT, null)
     private val walletId = savedState.getStateFlow<String?>(KEY_WALLET, null)
     private val walletTujuanId = savedState.getStateFlow<String?>(KEY_WALLET_TUJUAN, null)
+    private val selectedCategoryId = savedState.getStateFlow<String?>(KEY_CATEGORY_ID, null)
+    private val categoryManual = savedState.getStateFlow(KEY_CATEGORY_MANUAL, false)
+    private val talangan = savedState.getStateFlow(KEY_TALANGAN, false)
     private val menyimpan = savedState.getStateFlow(KEY_MENYIMPAN, false)
     private val unmatchedSourceId = savedState.getStateFlow(KEY_UNMATCHED_ID, "")
     private val _error = MutableStateFlow<String?>(null)
@@ -165,6 +178,9 @@ class CatatViewModel @Inject constructor(
         val waktuMenit: Int?,
         val walletId: String?,
         val walletTujuanId: String?,
+        val categoryId: String?,
+        val categoryManual: Boolean,
+        val talangan: Boolean,
     )
 
     private data class TextFields(val jenis: String, val keterangan: String, val catatan: String)
@@ -174,13 +190,16 @@ class CatatViewModel @Inject constructor(
         combine(jenis, keterangan, catatan) { j, k, c -> TextFields(j, k, c) },
     ) { a, t -> a to t }
 
+    private val categoryMeta = combine(selectedCategoryId, categoryManual, talangan) { cid, manual, tal ->
+        Triple(cid, manual, tal)
+    }
+
     private val draft: Flow<Draft> = combine(
         amountAndText,
-        tanggalEpochDay,
-        waktuMenit,
-        walletId,
-        walletTujuanId,
-    ) { (a, t), tanggal, waktu, wallet, walletTujuan ->
+        combine(tanggalEpochDay, waktuMenit) { t, w -> t to w },
+        combine(walletId, walletTujuanId) { w, wt -> w to wt },
+        categoryMeta,
+    ) { (a, t), (tanggal, waktu), (wallet, walletTujuan), (cid, manual, tal) ->
         Draft(
             nominal = a.first,
             biayaAdmin = a.second,
@@ -191,16 +210,27 @@ class CatatViewModel @Inject constructor(
             waktuMenit = waktu,
             walletId = wallet,
             walletTujuanId = walletTujuan,
+            categoryId = cid,
+            categoryManual = manual,
+            talangan = tal,
         )
+    }
+
+    private val categoryData = combine(
+        categoryRepository.observeCategories(),
+        categoryRepository.observeRules(),
+    ) { cats, rules -> cats to rules }
+
+    private val submitAndPref = combine(menyimpan, _error, startNonTunaiRequested) { saving, error, preferNonTunai ->
+        Triple(saving, error, preferNonTunai)
     }
 
     val uiState: StateFlow<CatatUiState> = combine(
         ledger.observeWallets(),
         draft,
-        menyimpan,
-        _error,
-        startNonTunaiRequested,
-    ) { wallets, form, saving, error, preferNonTunai ->
+        categoryData,
+        submitAndPref,
+    ) { wallets, form, (categories, rules), (saving, error, preferNonTunai) ->
         val tanggal = LocalDate.ofEpochDay(form.tanggalEpochDay)
         val jenis = Jenis.valueOf(form.jenis)
         val jamHari = if (form.tanggalEpochDay == time.today().toEpochDay()) "Hari ini" else formatDate(tanggal)
@@ -219,11 +249,40 @@ class CatatViewModel @Inject constructor(
                     ?: wallets.firstOrNull()?.wallet?.id
             }
         val validTujuanId = form.walletTujuanId?.takeIf { it in activeIds && it != resolvedWalletId }
+        val resolvedJenis = if (wallets.size < 2 && jenis == Jenis.PINDAH_DOMPET) Jenis.KELUAR else jenis
+        val validCategoryIds = categories.mapTo(HashSet()) { it.id }
+        val autoCategoryId = if (!form.categoryManual && resolvedJenis == Jenis.KELUAR) {
+            CategoryAutoTagger.resolveCategory(
+                jenis = resolvedJenis,
+                keterangan = form.keterangan,
+                catatan = form.catatan.ifBlank { null },
+                userRules = rules,
+                validCategoryIds = validCategoryIds.ifEmpty { null },
+            )
+        } else {
+            null
+        }
+        val effectiveCategoryId = if (resolvedJenis != Jenis.KELUAR) {
+            null
+        } else if (form.categoryManual) {
+            form.categoryId?.takeIf { validCategoryIds.isEmpty() || it in validCategoryIds }
+        } else {
+            autoCategoryId
+        }
+        val isAutoCategory = resolvedJenis == Jenis.KELUAR && !form.categoryManual && autoCategoryId != null
+        val matchedCategoryName = effectiveCategoryId?.let { id ->
+            categories.firstOrNull { it.id == id }?.nama
+        }
+        val selectedCategoryName = when {
+            matchedCategoryName != null -> matchedCategoryName
+            !form.categoryManual -> "Otomatis"
+            else -> "Tanpa kategori"
+        }
 
         CatatUiState(
             nominalText = form.nominal,
             biayaAdminText = form.biayaAdmin,
-            jenis = if (wallets.size < 2 && jenis == Jenis.PINDAH_DOMPET) Jenis.KELUAR else jenis,
+            jenis = resolvedJenis,
             keterangan = form.keterangan,
             catatan = form.catatan,
             tanggalEpochDay = form.tanggalEpochDay,
@@ -232,6 +291,11 @@ class CatatViewModel @Inject constructor(
             wallets = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             walletId = resolvedWalletId,
             walletTujuanId = validTujuanId,
+            categories = categories,
+            selectedCategoryId = effectiveCategoryId,
+            selectedCategoryName = selectedCategoryName,
+            isAutoCategory = isAutoCategory,
+            isTalangan = resolvedJenis == Jenis.KELUAR && form.talangan,
             menyimpan = saving,
             errorText = error,
         )
@@ -290,6 +354,17 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_WALLET_TUJUAN] = id
     }
 
+    fun setCategory(id: String?) {
+        _error.value = null
+        savedState[KEY_CATEGORY_MANUAL] = true
+        savedState[KEY_CATEGORY_ID] = id
+    }
+
+    fun setTalangan(enabled: Boolean) {
+        _error.value = null
+        savedState[KEY_TALANGAN] = enabled
+    }
+
     fun simpan() {
         if (menyimpan.value) return
         val state = uiState.value
@@ -320,8 +395,13 @@ class CatatViewModel @Inject constructor(
                     tanggalTransaksi = jadwal.tanggalTransaksi,
                     walletTujuanId = state.walletTujuanId.takeIf { state.jenis == Jenis.PINDAH_DOMPET },
                     biayaAdmin = state.biayaAdminText.toLongOrNull() ?: 0L,
+                    categoryId = if (state.jenis == Jenis.KELUAR) state.selectedCategoryId else null,
+                    talanganState = if (state.jenis == Jenis.KELUAR && state.isTalangan) TalanganState.OPEN else null,
                 )
-            }.onSuccess {
+            }.onSuccess { savedTx ->
+                if (state.jenis == Jenis.MASUK) {
+                    runCatching { ledger.tryAutoOffsetTalangan(savedTx) }
+                }
                 unmatchedSourceId.value.takeIf { it.isNotBlank() }?.let { orphanId ->
                     runCatching { ledger.hapus(orphanId) }
                 }
@@ -360,6 +440,9 @@ class CatatViewModel @Inject constructor(
         savedState[KEY_WAKTU_MENIT] = null
         savedState[KEY_WALLET] = null
         savedState[KEY_WALLET_TUJUAN] = null
+        savedState[KEY_CATEGORY_ID] = null
+        savedState[KEY_CATEGORY_MANUAL] = false
+        savedState[KEY_TALANGAN] = false
         savedState[KEY_UNMATCHED_ID] = ""
         savedState[KEY_UNMATCHED_SEEDED] = false
     }
@@ -377,6 +460,9 @@ class CatatViewModel @Inject constructor(
         const val KEY_WAKTU_MENIT = "waktuMenit"
         const val KEY_WALLET = "walletId"
         const val KEY_WALLET_TUJUAN = "walletTujuanId"
+        const val KEY_CATEGORY_ID = "categoryId"
+        const val KEY_CATEGORY_MANUAL = "categoryManual"
+        const val KEY_TALANGAN = "isTalangan"
         const val KEY_MENYIMPAN = "menyimpan"
         const val KEY_UNMATCHED_ID = "unmatchedId"
         const val KEY_UNMATCHED_SEEDED = "unmatchedSeeded"

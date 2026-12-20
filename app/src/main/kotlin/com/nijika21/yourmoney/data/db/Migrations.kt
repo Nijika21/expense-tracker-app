@@ -132,3 +132,49 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("ALTER TABLE wallet ADD COLUMN reportedBalanceAt INTEGER DEFAULT NULL")
     }
 }
+
+/** 6 → 7: add optional category/talangan columns, category/merchant rule tables, and monthly budgets. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN categoryId TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN talanganState TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `transaction` ADD COLUMN talanganRefId TEXT DEFAULT NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_transaction_categoryId ON `transaction` (categoryId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_transaction_talanganState ON `transaction` (talanganState)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS category (
+                id TEXT NOT NULL PRIMARY KEY,
+                nama TEXT NOT NULL,
+                urutan INTEGER NOT NULL,
+                isBuiltIn INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS merchant_category_rule (
+                id TEXT NOT NULL PRIMARY KEY,
+                keyword TEXT NOT NULL,
+                categoryId TEXT NOT NULL,
+                isBuiltIn INTEGER NOT NULL DEFAULT 0,
+                createdAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_merchant_category_rule_categoryId " +
+                "ON merchant_category_rule (categoryId)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS monthly_budget (
+                id TEXT NOT NULL PRIMARY KEY,
+                categoryId TEXT,
+                limitAmount INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
+}

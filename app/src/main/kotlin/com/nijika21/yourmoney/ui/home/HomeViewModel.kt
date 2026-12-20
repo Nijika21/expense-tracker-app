@@ -2,13 +2,17 @@ package com.nijika21.yourmoney.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nijika21.yourmoney.data.repository.BudgetRepository
 import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
 import com.nijika21.yourmoney.data.repository.CaptureRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.domain.capture.SourceRegistry
+import com.nijika21.yourmoney.domain.ledger.BudgetCalculator
+import com.nijika21.yourmoney.domain.ledger.BudgetHealth
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.MonthlyBudget
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.Transaction
@@ -18,6 +22,7 @@ import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.domain.parser.GenericFallbackExtractor
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.domain.time.dayWindow
+import com.nijika21.yourmoney.domain.time.monthWindow
 import com.nijika21.yourmoney.platform.apps.InstalledWalletDetector
 import com.nijika21.yourmoney.ui.cashentry.WalletChoice
 import com.nijika21.yourmoney.ui.components.TxRowUi
@@ -46,6 +51,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import javax.inject.Inject
 
 data class DuplicateTwinUi(
@@ -85,6 +91,12 @@ data class HomeUiState(
     val pendingReviews: List<ReviewNotificationUi> = emptyList(),
     val activeWalletChoices: List<WalletChoice> = emptyList(),
     val detectedNewApp: DetectedNewAppUi? = null,
+    val safeToSpendLabel: String? = null,
+    val safeToSpendHealth: BudgetHealth = BudgetHealth.HEALTHY,
+    val safeToSpendDetail: String? = null,
+    val openTalanganCount: Int = 0,
+    val openTalanganTotal: String? = null,
+    val budgetSummaryLabel: String = "Atur",
     val loading: Boolean = true,
 ) {
     val hariKosong: Boolean
@@ -97,6 +109,7 @@ data class HomeUiState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val ledger: LedgerRepository,
+    private val budgetRepository: BudgetRepository,
     private val parsing: ParsingRepository,
     private val capture: CaptureRepository,
     private val captureHealth: CaptureHealthRepository,
@@ -144,11 +157,23 @@ class HomeViewModel @Inject constructor(
         ledger.observeHome(window.from, window.until)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val monthTransactions: Flow<List<Transaction>> = activeToday.flatMapLatest { date ->
+        val window = time.monthWindow(date)
+        ledger.observeBetween(window.from, window.until)
+    }
+
     private data class HomeExtras(
         val today: LocalDate,
         val unrecognized: List<RawNotification>,
         val installed: Set<String>,
         val dismissed: Set<String>,
+    )
+
+    private data class PlanningExtras(
+        val monthTransactions: List<Transaction>,
+        val budgets: List<MonthlyBudget>,
+        val openTalangan: List<Transaction>,
     )
 
     private val extrasFlow = combine(
@@ -160,13 +185,22 @@ class HomeViewModel @Inject constructor(
         HomeExtras(today, raws, installed, dismissed)
     }
 
+    private val planningFlow: Flow<PlanningExtras> = combine(
+        monthTransactions,
+        budgetRepository.observeBudgets(),
+        ledger.observeOpenTalangan(),
+    ) { monthTxs, budgets, openTalangan ->
+        PlanningExtras(monthTxs, budgets, openTalangan)
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         ledger.observeAllWallets(),
         homeTransactions,
         ledger.observeDuplicateQuestions(),
         ledger.observeUnmatched(),
-        extrasFlow,
-    ) { allWallets, transaksi, duplicates, unmatched, (today, unrecognized, installed, dismissed) ->
+        combine(extrasFlow, planningFlow) { extras, planning -> extras to planning },
+    ) { allWallets, transaksi, duplicates, unmatched, (extras, planning) ->
+        val (today, unrecognized, installed, dismissed) = extras
         val wallets = allWallets.filter { it.wallet.aktif }
         val zone = time.zone()
         val now = time.nowMillis()
@@ -307,6 +341,29 @@ class HomeViewModel @Inject constructor(
                 )
             }
 
+        val budgetSummary = BudgetCalculator.calculate(
+            yearMonth = YearMonth.from(today),
+            today = today,
+            monthTransactions = planning.monthTransactions,
+            budgets = planning.budgets,
+        )
+        val safePerDay = budgetSummary.safeToSpendPerDay
+        val safeToSpendLabel = safePerDay?.let {
+            if (it < 0L) "Melebihi budget" else "${Rupiah.format(it)}/hari"
+        }
+        val safeToSpendDetail = safePerDay?.let { "Sisa ${budgetSummary.remainingDays} hari" }
+        val budgetSummaryLabel = if (budgetSummary.globalLimit != null) {
+            "${budgetSummary.usedPercent}%"
+        } else {
+            "Atur"
+        }
+        val openTalanganCount = planning.openTalangan.size
+        val openTalanganTotal = if (openTalanganCount > 0) {
+            Rupiah.format(planning.openTalangan.sumOf { it.nominal })
+        } else {
+            null
+        }
+
         HomeUiState(
             hariLabel = formatDay(dayMillis, zone).replaceFirstChar { it.uppercase() },
             totalSaldo = formatHero(totalRaw),
@@ -339,6 +396,12 @@ class HomeViewModel @Inject constructor(
             pendingReviews = pendingReviews,
             activeWalletChoices = wallets.map { WalletChoice(it.wallet.id, it.wallet.nama) },
             detectedNewApp = detectedNewApp,
+            safeToSpendLabel = safeToSpendLabel,
+            safeToSpendHealth = budgetSummary.health,
+            safeToSpendDetail = safeToSpendDetail,
+            openTalanganCount = openTalanganCount,
+            openTalanganTotal = openTalanganTotal,
+            budgetSummaryLabel = budgetSummaryLabel,
             loading = false,
         )
     }.stateIn(

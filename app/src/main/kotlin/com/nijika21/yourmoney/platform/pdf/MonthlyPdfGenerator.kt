@@ -38,10 +38,11 @@ class MonthlyPdfGenerator @Inject constructor(
         transactions: List<Transaction>,
         walletNames: Map<String, String>,
         zone: ZoneId,
+        categoryNames: Map<String, String> = emptyMap(),
     ): Uri {
         val doc = PdfDocument()
         try {
-            renderPages(doc, summary, transactions.filterNot { it.isDeleted }, walletNames, zone)
+            renderPages(doc, summary, transactions.filterNot { it.isDeleted }, walletNames, zone, categoryNames)
             val fileName = "${summary.yearMonth}.pdf"
             return saveToDocuments(doc, fileName)
         } finally {
@@ -55,6 +56,7 @@ class MonthlyPdfGenerator @Inject constructor(
         transactions: List<Transaction>,
         walletNames: Map<String, String>,
         zone: ZoneId,
+        categoryNames: Map<String, String>,
     ) {
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(18, 22, 31)
@@ -172,6 +174,46 @@ class MonthlyPdfGenerator @Inject constructor(
         }
         y += 10f
 
+        fun finishAndStartNewPage() {
+            canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
+            doc.finishPage(page)
+            pageNumber++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create())
+            canvas = page.canvas
+            y = MARGIN
+        }
+
+        if (summary.categoryBreakdown.isNotEmpty()) {
+            val catMetaX = MARGIN + 260f
+            val catNameMaxW = catMetaX - MARGIN - 12f
+            val catMetaMaxW = 110f
+
+            fun drawCategoryHeader() {
+                canvas.drawText("PENGELUARAN PER KATEGORI", MARGIN, y, headingPaint)
+                y += 10f
+                canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, linePaint)
+                y += 14f
+            }
+
+            if (y + 40f > PAGE_H - MARGIN - 24f) {
+                finishAndStartNewPage()
+            }
+            drawCategoryHeader()
+            for (item in summary.categoryBreakdown) {
+                if (y + 16f > PAGE_H - MARGIN - 24f) {
+                    finishAndStartNewPage()
+                    drawCategoryHeader()
+                }
+                val label = item.categoryId?.let { categoryNames[it] } ?: "Tanpa kategori"
+                val meta = "${item.sharePercent}% (${item.count}x)"
+                canvas.drawText(ellipsize(label, bodyPaint, catNameMaxW), MARGIN, y, bodyPaint)
+                canvas.drawText(ellipsize(meta, mutedPaint, catMetaMaxW), catMetaX, y, mutedPaint)
+                canvas.drawText(Rupiah.format(item.total), PAGE_W - MARGIN, y, amountPaint)
+                y += 15f
+            }
+            y += 12f
+        }
+
         val descX = MARGIN + 96f
         val walletX = MARGIN + 306f
         val descMaxW = walletX - descX - 8f
@@ -192,10 +234,17 @@ class MonthlyPdfGenerator @Inject constructor(
         }
 
         if (transactions.isEmpty()) {
+            if (y + 32f > PAGE_H - MARGIN - 24f) {
+                finishAndStartNewPage()
+            }
             canvas.drawText("Daftar Transaksi", MARGIN, y, headingPaint)
             y += 16f
             canvas.drawText("Belum ada transaksi pada bulan ini.", MARGIN, y, mutedPaint)
         } else {
+            val firstRowHeight = if (transactions.first().catatan.isNullOrBlank()) 16f else 26f
+            if (y + 46f + firstRowHeight > PAGE_H - MARGIN - 24f) {
+                finishAndStartNewPage()
+            }
             drawTableHeader()
             for (tx in transactions) {
                 val note = tx.catatan
@@ -205,12 +254,7 @@ class MonthlyPdfGenerator @Inject constructor(
                     ?.takeIf { it.isNotEmpty() }
                 val rowHeight = if (note != null) 26f else 16f
                 if (y + rowHeight > PAGE_H - MARGIN - 24f) {
-                    canvas.drawText("Halaman $pageNumber", PAGE_W - MARGIN, PAGE_H - 22f, amountPaint)
-                    doc.finishPage(page)
-                    pageNumber++
-                    page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create())
-                    canvas = page.canvas
-                    y = MARGIN
+                    finishAndStartNewPage()
                     drawTableHeader()
                 }
                 val txZoned = Instant.ofEpochMilli(tx.waktu).atZone(zone)

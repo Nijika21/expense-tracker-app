@@ -1,8 +1,9 @@
 package com.nijika21.yourmoney.domain.ledger
 
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.Transaction
 
-/** Headline period totals; transfers stay neutral (except admin fee) and corrections stay separate. */
+/** Headline period totals; transfers, corrections, and Talangan principal stay separate. */
 data class PeriodTotals(
     val masuk: Long,
     val keluar: Long,
@@ -21,10 +22,17 @@ data class PeriodTotals(
                 counted++
                 when {
                     tx.jenis.countsAsMasuk -> {
-                        masuk += tx.nominal
+                        if (tx.talanganState != TalanganState.SETTLED) {
+                            masuk += tx.nominal
+                        }
                         if (tx.biayaAdmin > 0L) keluar += tx.biayaAdmin
                     }
-                    tx.jenis.countsAsKeluar -> keluar += tx.nominal + tx.biayaAdmin
+                    tx.jenis.countsAsKeluar -> {
+                        if (tx.talanganState == null) {
+                            keluar += tx.nominal
+                        }
+                        if (tx.biayaAdmin > 0L) keluar += tx.biayaAdmin
+                    }
                     tx.jenis.isKoreksi -> koreksi += tx.jenis.effectOnSource(tx.nominal)
                     else -> if (tx.biayaAdmin > 0L) keluar += tx.biayaAdmin
                 }

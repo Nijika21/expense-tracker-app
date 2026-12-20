@@ -42,7 +42,6 @@ import com.nijika21.yourmoney.ui.components.CollapsingLargeTitle
 import com.nijika21.yourmoney.ui.components.CollapsingScreenScaffold
 import com.nijika21.yourmoney.ui.components.RowDivider
 import com.nijika21.yourmoney.ui.components.SectionHeader
-import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rememberCollapseSource
 import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.format.formatDateTime
@@ -74,6 +73,13 @@ fun LainnyaScreen(
     onOpenParserRules: () -> Unit,
     onReplayTutorial: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    budgetSummaryLabel: String = "Atur",
+    openTalanganCount: Int = 0,
+    autoBackupLabel: String = "Nonaktif",
+    onOpenBudget: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
+    onOpenTalangan: () -> Unit = {},
+    onOpenAutoBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
@@ -138,6 +144,36 @@ fun LainnyaScreen(
                         title = "Cek tunai hari ini",
                         shape = shapes.cardBottom,
                         onClick = onOpenReminderPrompt,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(dimens.gapL))
+
+            Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                SectionHeader("Perencanaan")
+                CardGroup(bordered = false) {
+                    MenuRow(
+                        icon = YourMoneyIcons.PieChart,
+                        title = "Budget bulanan",
+                        value = budgetSummaryLabel,
+                        shape = shapes.cardTop,
+                        onClick = onOpenBudget,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.Tag,
+                        title = "Kategori & aturan",
+                        shape = RectangleShape,
+                        onClick = onOpenCategories,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.ArrowSwap,
+                        title = "Talangan",
+                        badgeCount = openTalanganCount,
+                        shape = shapes.cardBottom,
+                        onClick = onOpenTalangan,
                     )
                 }
             }
@@ -241,6 +277,14 @@ fun LainnyaScreen(
                         value = backupSubtitle,
                         shape = RectangleShape,
                         onClick = onOpenExportBackup,
+                    )
+                    RowDivider()
+                    MenuRow(
+                        icon = YourMoneyIcons.CalendarClock,
+                        title = "Backup otomatis",
+                        value = autoBackupLabel,
+                        shape = RectangleShape,
+                        onClick = onOpenAutoBackup,
                     )
                     RowDivider()
                     MenuRow(

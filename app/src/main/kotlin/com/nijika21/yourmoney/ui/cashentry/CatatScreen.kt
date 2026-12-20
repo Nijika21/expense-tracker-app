@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +29,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,8 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.model.Category
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.WalletIds
 import com.nijika21.yourmoney.ui.components.BiayaFieldRow
@@ -76,6 +79,7 @@ import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.SlidingTrack
 import com.nijika21.yourmoney.ui.components.WalletPickerSheet
 import com.nijika21.yourmoney.ui.components.pressable
+import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
@@ -97,6 +101,8 @@ fun CatatScreen(
     onSimpan: () -> Unit,
     onBatal: () -> Unit,
     onBuangDraft: () -> Unit,
+    onCategory: (String?) -> Unit = {},
+    onTalangan: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -113,6 +119,7 @@ fun CatatScreen(
     var pilihDompet by remember { mutableStateOf(false) }
     var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihTanggal by remember { mutableStateOf(false) }
+    var pickCategory by remember { mutableStateOf(false) }
     var catatanFocused by remember { mutableStateOf(false) }
     val keteranganFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
@@ -308,6 +315,48 @@ fun CatatScreen(
                         focusRequester = keteranganFocusRequester,
                     )
                     AnimatedVisibility(
+                        visible = state.jenis == Jenis.KELUAR,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        Column {
+                            RowDivider()
+                            EditableFieldRow(
+                                label = "Kategori",
+                                value = if (state.isAutoCategory) "${state.selectedCategoryName} · Otomatis" else state.selectedCategoryName,
+                                onClick = { pickCategory = true },
+                            )
+                            RowDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = dimens.rowMinHeight)
+                                    .rowPressable { onTalangan(!state.isTalangan) }
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Tandai talangan",
+                                    style = type.label,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = state.isTalangan,
+                                    onCheckedChange = null,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = colors.accentLimeInk,
+                                        checkedTrackColor = colors.accentLime,
+                                        checkedBorderColor = Color.Transparent,
+                                        uncheckedThumbColor = colors.textSecondary,
+                                        uncheckedTrackColor = colors.surface,
+                                        uncheckedBorderColor = colors.borderStrong,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    AnimatedVisibility(
                         visible = nonTunai || (pindah && state.walletId != WalletIds.TUNAI),
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
@@ -393,6 +442,93 @@ fun CatatScreen(
             },
             onDismiss = { pilihTanggal = false },
         )
+    }
+
+    if (pickCategory) {
+        CategoryPickerSheet(
+            categories = state.categories,
+            selectedId = state.selectedCategoryId,
+            onPick = { id ->
+                onCategory(id)
+                pickCategory = false
+            },
+            onDismiss = { pickCategory = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryPickerSheet(
+    categories: List<Category>,
+    selectedId: String?,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = shapes.sheet,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimens.screenPadding)
+                .navigationBarsPadding(),
+        ) {
+            Text("Kategori", style = type.screenTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(dimens.gapM))
+            CategoryPickerRow(
+                nama = "Tanpa kategori",
+                selected = selectedId == null,
+                onClick = { onPick(null) },
+            )
+            categories.forEach { category ->
+                CategoryPickerRow(
+                    nama = category.nama,
+                    selected = category.id == selectedId,
+                    onClick = { onPick(category.id) },
+                )
+            }
+            Spacer(Modifier.height(dimens.gapL))
+        }
+    }
+}
+
+@Composable
+private fun CategoryPickerRow(
+    nama: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onClick)
+            .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = nama,
+            style = YourMoneyTheme.typography.rowTitle,
+            color = if (selected) colors.accentLime else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            YmIcon(YourMoneyIcons.Check, tint = colors.accentLime, size = 20.dp)
+        }
     }
 }
 

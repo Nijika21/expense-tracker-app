@@ -8,8 +8,11 @@ import com.nijika21.yourmoney.data.db.MIGRATION_2_3
 import com.nijika21.yourmoney.data.db.MIGRATION_3_4
 import com.nijika21.yourmoney.data.db.MIGRATION_4_5
 import com.nijika21.yourmoney.data.db.MIGRATION_5_6
+import com.nijika21.yourmoney.data.db.MIGRATION_6_7
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
+import com.nijika21.yourmoney.data.db.dao.BudgetDao
 import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
+import com.nijika21.yourmoney.data.db.dao.CategoryDao
 import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
@@ -46,7 +49,7 @@ object DatabaseModule {
         val passphrase = keyProvider.passphrase()
         return Room.databaseBuilder(context, YourMoneyDatabase::class.java, YourMoneyDatabase.NAME)
             .openHelperFactory(SupportOpenHelperFactory(passphrase))
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             // No fallbackToDestructiveMigration, ever. This database is the
             // only copy of the ledger; a migration bug must fail loudly rather
             // than silently wipe it.
@@ -82,4 +85,12 @@ object DatabaseModule {
     @Provides
     fun provideCaptureGapDao(db: YourMoneyDatabase): CaptureGapDao =
         db.captureGapDao()
+
+    @Provides
+    fun provideCategoryDao(db: YourMoneyDatabase): CategoryDao =
+        db.categoryDao()
+
+    @Provides
+    fun provideBudgetDao(db: YourMoneyDatabase): BudgetDao =
+        db.budgetDao()
 }

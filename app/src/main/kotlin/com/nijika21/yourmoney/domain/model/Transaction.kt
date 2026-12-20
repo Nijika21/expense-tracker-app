@@ -16,6 +16,12 @@ enum class DupState {
     DUPLIKAT,
 }
 
+/** Shared-expense ("talangan") lifecycle state (`null` = regular transaction). */
+enum class TalanganState {
+    OPEN,
+    SETTLED,
+}
+
 /** Single ledger transaction; [nominal] and [biayaAdmin] are non-negative whole rupiah. */
 data class Transaction(
     val id: String,
@@ -34,6 +40,9 @@ data class Transaction(
     val matchState: MatchState? = null,
     val dupState: DupState? = null,
     val groupId: String? = null,
+    val categoryId: String? = null,
+    val talanganState: TalanganState? = null,
+    val talanganRefId: String? = null,
     /** Epoch day the money actually moved when different from the log day. */
     val tanggalTransaksi: Long? = null,
     val createdAt: Long,

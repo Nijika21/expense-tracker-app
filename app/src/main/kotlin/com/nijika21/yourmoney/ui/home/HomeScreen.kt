@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.nijika21.yourmoney.domain.ledger.BudgetHealth
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.RawNotification
 import com.nijika21.yourmoney.domain.money.Rupiah
@@ -79,6 +80,8 @@ fun HomeScreen(
     onDismissDetectedWallet: (String) -> Unit = {},
     onConfirmReview: (RawNotification, String, Jenis, String?, Long, Long, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onIgnoreReview: (RawNotification, Boolean) -> Unit = { _, _ -> },
+    onOpenBudget: () -> Unit = {},
+    onOpenTalangan: () -> Unit = {},
     focusSpotlightHero: Boolean = false,
     bottomBarClearance: Dp = 88.dp,
     modifier: Modifier = Modifier,
@@ -148,6 +151,10 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
+            val openTalanganTotal = state.openTalanganTotal?.takeIf { state.openTalanganCount > 0 }
+            val hasSafeToSpend = state.safeToSpendLabel != null
+            val hasOpenTalangan = openTalanganTotal != null
+
             item(key = "hero") {
                 Spacer(Modifier.height(dimens.gapS))
                 Column(
@@ -195,7 +202,104 @@ fun HomeScreen(
                         Text("Koreksi $it", style = type.rowMeta, color = colors.koreksi)
                     }
                 }
-                Spacer(Modifier.height(dimens.gapL))
+                Spacer(Modifier.height(if (hasSafeToSpend || hasOpenTalangan) dimens.gapM else dimens.gapL))
+            }
+
+            state.safeToSpendLabel?.let { safeLabel ->
+                item(key = "safeToSpend") {
+                    val safeColor = when (state.safeToSpendHealth) {
+                        BudgetHealth.HEALTHY -> colors.masuk
+                        BudgetHealth.CAUTION -> colors.warning
+                        BudgetHealth.OVER -> colors.keluar
+                    }
+                    CardGroup(bordered = false) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.touchTarget)
+                                .rowPressable(shape = shapes.card, onClick = onOpenBudget)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Aman hari ini",
+                                    style = type.rowMeta,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                )
+                                state.safeToSpendDetail?.let { detail ->
+                                    Text(
+                                        text = " · $detail",
+                                        style = type.rowMeta,
+                                        color = colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(dimens.gapM))
+                            Text(
+                                text = safeLabel,
+                                style = type.bodyMoney,
+                                color = safeColor,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Spacer(Modifier.width(dimens.gapXs))
+                            YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
+                        }
+                    }
+                    Spacer(Modifier.height(if (hasOpenTalangan) dimens.gapM else dimens.gapL))
+                }
+            }
+
+            openTalanganTotal?.let { total ->
+                item(key = "openTalangan") {
+                    CardGroup(bordered = false) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable(shape = shapes.card, onClick = onOpenTalangan)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                            ) {
+                                Text(
+                                    text = "Talangan belum lunas",
+                                    style = type.rowTitle,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${state.openTalanganCount} transaksi",
+                                    style = type.caption,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.width(dimens.gapM))
+                            Text(
+                                text = total,
+                                style = type.bodyMoney,
+                                color = colors.warning,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Spacer(Modifier.width(dimens.gapS))
+                            YmIcon(YourMoneyIcons.ChevronRight, tint = colors.textMuted, size = 16.dp)
+                        }
+                    }
+                    Spacer(Modifier.height(dimens.gapL))
+                }
             }
 
             state.detectedNewApp?.let { app ->

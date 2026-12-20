@@ -147,6 +147,24 @@ interface TransactionDao {
         now: Long,
     )
 
+    @Query("UPDATE `transaction` SET categoryId = :categoryId, editedAt = :now WHERE id = :id")
+    suspend fun updateCategory(id: String, categoryId: String?, now: Long)
+
+    @Query("UPDATE `transaction` SET categoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearCategory(categoryId: String)
+
+    @Query("UPDATE `transaction` SET talanganState = :talanganState, talanganRefId = :talanganRefId, groupId = COALESCE(:groupId, groupId), editedAt = :now WHERE id = :id")
+    suspend fun updateTalangan(id: String, talanganState: String?, talanganRefId: String?, groupId: String?, now: Long)
+
+    @Query("SELECT * FROM `transaction` WHERE deletedAt IS NULL AND talanganState = :state ORDER BY waktu DESC")
+    fun observeByTalanganState(state: String): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM `transaction` WHERE deletedAt IS NULL AND talanganState = 'OPEN' AND jenis = 'KELUAR' AND waktu >= :sinceMillis ORDER BY waktu DESC")
+    suspend fun openTalanganSince(sinceMillis: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM `transaction` WHERE deletedAt IS NULL AND jenis = 'MASUK' AND talanganState IS NULL AND waktu >= :sinceMillis ORDER BY waktu DESC LIMIT :limit")
+    suspend fun recentUnlinkedMasuk(sinceMillis: Long, limit: Int = 50): List<TransactionEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM `transaction` WHERE rawNotificationId = :rawId)")
     suspend fun existsForRaw(rawId: String): Boolean
 

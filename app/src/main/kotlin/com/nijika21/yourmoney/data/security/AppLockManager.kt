@@ -6,6 +6,7 @@ import com.nijika21.yourmoney.data.db.YourMoneyDatabase
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.backup.AutoBackupScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ class AppLockManager @Inject constructor(
     private val database: YourMoneyDatabase,
     private val reminderSettings: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
+    private val autoBackupStore: AutoBackupStore,
+    private val autoBackupScheduler: AutoBackupScheduler,
 ) {
     private val _gateState = MutableStateFlow<AppGateState>(AppGateState.Loading)
     val gateState: StateFlow<AppGateState> = _gateState.asStateFlow()
@@ -151,6 +154,8 @@ class AppLockManager @Inject constructor(
     suspend fun emergencyWipeAllData() = withContext(Dispatchers.IO) {
         runCatching { reminderScheduler.cancelAll() }
         runCatching { reminderSettings.resetToDefaults() }
+        runCatching { autoBackupScheduler.cancel() }
+        runCatching { autoBackupStore.clearAll() }
         securityStore.wipeAll()
         runCatching { database.close() }
         runCatching { context.deleteDatabase(YourMoneyDatabase.NAME) }

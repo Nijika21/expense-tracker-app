@@ -3,7 +3,9 @@ package com.nijika21.yourmoney.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import com.nijika21.yourmoney.data.db.YourMoneyDatabase
+import com.nijika21.yourmoney.data.db.dao.BudgetDao
 import com.nijika21.yourmoney.data.db.dao.CaptureGapDao
+import com.nijika21.yourmoney.data.db.dao.CategoryDao
 import com.nijika21.yourmoney.data.db.dao.CustomParserRuleDao
 import com.nijika21.yourmoney.data.db.dao.DailyCashStatusDao
 import com.nijika21.yourmoney.data.db.dao.DiscoveredSourceDao
@@ -12,15 +14,22 @@ import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.db.dao.ReconcileDao
 import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletDao
+import com.nijika21.yourmoney.data.db.entity.CategoryEntity
 import com.nijika21.yourmoney.data.db.entity.CustomParserRuleEntity
 import com.nijika21.yourmoney.data.db.entity.DailyCashStatusEntity
+import com.nijika21.yourmoney.data.db.entity.MerchantCategoryRuleEntity
+import com.nijika21.yourmoney.data.db.entity.MonthlyBudgetEntity
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
 import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.WalletEntity
+import com.nijika21.yourmoney.data.db.entity.toEntity
 import com.nijika21.yourmoney.data.security.SecurityStore
+import com.nijika21.yourmoney.domain.backup.BackupBudgetDto
 import com.nijika21.yourmoney.domain.backup.BackupCashStatusDto
+import com.nijika21.yourmoney.domain.backup.BackupCategoryDto
 import com.nijika21.yourmoney.domain.backup.BackupCrypto
+import com.nijika21.yourmoney.domain.backup.BackupMerchantCategoryRuleDto
 import com.nijika21.yourmoney.domain.backup.BackupMonthlySummaryDto
 import com.nijika21.yourmoney.domain.backup.BackupParserRuleDto
 import com.nijika21.yourmoney.domain.backup.BackupPayload
@@ -29,6 +38,7 @@ import com.nijika21.yourmoney.domain.backup.BackupReminderSettingsDto
 import com.nijika21.yourmoney.domain.backup.BackupTransactionDto
 import com.nijika21.yourmoney.domain.backup.BackupWalletDto
 import com.nijika21.yourmoney.domain.model.CashDayStatus
+import com.nijika21.yourmoney.domain.model.CategoryCatalog
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.Sumber
 import com.nijika21.yourmoney.domain.model.WalletJenis
@@ -75,6 +85,8 @@ class BackupRepository @Inject constructor(
     private val discoveredSourceDao: DiscoveredSourceDao,
     private val customParserRuleDao: CustomParserRuleDao,
     private val captureGapDao: CaptureGapDao,
+    private val categoryDao: CategoryDao,
+    private val budgetDao: BudgetDao,
     private val reminderSettingsRepository: ReminderSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val reminderNotifier: ReminderNotifier,
@@ -83,12 +95,14 @@ class BackupRepository @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun exportEncrypted(output: OutputStream, passphrase: String): BackupStats =
+    /** Builds an encrypted `.ymbackup` byte blob without updating the last-backup timestamp. */
+    suspend fun buildEncryptedBytes(passphrase: String): Pair<ByteArray, BackupStats> =
         withContext(Dispatchers.IO) {
             val now = time.nowMillis()
             val reminder = reminderSettingsRepository.current()
             val payload = db.withTransaction {
                 BackupPayload(
+                    schemaVersion = 7,
                     exportedAtMillis = now,
                     wallets = walletDao.all().map {
                         BackupWalletDto(
@@ -120,6 +134,9 @@ class BackupRepository @Inject constructor(
                             matchState = it.matchState,
                             dupState = it.dupState,
                             groupId = it.groupId,
+                            categoryId = it.categoryId,
+                            talanganState = it.talanganState,
+                            talanganRefId = it.talanganRefId,
                             tanggalTransaksi = it.tanggalTransaksi,
                             createdAt = it.createdAt,
                             editedAt = it.editedAt,
@@ -163,6 +180,31 @@ class BackupRepository @Inject constructor(
                             createdAt = it.createdAt,
                         )
                     },
+                    categories = categoryDao.allCategories().map {
+                        BackupCategoryDto(
+                            id = it.id,
+                            nama = it.nama,
+                            urutan = it.urutan,
+                            isBuiltIn = it.isBuiltIn,
+                        )
+                    },
+                    merchantCategoryRules = categoryDao.allRules().map {
+                        BackupMerchantCategoryRuleDto(
+                            id = it.id,
+                            keyword = it.keyword,
+                            categoryId = it.categoryId,
+                            isBuiltIn = it.isBuiltIn,
+                            createdAt = it.createdAt,
+                        )
+                    },
+                    budgets = budgetDao.all().map {
+                        BackupBudgetDto(
+                            id = it.id,
+                            categoryId = it.categoryId,
+                            limitAmount = it.limitAmount,
+                            updatedAt = it.updatedAt,
+                        )
+                    },
                 )
             }
 
@@ -172,15 +214,21 @@ class BackupRepository @Inject constructor(
             } finally {
                 Arrays.fill(plain, 0)
             }
-            output.write(encrypted)
-            output.flush()
-            securityStore.setLastBackupAtMillis(now)
-
-            BackupStats(
+            val stats = BackupStats(
                 walletCount = payload.wallets.size,
                 transactionCount = payload.transactions.count { it.deletedAt == null },
                 exportedAtMillis = now,
             )
+            encrypted to stats
+        }
+
+    suspend fun exportEncrypted(output: OutputStream, passphrase: String): BackupStats =
+        withContext(Dispatchers.IO) {
+            val (encrypted, stats) = buildEncryptedBytes(passphrase)
+            output.write(encrypted)
+            output.flush()
+            securityStore.setLastBackupAtMillis(stats.exportedAtMillis)
+            stats
         }
 
     /** Decrypts and strictly validates a backup file without touching the live database. */
@@ -219,6 +267,9 @@ class BackupRepository @Inject constructor(
             captureGapDao.deleteAll()
             dailyCashStatusDao.deleteAll()
             monthlySummaryDao.deleteAll()
+            budgetDao.deleteAll()
+            categoryDao.deleteAllRules()
+            categoryDao.deleteAllCategories()
             walletDao.deleteAll()
 
             walletDao.insertAll(
@@ -235,6 +286,45 @@ class BackupRepository @Inject constructor(
                     )
                 },
             )
+            // Seed built-in categories when restoring legacy backups that predate schema v7.
+            val categoriesToInsert = if (payload.categories.isEmpty()) {
+                CategoryCatalog.builtInCategories.map { it.toEntity() }
+            } else {
+                payload.categories.map {
+                    CategoryEntity(
+                        id = it.id,
+                        nama = it.nama,
+                        urutan = it.urutan,
+                        isBuiltIn = it.isBuiltIn,
+                    )
+                }
+            }
+            categoryDao.insertCategoriesIgnore(categoriesToInsert)
+            if (payload.merchantCategoryRules.isNotEmpty()) {
+                categoryDao.insertRules(
+                    payload.merchantCategoryRules.map {
+                        MerchantCategoryRuleEntity(
+                            id = it.id,
+                            keyword = it.keyword,
+                            categoryId = it.categoryId,
+                            isBuiltIn = it.isBuiltIn,
+                            createdAt = it.createdAt,
+                        )
+                    },
+                )
+            }
+            if (payload.budgets.isNotEmpty()) {
+                budgetDao.insertAll(
+                    payload.budgets.map {
+                        MonthlyBudgetEntity(
+                            id = it.id,
+                            categoryId = it.categoryId,
+                            limitAmount = it.limitAmount,
+                            updatedAt = it.updatedAt,
+                        )
+                    },
+                )
+            }
             transactionDao.insertAll(
                 payload.transactions.map {
                     TransactionEntity(
@@ -254,6 +344,9 @@ class BackupRepository @Inject constructor(
                         matchState = it.matchState,
                         dupState = it.dupState,
                         groupId = it.groupId,
+                        categoryId = it.categoryId,
+                        talanganState = it.talanganState,
+                        talanganRefId = it.talanganRefId,
                         tanggalTransaksi = it.tanggalTransaksi,
                         createdAt = it.createdAt,
                         editedAt = it.editedAt,
@@ -383,6 +476,35 @@ class BackupRepository @Inject constructor(
             }
             if (tx.rawNotificationId != null && !seenRawIds.add(tx.rawNotificationId)) {
                 throw BackupCrypto.BackupDecryptException("Terdapat ID notifikasi duplikat dalam backup.")
+            }
+            if (tx.talanganState != null && tx.talanganState != "OPEN" && tx.talanganState != "SETTLED") {
+                throw BackupCrypto.BackupDecryptException("Status talangan dalam backup tidak dikenali.")
+            }
+        }
+
+        val seenCategoryIds = HashSet<String>(payload.categories.size)
+        for (cat in payload.categories) {
+            if (cat.id.isBlank() || cat.nama.isBlank() || !seenCategoryIds.add(cat.id)) {
+                throw BackupCrypto.BackupDecryptException("Data kategori dalam backup tidak valid atau duplikat.")
+            }
+        }
+
+        val seenRuleIds = HashSet<String>(payload.merchantCategoryRules.size)
+        for (rule in payload.merchantCategoryRules) {
+            if (
+                rule.id.isBlank() ||
+                rule.keyword.isBlank() ||
+                rule.categoryId.isBlank() ||
+                !seenRuleIds.add(rule.id)
+            ) {
+                throw BackupCrypto.BackupDecryptException("Aturan kategori dalam backup tidak valid atau duplikat.")
+            }
+        }
+
+        val seenBudgetIds = HashSet<String>(payload.budgets.size)
+        for (budget in payload.budgets) {
+            if (budget.id.isBlank() || budget.limitAmount < 0L || !seenBudgetIds.add(budget.id)) {
+                throw BackupCrypto.BackupDecryptException("Data anggaran dalam backup tidak valid atau duplikat.")
             }
         }
 

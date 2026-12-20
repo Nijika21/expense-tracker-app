@@ -54,6 +54,7 @@ class ParsingRepository {
     private val ledger: LedgerRepository
     private val registry: ParserRegistry
     private val customRuleDao: CustomParserRuleDao?
+    private val categoryRepository: CategoryRepository?
     private val time: TimeProvider
     private val db: YourMoneyDatabase?
 
@@ -63,6 +64,7 @@ class ParsingRepository {
         ledger: LedgerRepository,
         registry: ParserRegistry,
         customRuleDao: CustomParserRuleDao,
+        categoryRepository: CategoryRepository,
         time: TimeProvider,
         db: YourMoneyDatabase,
     ) {
@@ -70,6 +72,7 @@ class ParsingRepository {
         this.ledger = ledger
         this.registry = registry
         this.customRuleDao = customRuleDao
+        this.categoryRepository = categoryRepository
         this.time = time
         this.db = db
     }
@@ -80,11 +83,13 @@ class ParsingRepository {
         registry: ParserRegistry,
         time: TimeProvider,
         customRuleDao: CustomParserRuleDao? = null,
+        categoryRepository: CategoryRepository? = null,
     ) {
         this.rawDao = rawDao
         this.ledger = ledger
         this.registry = registry
         this.customRuleDao = customRuleDao
+        this.categoryRepository = categoryRepository
         this.time = time
         this.db = null
     }
@@ -215,6 +220,12 @@ class ParsingRepository {
             rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
             return@withLock true
         }
+        val trimmedKeterangan = keterangan.trim()
+        val autoCategoryId = if (jenis == Jenis.KELUAR) {
+            categoryRepository?.resolveCategory(Jenis.KELUAR, trimmedKeterangan, null)
+        } else {
+            null
+        }
         val written = inTransaction {
             val tx = ledger.catatOtomatis(
                 parsed = ParsedTransaction(
@@ -224,12 +235,13 @@ class ParsingRepository {
                     waktu = raw.postTime,
                     walletId = walletId,
                     walletTujuanId = effectiveTujuan,
-                    keterangan = keterangan.trim(),
+                    keterangan = trimmedKeterangan,
                     transferCandidate = false,
                 ),
                 parserId = "user-review",
                 parserVersion = 1,
                 rawNotificationId = raw.id,
+                categoryId = autoCategoryId,
             )
             rawDao.markState(raw.id, ParseState.PARSED.name, "user-review")
             if (rememberPattern && jenis != Jenis.PINDAH_DOMPET && customRuleDao != null) {
@@ -317,12 +329,18 @@ class ParsingRepository {
                     rawDao.markState(raw.id, ParseState.IGNORED.name, effectiveParserId)
                     return run.copy(ignored = run.ignored + 1)
                 }
+                val autoCategoryId = if (resolved.tx.jenis == Jenis.KELUAR) {
+                    categoryRepository?.resolveCategory(Jenis.KELUAR, resolved.tx.keterangan, null)
+                } else {
+                    null
+                }
                 val written = inTransaction {
                     val tx = ledger.catatOtomatis(
                         parsed = resolved.tx,
                         parserId = effectiveParserId,
                         parserVersion = parserVersion,
                         rawNotificationId = raw.id,
+                        categoryId = autoCategoryId,
                     )
                     rawDao.markState(raw.id, ParseState.PARSED.name, effectiveParserId)
                     tx
@@ -351,11 +369,18 @@ class ParsingRepository {
 
     private data class Deduped(val run: ParseRun, val surviving: Transaction?, val groupId: String? = null)
 
-    /** Runs duplicate detection before transfer matching so duplicate copies are collapsed first. */
+    /** Runs duplicate detection before transfer matching, then attempts unambiguous talangan auto-offset. */
     private suspend fun resolve(row: Transaction, run: ParseRun): ParseRun {
         val deduped = applyDuplicateCheck(row, run)
         val surviving = deduped.surviving ?: return deduped.run
-        return applyTransferMatch(surviving, deduped.run)
+        val afterTransfer = applyTransferMatch(surviving, deduped.run)
+        if (afterTransfer.merged == deduped.run.merged &&
+            surviving.jenis == Jenis.MASUK &&
+            surviving.dupState != DupState.MUNGKIN
+        ) {
+            ledger.tryAutoOffsetTalangan(surviving)
+        }
+        return afterTransfer
     }
 
     private suspend fun applyDuplicateCheck(row: Transaction, run: ParseRun): Deduped {

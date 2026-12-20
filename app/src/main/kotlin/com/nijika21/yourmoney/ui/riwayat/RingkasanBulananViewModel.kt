@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nijika21.yourmoney.data.db.dao.MonthlySummaryDao
 import com.nijika21.yourmoney.data.db.entity.MonthlySummaryEntity
+import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.domain.ledger.MonthlySummaryCalculator
 import com.nijika21.yourmoney.domain.ledger.PeriodTotals
@@ -32,6 +33,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 
+data class CategoryBreakdownUi(
+    val name: String,
+    val amount: String,
+    val sharePercent: Int,
+    val countLabel: String,
+)
+
 data class RingkasanBulananUiState(
     val yearMonthIso: String = "",
     val monthTitle: String = "",
@@ -50,6 +58,7 @@ data class RingkasanBulananUiState(
     val biayaAdminAmount: String? = null,
     val keluarNonTunai: String = Rupiah.grouped(0),
     val keluarTunai: String = Rupiah.grouped(0),
+    val categoryBreakdown: List<CategoryBreakdownUi> = emptyList(),
     val savedPdfUri: Uri? = null,
     val pdfOutdated: Boolean = false,
     val pdfDisplayPath: String = "",
@@ -62,6 +71,7 @@ data class RingkasanBulananUiState(
 class RingkasanBulananViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val ledger: LedgerRepository,
+    private val categoryRepository: CategoryRepository,
     private val summaryDao: MonthlySummaryDao,
     private val pdfGenerator: MonthlyPdfGenerator,
     private val time: TimeProvider,
@@ -77,6 +87,7 @@ class RingkasanBulananViewModel @Inject constructor(
     }
 
     private var cachedWalletNames: Map<String, String> = emptyMap()
+    private var cachedCategoryNames: Map<String, String> = emptyMap()
     private var loadJob: Job? = null
 
     private val _uiState = MutableStateFlow(RingkasanBulananUiState())
@@ -116,7 +127,13 @@ class RingkasanBulananViewModel @Inject constructor(
                 val prevKeluar = PeriodTotals.of(ledger.betweenOnce(prevFrom, from)).keluar
                 val freshSummary = MonthlySummaryCalculator.calculate(targetYm, txs, prevKeluar, zone, today)
                 val uri = withContext(Dispatchers.IO) {
-                    pdfGenerator.generateAndSave(freshSummary, txs, cachedWalletNames, zone)
+                    pdfGenerator.generateAndSave(
+                        freshSummary,
+                        txs,
+                        cachedWalletNames,
+                        zone,
+                        categoryNames = cachedCategoryNames,
+                    )
                 }
                 summaryDao.upsert(
                     MonthlySummaryEntity(
@@ -167,9 +184,20 @@ class RingkasanBulananViewModel @Inject constructor(
             val wallets = ledger.observeAllWallets().first()
             val walletNames = wallets.associate { it.wallet.id to it.wallet.nama }
             cachedWalletNames = walletNames
+            val categories = categoryRepository.observeCategories().first()
+            val categoryNames = categories.associate { it.id to it.nama }
+            cachedCategoryNames = categoryNames
 
             val prevKeluar = PeriodTotals.of(prevTxs).keluar
             val summary = MonthlySummaryCalculator.calculate(ym, txs, prevKeluar, zone, today)
+            val categoryBreakdownUi = summary.categoryBreakdown.map { item ->
+                CategoryBreakdownUi(
+                    name = item.categoryId?.let { categoryNames[it] } ?: "Tanpa kategori",
+                    amount = Rupiah.format(item.total),
+                    sharePercent = item.sharePercent,
+                    countLabel = "${item.count} transaksi",
+                )
+            }
 
             val savedRow = summaryDao.byYearMonth(ym.toString())
             val validatedPdfUri = savedRow?.pdfUri?.let(Uri::parse)?.takeIf { uri ->
@@ -222,6 +250,7 @@ class RingkasanBulananViewModel @Inject constructor(
                 },
                 keluarNonTunai = Rupiah.grouped(summary.keluarNonTunai),
                 keluarTunai = Rupiah.grouped(summary.keluarTunai),
+                categoryBreakdown = categoryBreakdownUi,
                 savedPdfUri = validatedPdfUri,
                 pdfOutdated = pdfOutdated,
                 pdfDisplayPath = "Documents/Your Money/Riwayat/$ym.pdf",

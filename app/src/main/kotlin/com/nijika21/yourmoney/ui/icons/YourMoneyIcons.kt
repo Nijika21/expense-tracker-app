@@ -481,6 +481,84 @@ object YourMoneyIcons {
             }
         }
     }
+
+    val Tag: ImageVector by lazy {
+        strokeIcon("Tag") {
+            strokePath {
+                moveTo(4f, 6f)
+                curveTo(4f, 4.9f, 4.9f, 4f, 6f, 4f)
+                lineTo(11.3f, 4f)
+                curveTo(11.8f, 4f, 12.3f, 4.2f, 12.7f, 4.6f)
+                lineTo(19.6f, 11.5f)
+                curveTo(20.4f, 12.3f, 20.4f, 13.6f, 19.6f, 14.4f)
+                lineTo(14.4f, 19.6f)
+                curveTo(13.6f, 20.4f, 12.3f, 20.4f, 11.5f, 19.6f)
+                lineTo(4.6f, 12.7f)
+                curveTo(4.2f, 12.3f, 4f, 11.8f, 4f, 11.3f)
+                close()
+                moveTo(9.6f, 8.5f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 7.4f, 8.5f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 9.6f, 8.5f)
+            }
+        }
+    }
+
+    val PieChart: ImageVector by lazy {
+        strokeIcon("PieChart") {
+            strokePath {
+                moveTo(20.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 3.5f, 12f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 20.5f, 12f)
+                moveTo(12f, 3.5f)
+                lineTo(12f, 12f)
+                lineTo(20.5f, 12f)
+            }
+        }
+    }
+
+    val ArrowSwap: ImageVector by lazy {
+        strokeIcon("ArrowSwap") {
+            strokePath {
+                moveTo(4.5f, 8f)
+                lineTo(19.5f, 8f)
+                moveTo(16f, 4.5f)
+                lineTo(19.5f, 8f)
+                lineTo(16f, 11.5f)
+                moveTo(19.5f, 16f)
+                lineTo(4.5f, 16f)
+                moveTo(8f, 12.5f)
+                lineTo(4.5f, 16f)
+                lineTo(8f, 19.5f)
+            }
+        }
+    }
+
+    val CalendarClock: ImageVector by lazy {
+        strokeIcon("CalendarClock") {
+            strokePath {
+                moveTo(8f, 3.5f)
+                lineTo(8f, 6.5f)
+                moveTo(15f, 3.5f)
+                lineTo(15f, 6.5f)
+                moveTo(3.5f, 9.5f)
+                lineTo(19.5f, 9.5f)
+                moveTo(10.5f, 19f)
+                lineTo(5.5f, 19f)
+                curveTo(4.4f, 19f, 3.5f, 18.1f, 3.5f, 17f)
+                lineTo(3.5f, 7f)
+                curveTo(3.5f, 5.9f, 4.4f, 5f, 5.5f, 5f)
+                lineTo(17.5f, 5f)
+                curveTo(18.6f, 5f, 19.5f, 5.9f, 19.5f, 7f)
+                lineTo(19.5f, 10.5f)
+                moveTo(20.5f, 16.5f)
+                arcTo(4f, 4f, 0f, true, true, 12.5f, 16.5f)
+                arcTo(4f, 4f, 0f, true, true, 20.5f, 16.5f)
+                moveTo(16.5f, 14.5f)
+                lineTo(16.5f, 16.5f)
+                lineTo(17.9f, 17.4f)
+            }
+        }
+    }
 }
 
 @Composable

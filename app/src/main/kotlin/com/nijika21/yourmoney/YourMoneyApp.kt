@@ -5,6 +5,7 @@ import android.util.Log
 import com.nijika21.yourmoney.data.db.dao.RawNotificationDao
 import com.nijika21.yourmoney.data.repository.AllowlistCache
 import com.nijika21.yourmoney.data.repository.CaptureHealthRepository
+import com.nijika21.yourmoney.data.repository.CategoryRepository
 import com.nijika21.yourmoney.data.repository.LedgerRepository
 import com.nijika21.yourmoney.data.repository.ParsingRepository
 import com.nijika21.yourmoney.data.repository.ReminderRepository
@@ -12,6 +13,7 @@ import com.nijika21.yourmoney.data.repository.ReminderSettingsRepository
 import com.nijika21.yourmoney.di.ApplicationScope
 import com.nijika21.yourmoney.domain.time.TimeProvider
 import com.nijika21.yourmoney.platform.alarm.ReminderScheduler
+import com.nijika21.yourmoney.platform.backup.AutoBackupScheduler
 import com.nijika21.yourmoney.platform.notification.ReminderNotifier
 import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import dagger.hilt.android.HiltAndroidApp
@@ -24,6 +26,7 @@ import javax.inject.Inject
 class YourMoneyApp : Application() {
 
     @Inject lateinit var ledgerRepository: dagger.Lazy<LedgerRepository>
+    @Inject lateinit var categoryRepository: dagger.Lazy<CategoryRepository>
     @Inject lateinit var allowlistCache: dagger.Lazy<AllowlistCache>
     @Inject lateinit var captureHealthRepository: dagger.Lazy<CaptureHealthRepository>
     @Inject lateinit var parsingRepository: dagger.Lazy<ParsingRepository>
@@ -33,6 +36,7 @@ class YourMoneyApp : Application() {
     @Inject lateinit var reminderSettingsRepository: dagger.Lazy<ReminderSettingsRepository>
     @Inject lateinit var reminderScheduler: dagger.Lazy<ReminderScheduler>
     @Inject lateinit var reminderNotifier: dagger.Lazy<ReminderNotifier>
+    @Inject lateinit var autoBackupScheduler: dagger.Lazy<AutoBackupScheduler>
 
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
@@ -42,6 +46,9 @@ class YourMoneyApp : Application() {
         scope.launch {
             runCatching { ledgerRepository.get().seedWalletsIfEmpty() }
                 .onFailure { Log.e("YM.App", "Wallet seed failed", it) }
+
+            runCatching { categoryRepository.get().seedBuiltInIfEmpty() }
+                .onFailure { Log.e("YM.App", "Category seed failed", it) }
 
             runCatching { allowlistCache.get().refreshNow() }
                 .onFailure { Log.e("YM.App", "Allowlist refresh failed", it) }
@@ -69,6 +76,9 @@ class YourMoneyApp : Application() {
                     reminderScheduler.get().cancelAll()
                 }
             }.onFailure { Log.e("YM.App", "Reminder init failed", it) }
+
+            runCatching { autoBackupScheduler.get().syncSchedule() }
+                .onFailure { Log.e("YM.App", "Auto backup schedule sync failed", it) }
         }
     }
 

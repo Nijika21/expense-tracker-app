@@ -12,6 +12,7 @@ import com.nijika21.yourmoney.data.db.dao.TransactionDao
 import com.nijika21.yourmoney.data.db.dao.WalletBalanceRow
 import com.nijika21.yourmoney.data.db.dao.WalletDao
 import com.nijika21.yourmoney.data.db.entity.ReconcileEventEntity
+import com.nijika21.yourmoney.data.db.entity.TransactionEntity
 import com.nijika21.yourmoney.data.db.entity.toDomain
 import com.nijika21.yourmoney.data.db.entity.toEntity
 import com.nijika21.yourmoney.domain.matcher.TransferMatcher
@@ -19,6 +20,7 @@ import com.nijika21.yourmoney.domain.model.DupState
 import com.nijika21.yourmoney.domain.model.Jenis
 import com.nijika21.yourmoney.domain.model.MatchState
 import com.nijika21.yourmoney.domain.model.Sumber
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.TransactionSort
 import com.nijika21.yourmoney.domain.model.Wallet
@@ -456,6 +458,8 @@ class LedgerRepository {
         walletTujuanId: String? = null,
         tanggalTransaksi: Long? = null,
         biayaAdmin: Long = 0L,
+        categoryId: String? = null,
+        talanganState: TalanganState? = null,
     ): Transaction {
         val now = time.nowMillis()
         val transaction = Transaction(
@@ -469,6 +473,8 @@ class LedgerRepository {
             keterangan = keterangan,
             catatan = catatan?.trim()?.takeIf { it.isNotEmpty() },
             sumber = Sumber.MANUAL,
+            categoryId = if (jenis == Jenis.KELUAR) categoryId else null,
+            talanganState = if (jenis == Jenis.KELUAR) talanganState else null,
             tanggalTransaksi = tanggalTransaksi,
             createdAt = now,
         )
@@ -490,6 +496,7 @@ class LedgerRepository {
         parserId: String,
         parserVersion: Int,
         rawNotificationId: String,
+        categoryId: String? = null,
     ): Transaction {
         val transaction = Transaction(
             id = UUID.randomUUID().toString(),
@@ -505,6 +512,7 @@ class LedgerRepository {
             parserVersion = parserVersion,
             rawNotificationId = rawNotificationId,
             matchState = if (parsed.transferCandidate) MatchState.PENDING else null,
+            categoryId = if (parsed.jenis == Jenis.KELUAR) categoryId else null,
             createdAt = time.nowMillis(),
         )
         require(transaction.movesMoneyCoherently) {
@@ -635,7 +643,7 @@ class LedgerRepository {
         }.isSuccess
     }
 
-    /** Commits user-editable fields as one column-scoped update, skipping if unchanged. */
+    /** Commits user-editable fields as one atomic update, skipping if unchanged. */
     suspend fun updateUserEdits(
         id: String,
         walletId: String,
@@ -646,9 +654,14 @@ class LedgerRepository {
         biayaAdmin: Long? = null,
         keterangan: String? = null,
         walletTujuanId: String? = null,
-    ) {
-        val current = transactionDao.byId(id) ?: return
-        if (current.deletedAt != null) return
+        categoryId: String? = null,
+        updateCategory: Boolean = false,
+        talanganState: TalanganState? = null,
+        updateTalangan: Boolean = false,
+    ) = inTransaction {
+        val current = transactionDao.byId(id) ?: return@inTransaction
+        if (current.deletedAt != null) return@inTransaction
+        val now = time.nowMillis()
         val cleaned = catatan?.trim()?.takeIf { it.isNotEmpty() }
         val currentJenis = Jenis.valueOf(current.jenis)
         val isManual = current.sumber == Sumber.MANUAL.name
@@ -675,27 +688,197 @@ class LedgerRepository {
         } else {
             effectiveBiayaAdmin(currentJenis, effectiveWallet, biayaAdmin ?: current.biayaAdmin)
         }
-        val unchanged = cleaned == current.catatan &&
-            effectiveNominal == current.nominal &&
-            effectiveBiaya == current.biayaAdmin &&
-            effectiveWallet == current.walletId &&
-            effectiveTujuan == current.walletTujuanId &&
-            effectiveWaktu == current.waktu &&
-            effectiveTanggal == current.tanggalTransaksi &&
-            effectiveKeterangan == current.keterangan
-        if (unchanged) return
-        transactionDao.updateUserEdits(
-            id = id,
-            nominal = effectiveNominal,
-            biayaAdmin = effectiveBiaya,
-            walletId = effectiveWallet,
-            walletTujuanId = effectiveTujuan,
-            waktu = effectiveWaktu,
-            tanggalTransaksi = effectiveTanggal,
-            keterangan = effectiveKeterangan,
-            catatan = cleaned,
+        val canEditKeluarMeta = currentJenis == Jenis.KELUAR
+        val categoryChanged = updateCategory && canEditKeluarMeta && categoryId != current.categoryId
+        val wantTalangan = talanganState != null
+        val talanganChanged = updateTalangan && canEditKeluarMeta && wantTalangan != (current.talanganState != null)
+        val fieldsChanged = !(
+            cleaned == current.catatan &&
+                effectiveNominal == current.nominal &&
+                effectiveBiaya == current.biayaAdmin &&
+                effectiveWallet == current.walletId &&
+                effectiveTujuan == current.walletTujuanId &&
+                effectiveWaktu == current.waktu &&
+                effectiveTanggal == current.tanggalTransaksi &&
+                effectiveKeterangan == current.keterangan
+            )
+        if (!fieldsChanged && !categoryChanged && !talanganChanged) return@inTransaction
+        if (fieldsChanged) {
+            transactionDao.updateUserEdits(
+                id = id,
+                nominal = effectiveNominal,
+                biayaAdmin = effectiveBiaya,
+                walletId = effectiveWallet,
+                walletTujuanId = effectiveTujuan,
+                waktu = effectiveWaktu,
+                tanggalTransaksi = effectiveTanggal,
+                keterangan = effectiveKeterangan,
+                catatan = cleaned,
+                now = now,
+            )
+        }
+        if (categoryChanged) {
+            transactionDao.updateCategory(id, categoryId, now)
+        }
+        if (talanganChanged) {
+            setTalanganFlagLocked(current, wantTalangan, now)
+        }
+    }
+
+    fun observeOpenTalangan(): Flow<List<Transaction>> =
+        transactionDao.observeByTalanganState(TalanganState.OPEN.name)
+            .map { rows -> rows.map { it.toDomain() } }
+
+    fun observeSettledTalangan(): Flow<List<Transaction>> =
+        transactionDao.observeByTalanganState(TalanganState.SETTLED.name)
+            .map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun recentUnlinkedMasuk(daysBack: Long = TALANGAN_LOOKBACK_DAYS): List<Transaction> =
+        transactionDao.recentUnlinkedMasuk(time.nowMillis() - daysBack * DAY_MILLIS)
+            .map { it.toDomain() }
+
+    /** Marks or clears a shared-expense flag atomically, unlinking any paired repayment on clear. */
+    suspend fun setTalanganFlag(txId: String, isTalangan: Boolean) = inTransaction {
+        val current = transactionDao.byId(txId) ?: return@inTransaction
+        setTalanganFlagLocked(current, isTalangan, time.nowMillis())
+    }
+
+    /** Links an open outgoing talangan with an unlinked incoming repayment as settled. */
+    suspend fun offsetTalangan(talanganTxId: String, repaymentTxId: String): Boolean = inTransaction {
+        offsetTalanganLocked(talanganTxId, repaymentTxId, time.nowMillis())
+    }
+
+    /** Records a new manual income transaction and settles the open talangan against it. */
+    suspend fun settleTalanganWithNewIncome(talanganTxId: String, targetWalletId: String): Boolean =
+        inTransaction {
+            val talangan = transactionDao.byId(talanganTxId) ?: return@inTransaction false
+            if (talangan.deletedAt != null ||
+                talangan.jenis != Jenis.KELUAR.name ||
+                talangan.talanganState != TalanganState.OPEN.name
+            ) {
+                return@inTransaction false
+            }
+            val now = time.nowMillis()
+            val income = catat(
+                jenis = Jenis.MASUK,
+                nominal = talangan.nominal,
+                walletId = targetWalletId,
+                keterangan = "Pelunasan ${talangan.keterangan}".take(MAX_KETERANGAN_LEN),
+                waktu = now,
+            )
+            offsetTalanganLocked(talangan.id, income.id, now)
+        }
+
+    /** Marks an open outgoing talangan as settled without creating or linking a repayment. */
+    suspend fun markTalanganSettledOnly(talanganTxId: String): Boolean = inTransaction {
+        val talangan = transactionDao.byId(talanganTxId) ?: return@inTransaction false
+        if (talangan.deletedAt != null ||
+            talangan.jenis != Jenis.KELUAR.name ||
+            talangan.talanganState != TalanganState.OPEN.name
+        ) {
+            return@inTransaction false
+        }
+        transactionDao.updateTalangan(
+            id = talanganTxId,
+            talanganState = TalanganState.SETTLED.name,
+            talanganRefId = null,
+            groupId = null,
             now = time.nowMillis(),
         )
+        true
+    }
+
+    /** Auto-settles a single unambiguous open talangan matching an incoming transaction amount within 30 days. */
+    suspend fun tryAutoOffsetTalangan(incomingTx: Transaction): Boolean {
+        if (incomingTx.jenis != Jenis.MASUK ||
+            incomingTx.talanganState != null ||
+            incomingTx.isDeleted
+        ) {
+            return false
+        }
+        return inTransaction {
+            val matches = transactionDao.openTalanganSince(
+                incomingTx.waktu - TALANGAN_LOOKBACK_DAYS * DAY_MILLIS,
+            ).filter { it.nominal == incomingTx.nominal }
+            if (matches.size != 1) return@inTransaction false
+            offsetTalanganLocked(matches.single().id, incomingTx.id, time.nowMillis())
+        }
+    }
+
+    private suspend fun setTalanganFlagLocked(
+        current: TransactionEntity,
+        isTalangan: Boolean,
+        now: Long,
+    ) {
+        if (current.deletedAt != null) return
+        if (isTalangan) {
+            if (current.jenis != Jenis.KELUAR.name) return
+            if (current.talanganState == null) {
+                transactionDao.updateTalangan(
+                    id = current.id,
+                    talanganState = TalanganState.OPEN.name,
+                    talanganRefId = null,
+                    groupId = null,
+                    now = now,
+                )
+            }
+        } else {
+            val partnerId = current.talanganRefId
+            transactionDao.updateTalangan(
+                id = current.id,
+                talanganState = null,
+                talanganRefId = null,
+                groupId = null,
+                now = now,
+            )
+            if (partnerId != null) {
+                transactionDao.updateTalangan(
+                    id = partnerId,
+                    talanganState = null,
+                    talanganRefId = null,
+                    groupId = null,
+                    now = now,
+                )
+            }
+        }
+    }
+
+    private suspend fun offsetTalanganLocked(
+        talanganTxId: String,
+        repaymentTxId: String,
+        now: Long,
+    ): Boolean {
+        if (talanganTxId == repaymentTxId) return false
+        val talangan = transactionDao.byId(talanganTxId) ?: return false
+        val repayment = transactionDao.byId(repaymentTxId) ?: return false
+        if (talangan.deletedAt != null ||
+            talangan.jenis != Jenis.KELUAR.name ||
+            talangan.talanganState != TalanganState.OPEN.name
+        ) {
+            return false
+        }
+        if (repayment.deletedAt != null ||
+            repayment.jenis != Jenis.MASUK.name ||
+            repayment.talanganState != null
+        ) {
+            return false
+        }
+        val groupId = talangan.groupId ?: repayment.groupId ?: UUID.randomUUID().toString()
+        transactionDao.updateTalangan(
+            id = talangan.id,
+            talanganState = TalanganState.SETTLED.name,
+            talanganRefId = repayment.id,
+            groupId = groupId,
+            now = now,
+        )
+        transactionDao.updateTalangan(
+            id = repayment.id,
+            talanganState = TalanganState.SETTLED.name,
+            talanganRefId = talangan.id,
+            groupId = groupId,
+            now = now,
+        )
+        return true
     }
 
     suspend fun hapus(id: String) = transactionDao.softDelete(id, time.nowMillis())
@@ -755,6 +938,9 @@ class LedgerRepository {
 
     private companion object {
         const val MAX_WALLET_NAME_LEN = 24
+        const val MAX_KETERANGAN_LEN = 64
+        const val TALANGAN_LOOKBACK_DAYS = 30L
+        const val DAY_MILLIS = 86_400_000L
         val tunaiWallet = Wallet(
             id = WalletIds.TUNAI,
             nama = "Tunai",

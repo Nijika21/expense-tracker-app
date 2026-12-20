@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -44,13 +47,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nijika21.yourmoney.domain.model.Category
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.ui.cashentry.WaktuTanggalSheet
 import com.nijika21.yourmoney.ui.components.BiayaFieldRow
 import com.nijika21.yourmoney.ui.components.BuangPerubahanDialog
@@ -63,6 +69,7 @@ import com.nijika21.yourmoney.ui.components.RupiahGroupingTransformation
 import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.components.WalletPickerSheet
 import com.nijika21.yourmoney.ui.components.jenisColor
+import com.nijika21.yourmoney.ui.components.pressable
 import com.nijika21.yourmoney.ui.components.rowPressable
 import com.nijika21.yourmoney.ui.icons.YmIcon
 import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
@@ -87,6 +94,9 @@ fun TransactionSheetHost(
     onDismiss: () -> Unit,
     onBuangPerubahan: () -> Unit,
     onHapus: () -> Unit,
+    onSetCategory: (String?, Boolean) -> Unit = { _, _ -> },
+    onToggleTalangan: () -> Unit = {},
+    onOpenTalangan: () -> Unit = {},
 ) {
     if (!state.terbuka) return
 
@@ -95,6 +105,7 @@ fun TransactionSheetHost(
     var pilihDompetTujuan by remember { mutableStateOf(false) }
     var pilihWaktu by remember { mutableStateOf(false) }
     var pilihPasangan by remember { mutableStateOf(false) }
+    var pilihKategori by remember { mutableStateOf(false) }
 
     val adaPerubahan by rememberUpdatedState(state.dirty)
 
@@ -113,11 +124,12 @@ fun TransactionSheetHost(
     ModalBottomSheet(
         onDismissRequest = {
             when {
-                pilihDompet || pilihDompetTujuan || pilihWaktu || pilihPasangan -> {
+                pilihDompet || pilihDompetTujuan || pilihWaktu || pilihPasangan || pilihKategori -> {
                     pilihDompet = false
                     pilihDompetTujuan = false
                     pilihWaktu = false
                     pilihPasangan = false
+                    pilihKategori = false
                 }
                 state.dirty -> mintaBuang = true
                 else -> onDismiss()
@@ -138,6 +150,9 @@ fun TransactionSheetHost(
             onPilihDompetTujuan = { pilihDompetTujuan = true },
             onPilihWaktu = { pilihWaktu = true },
             onPilihPasangan = { pilihPasangan = true },
+            onPilihKategori = { pilihKategori = true },
+            onToggleTalangan = onToggleTalangan,
+            onOpenTalangan = onOpenTalangan,
             onSimpanPerubahan = onSimpanPerubahan,
             onHapus = onHapus,
         )
@@ -196,6 +211,20 @@ fun TransactionSheetHost(
             onDismiss = { pilihPasangan = false },
         )
     }
+
+    if (pilihKategori) {
+        KategoriPickerSheet(
+            categories = state.categories,
+            selectedId = state.categoryIdDraft,
+            merchantLabel = state.keterangan,
+            initialSaveRule = state.saveMerchantRule,
+            onConfirm = { id, saveRule ->
+                onSetCategory(id, saveRule)
+                pilihKategori = false
+            },
+            onDismiss = { pilihKategori = false },
+        )
+    }
 }
 
 @Composable
@@ -212,6 +241,9 @@ fun TransactionDetail(
     onPilihPasangan: () -> Unit,
     onSimpanPerubahan: () -> Unit,
     onHapus: () -> Unit,
+    onPilihKategori: () -> Unit = {},
+    onToggleTalangan: () -> Unit = {},
+    onOpenTalangan: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = YourMoneyTheme.colors
@@ -329,6 +361,120 @@ fun TransactionDetail(
                     digits = state.biayaAdminDraft,
                     onDigitsChange = onSetBiayaAdmin,
                 )
+            }
+            if (state.categoryBisaDiedit) {
+                RowDivider()
+                EditableFieldRow(
+                    label = "Kategori",
+                    value = state.categoryNama,
+                    onClick = onPilihKategori,
+                )
+            }
+            if (state.jenis == Jenis.KELUAR && !state.isKoreksi) {
+                when (state.talanganState) {
+                    TalanganState.SETTLED -> {
+                        RowDivider()
+                        DetailRow("Talangan", "Lunas")
+                    }
+                    TalanganState.OPEN -> if (state.talanganPersistedOpen) {
+                        RowDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable(onClick = onToggleTalangan)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+                            ) {
+                                Text("Talangan", style = type.label, color = colors.textSecondary)
+                                Text("Belum lunas", style = type.rowTitle, color = colors.warning)
+                            }
+                            Spacer(Modifier.width(dimens.gapS))
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = dimens.touchTarget)
+                                    .pressable(
+                                        shape = shapes.chip,
+                                        fill = colors.accentLime,
+                                        press = colors.accentLimeInk,
+                                        onClick = onOpenTalangan,
+                                    )
+                                    .padding(horizontal = dimens.cardPadding, vertical = dimens.gapS),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Cocokkan",
+                                    style = type.pillLabel,
+                                    color = colors.accentLimeInk,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    } else if (state.talanganBisaDiedit) {
+                        RowDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable(onClick = onToggleTalangan)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Tandai talangan",
+                                style = type.label,
+                                color = colors.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = true,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentLimeInk,
+                                    checkedTrackColor = colors.accentLime,
+                                    checkedBorderColor = Color.Transparent,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.surface,
+                                    uncheckedBorderColor = colors.borderStrong,
+                                ),
+                            )
+                        }
+                    }
+                    null -> if (state.talanganBisaDiedit) {
+                        RowDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = dimens.rowMinHeight)
+                                .rowPressable(onClick = onToggleTalangan)
+                                .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Tandai talangan",
+                                style = type.label,
+                                color = colors.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = false,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.accentLimeInk,
+                                    checkedTrackColor = colors.accentLime,
+                                    checkedBorderColor = Color.Transparent,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.surface,
+                                    uncheckedBorderColor = colors.borderStrong,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
             if (state.bisaSambungkanPindah && state.kandidatPindah.isNotEmpty()) {
                 RowDivider()
@@ -614,4 +760,118 @@ private fun Badge(text: String) {
             .background(colors.cardElevated, YourMoneyTheme.shapes.chip)
             .padding(horizontal = YourMoneyTheme.dimens.gapM, vertical = YourMoneyTheme.dimens.gapXs),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KategoriPickerSheet(
+    categories: List<Category>,
+    selectedId: String?,
+    merchantLabel: String,
+    initialSaveRule: Boolean,
+    onConfirm: (categoryId: String?, saveRule: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val shapes = YourMoneyTheme.shapes
+    val canSaveRule = merchantLabel.trim().length >= 2
+    var saveRule by remember(initialSaveRule) { mutableStateOf(initialSaveRule) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = shapes.sheet,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = dimens.screenPadding)
+                .navigationBarsPadding(),
+        ) {
+            Text("Kategori", style = type.screenTitle, color = colors.textPrimary)
+            if (canSaveRule) {
+                Spacer(Modifier.height(dimens.gapM))
+                CardGroup(bordered = false, shape = shapes.controlCompact) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = dimens.rowMinHeight)
+                            .rowPressable { saveRule = !saveRule }
+                            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapXs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Simpan aturan untuk \"$merchantLabel\"",
+                            style = type.label,
+                            color = colors.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(dimens.gapS))
+                        Switch(
+                            checked = saveRule,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.accentLimeInk,
+                                checkedTrackColor = colors.accentLime,
+                                checkedBorderColor = Color.Transparent,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.surface,
+                                uncheckedBorderColor = colors.borderStrong,
+                            ),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(dimens.gapM))
+            KategoriOptionRow(
+                nama = "Tanpa kategori",
+                selected = selectedId == null,
+                onClick = { onConfirm(null, false) },
+            )
+            categories.forEach { category ->
+                KategoriOptionRow(
+                    nama = category.nama,
+                    selected = category.id == selectedId,
+                    onClick = { onConfirm(category.id, canSaveRule && saveRule) },
+                )
+            }
+            Spacer(Modifier.height(dimens.gapL))
+        }
+    }
+}
+
+@Composable
+private fun KategoriOptionRow(
+    nama: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = YourMoneyTheme.colors
+    val dimens = YourMoneyTheme.dimens
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = dimens.rowMinHeight)
+            .rowPressable(shape = YourMoneyTheme.shapes.controlCompact, onClick = onClick)
+            .padding(horizontal = dimens.gapM, vertical = dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = nama,
+            style = YourMoneyTheme.typography.rowTitle,
+            color = if (selected) colors.accentLime else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            YmIcon(YourMoneyIcons.Check, tint = colors.accentLime, size = 20.dp)
+        }
+    }
 }

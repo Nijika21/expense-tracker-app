@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -193,6 +196,18 @@ fun RingkasanBulananScreen(
                     state.biayaAdminLabel?.let { label ->
                         if (needDivider) RowDivider()
                         HighlightRow("Biaya admin", label, state.biayaAdminAmount.orEmpty())
+                    }
+                }
+            }
+
+            if (state.categoryBreakdown.isNotEmpty()) {
+                Spacer(Modifier.height(dimens.gapL))
+                SectionHeader("Pengeluaran per kategori")
+                Spacer(Modifier.height(dimens.gapS))
+                CardGroup(bordered = false) {
+                    state.categoryBreakdown.forEachIndexed { index, item ->
+                        if (index > 0) RowDivider()
+                        CategoryBreakdownRow(item = item)
                     }
                 }
             }
@@ -387,5 +402,68 @@ private fun HighlightRow(
         }
         Spacer(Modifier.width(dimens.gapM))
         Text(amount, style = type.bodyMoney, color = colors.keluar)
+    }
+}
+
+@Composable
+private fun CategoryBreakdownRow(item: CategoryBreakdownUi) {
+    val colors = YourMoneyTheme.colors
+    val type = YourMoneyTheme.typography
+    val dimens = YourMoneyTheme.dimens
+    val fraction = (item.sharePercent / 100f).coerceIn(0f, 1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.cardPadding, vertical = dimens.gapM),
+        verticalArrangement = Arrangement.spacedBy(dimens.gapS),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(dimens.gapXs),
+            ) {
+                Text(
+                    text = item.name,
+                    style = type.rowTitle,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${item.countLabel} · ${item.sharePercent}%",
+                    style = type.caption,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(dimens.gapM))
+            Text(
+                text = item.amount,
+                style = type.bodyMoney,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(dimens.gapXs)
+                .clip(CircleShape)
+                .background(colors.surface),
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(dimens.gapXs)
+                        .background(colors.accentLime, CircleShape),
+                )
+            }
+        }
     }
 }

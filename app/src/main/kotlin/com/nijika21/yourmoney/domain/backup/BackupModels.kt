@@ -32,6 +32,9 @@ data class BackupTransactionDto(
     val matchState: String? = null,
     val dupState: String? = null,
     val groupId: String? = null,
+    val categoryId: String? = null,
+    val talanganState: String? = null,
+    val talanganRefId: String? = null,
     val tanggalTransaksi: Long? = null,
     val createdAt: Long,
     val editedAt: Long? = null,
@@ -86,11 +89,36 @@ data class BackupParserRuleDto(
     val createdAt: Long,
 )
 
+@Serializable
+data class BackupCategoryDto(
+    val id: String,
+    val nama: String,
+    val urutan: Int,
+    val isBuiltIn: Boolean = false,
+)
+
+@Serializable
+data class BackupMerchantCategoryRuleDto(
+    val id: String,
+    val keyword: String,
+    val categoryId: String,
+    val isBuiltIn: Boolean = false,
+    val createdAt: Long,
+)
+
+@Serializable
+data class BackupBudgetDto(
+    val id: String,
+    val categoryId: String? = null,
+    val limitAmount: Long,
+    val updatedAt: Long,
+)
+
 /** Logical encrypted backup snapshot (excludes raw_notification noise & PIN/Keystore secrets). */
 @Serializable
 data class BackupPayload(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
-    val schemaVersion: Int = 6,
+    val schemaVersion: Int = 7,
     val exportedAtMillis: Long,
     val wallets: List<BackupWalletDto>,
     val transactions: List<BackupTransactionDto>,
@@ -99,6 +127,9 @@ data class BackupPayload(
     val monthlySummaries: List<BackupMonthlySummaryDto>,
     val reminderSettings: BackupReminderSettingsDto,
     val customParserRules: List<BackupParserRuleDto> = emptyList(),
+    val categories: List<BackupCategoryDto> = emptyList(),
+    val merchantCategoryRules: List<BackupMerchantCategoryRuleDto> = emptyList(),
+    val budgets: List<BackupBudgetDto> = emptyList(),
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 1

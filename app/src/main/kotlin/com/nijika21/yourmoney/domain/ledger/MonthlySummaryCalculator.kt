@@ -1,5 +1,7 @@
 package com.nijika21.yourmoney.domain.ledger
 
+import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.domain.model.TalanganState
 import com.nijika21.yourmoney.domain.model.Transaction
 import com.nijika21.yourmoney.domain.model.WalletIds
 import java.time.Instant
@@ -14,6 +16,13 @@ data class TxHighlight(
     val keterangan: String,
     val walletId: String,
     val nominal: Long,
+)
+
+data class CategorySpend(
+    val categoryId: String?,
+    val total: Long,
+    val count: Int,
+    val sharePercent: Int,
 )
 
 data class MonthlySummaryData(
@@ -31,9 +40,11 @@ data class MonthlySummaryData(
     val pengeluaranTerbesar: TxHighlight?,
     val totalBiayaAdmin: Long,
     val jumlahTransaksiBiaya: Int,
+    val categoryBreakdown: List<CategorySpend> = emptyList(),
+    val openTalanganTotal: Long = 0L,
 )
 
-/** Computes monthly summary headline, highlights, and channel splits from live transactions. */
+/** Computes monthly summary headline, highlights, channel splits, and category breakdown from live transactions. */
 object MonthlySummaryCalculator {
 
     fun calculate(
@@ -63,7 +74,9 @@ object MonthlySummaryCalculator {
         var keluarTunai = 0L
         var totalBiaya = 0L
         var jumlahBiaya = 0
+        var openTalanganTotal = 0L
         val spendByDay = LinkedHashMap<LocalDate, Long>()
+        val spendByCategory = LinkedHashMap<String?, Pair<Long, Int>>()
         var biggestTx: TxHighlight? = null
 
         for (tx in live) {
@@ -77,7 +90,11 @@ object MonthlySummaryCalculator {
                 else keluarNonTunai += tx.biayaAdmin
             }
 
-            if (tx.jenis.countsAsKeluar) {
+            if (tx.jenis == Jenis.KELUAR && tx.talanganState == TalanganState.OPEN) {
+                openTalanganTotal += tx.nominal
+            }
+
+            if (tx.jenis.countsAsKeluar && tx.talanganState == null) {
                 val spend = tx.nominal + tx.biayaAdmin
                 if (tx.walletId == WalletIds.TUNAI) keluarTunai += tx.nominal
                 else keluarNonTunai += tx.nominal
@@ -93,10 +110,34 @@ object MonthlySummaryCalculator {
                         nominal = spend,
                     )
                 }
+
+                val prev = spendByCategory[tx.categoryId]
+                spendByCategory[tx.categoryId] = if (prev == null) {
+                    spend to 1
+                } else {
+                    (prev.first + spend) to (prev.second + 1)
+                }
             }
         }
 
         val worstDay = spendByDay.maxByOrNull { it.value }?.let { DayHighlight(it.key, it.value) }
+        val totalCategorySpend = spendByCategory.values.sumOf { it.first }
+        val categoryBreakdown = spendByCategory.entries
+            .map { (categoryId, agg) ->
+                val total = agg.first
+                val sharePercent = if (totalCategorySpend > 0L) {
+                    ((total * 100.0) / totalCategorySpend).roundToInt().coerceIn(0, 100)
+                } else {
+                    0
+                }
+                CategorySpend(
+                    categoryId = categoryId,
+                    total = total,
+                    count = agg.second,
+                    sharePercent = sharePercent,
+                )
+            }
+            .sortedByDescending { it.total }
 
         return MonthlySummaryData(
             yearMonth = yearMonth,
@@ -113,6 +154,8 @@ object MonthlySummaryCalculator {
             pengeluaranTerbesar = biggestTx,
             totalBiayaAdmin = totalBiaya,
             jumlahTransaksiBiaya = jumlahBiaya,
+            categoryBreakdown = categoryBreakdown,
+            openTalanganTotal = openTalanganTotal,
         )
     }
 }

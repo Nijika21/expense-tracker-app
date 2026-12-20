@@ -47,8 +47,13 @@ import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.nijika21.yourmoney.data.security.AppGateState
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.ui.backup.AutoBackupScreen
+import com.nijika21.yourmoney.ui.backup.AutoBackupViewModel
 import com.nijika21.yourmoney.ui.backup.BackupRestoreSheetHost
 import com.nijika21.yourmoney.ui.backup.BackupViewModel
+import com.nijika21.yourmoney.ui.budget.BudgetScreen
+import com.nijika21.yourmoney.ui.category.CategoryRulesScreen
+import com.nijika21.yourmoney.ui.talangan.TalanganScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
 import com.nijika21.yourmoney.ui.detail.TransactionSheetHost
@@ -114,6 +119,10 @@ object Destination {
     const val EDIT_RECOVERY = "edit_recovery"
     const val PERMISSION_READINESS = "permission_readiness"
     const val PARSER_RULES = "parser_rules"
+    const val BUDGET = "budget"
+    const val CATEGORIES = "categories"
+    const val TALANGAN = "talangan"
+    const val AUTO_BACKUP = "auto_backup"
 
     fun ringkasanBulanan(yearMonth: String? = null): String =
         if (yearMonth.isNullOrBlank()) RINGKASAN_BASE else "$RINGKASAN_BASE?yearMonth=$yearMonth"
@@ -210,6 +219,9 @@ fun YourMoneyNavGraph(
                 val reminderPromptViewModel: ReminderPromptViewModel = hiltViewModel()
                 val reminderPromptState by reminderPromptViewModel.uiState.collectAsStateWithLifecycle()
                 val dompetViewModel: DompetViewModel = hiltViewModel()
+                val autoBackupViewModel: AutoBackupViewModel = hiltViewModel()
+                val autoBackupConfig by autoBackupViewModel.config.collectAsStateWithLifecycle()
+                val autoBackupLabel = if (autoBackupConfig.enabled) autoBackupConfig.frequency.label else "Nonaktif"
                 var pendingTabAfterPop by rememberSaveable { mutableStateOf<NavTab?>(null) }
 
                 LaunchedEffect(dompetViewModel) {
@@ -388,6 +400,8 @@ fun YourMoneyNavGraph(
                                 onDismissDetectedWallet = homeViewModel::dismissDetectedWallet,
                                 onConfirmReview = homeViewModel::confirmReview,
                                 onIgnoreReview = homeViewModel::ignoreReview,
+                                onOpenBudget = { navController.navigate(Destination.BUDGET) { launchSingleTop = true } },
+                                onOpenTalangan = { navController.navigate(Destination.TALANGAN) { launchSingleTop = true } },
                                 focusSpotlightHero = tutorialActive && tutorialStep == 0,
                                 bottomBarClearance = bottomBarClearance,
                             )
@@ -472,6 +486,13 @@ fun YourMoneyNavGraph(
                             onOpenDiagnostics = {
                                 navController.navigate(Destination.DIAGNOSTICS) { launchSingleTop = true }
                             },
+                            budgetSummaryLabel = homeState.budgetSummaryLabel,
+                            openTalanganCount = homeState.openTalanganCount,
+                            autoBackupLabel = autoBackupLabel,
+                            onOpenBudget = { navController.navigate(Destination.BUDGET) { launchSingleTop = true } },
+                            onOpenCategories = { navController.navigate(Destination.CATEGORIES) { launchSingleTop = true } },
+                            onOpenTalangan = { navController.navigate(Destination.TALANGAN) { launchSingleTop = true } },
+                            onOpenAutoBackup = { navController.navigate(Destination.AUTO_BACKUP) { launchSingleTop = true } },
                             bottomBarClearance = bottomBarClearance,
                         )
                         }
@@ -520,6 +541,12 @@ fun YourMoneyNavGraph(
                     onSetWallet = sheetViewModel::setWalletId,
                     onSetWalletTujuan = sheetViewModel::setWalletTujuan,
                     onSetWaktu = sheetViewModel::setWaktu,
+                    onSetCategory = sheetViewModel::setCategory,
+                    onToggleTalangan = sheetViewModel::toggleTalangan,
+                    onOpenTalangan = {
+                        sheetViewModel.dismiss()
+                        navController.navigate(Destination.TALANGAN) { launchSingleTop = true }
+                    },
                     onSimpanPerubahan = sheetViewModel::simpanPerubahan,
                     onDismiss = sheetViewModel::dismiss,
                     onBuangPerubahan = sheetViewModel::buangPerubahan,
@@ -749,6 +776,8 @@ fun YourMoneyNavGraph(
                 onWaktu = viewModel::setWaktu,
                 onWallet = viewModel::setWallet,
                 onWalletTujuan = viewModel::setWalletTujuan,
+                onCategory = viewModel::setCategory,
+                onTalangan = viewModel::setTalangan,
                 onSimpan = viewModel::simpan,
                 onBatal = { navController.popBackStack() },
                 onBuangDraft = viewModel::buangDraft,
@@ -909,6 +938,48 @@ fun YourMoneyNavGraph(
                 onOpenUsageAccessSettings = onOpenUsageAccessSettings,
                 onOpenBatterySettings = onOpenBatterySettings,
                 onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.BUDGET,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            BudgetScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.CATEGORIES,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            CategoryRulesScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.TALANGAN,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            TalanganScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Destination.AUTO_BACKUP,
+            enterTransition = { subEnter() },
+            popExitTransition = { subExit() },
+        ) {
+            AutoBackupScreen(
+                onSuppressNextLock = onSuppressNextLock,
+                onBack = { navController.popBackStack() },
+                viewModel = autoBackupViewModel,
             )
         }
     }
