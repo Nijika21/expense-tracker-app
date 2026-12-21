@@ -6,9 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -28,9 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
@@ -57,6 +67,8 @@ import com.nijika21.yourmoney.domain.money.Rupiah
 import com.nijika21.yourmoney.ui.format.RupiahOffsets
 import com.nijika21.yourmoney.ui.theme.YourMoneyMotion
 import com.nijika21.yourmoney.ui.theme.YourMoneyTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -140,13 +152,26 @@ fun TactileSurface(
 ) {
     val haptics = YourMoneyTheme.haptics
     val dimens = YourMoneyTheme.dimens
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val depressed = pressed && enabled
+    val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
+    var pointerDown by remember { mutableStateOf(false) }
+    var visualPressed by remember { mutableStateOf(false) }
+    var downAtMs by remember { mutableLongStateOf(0L) }
+    var dispatching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(depressed) {
-        if (depressed) haptics.buttonPress()
+    LaunchedEffect(pointerDown, downAtMs) {
+        if (pointerDown) {
+            visualPressed = true
+            haptics.buttonPress()
+        } else {
+            val elapsed = System.currentTimeMillis() - downAtMs
+            val wait = (55L - elapsed).coerceAtLeast(0L)
+            if (wait > 0L) delay(wait)
+            visualPressed = false
+        }
     }
+
+    val depressed = visualPressed && enabled
 
     // Disabled buttons rest flush at the bottom (depth); enabling rises them up to 0.dp.
     val targetTravel = when {
@@ -159,15 +184,65 @@ fun TactileSurface(
         animationSpec = if (depressed) YourMoneyMotion.pressDownDp else YourMoneyMotion.keycapReboundDp,
         label = "tactileTravel",
     )
+    val renderedFaceColor = if (depressed) lerp(faceColor, Color.Black, 0.08f) else faceColor
 
     Box(
         modifier = modifier
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            ),
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (!enabled) disabled()
+                onClick {
+                    if (enabled) currentOnClick()
+                    enabled
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) {
+                    pointerDown = false
+                    return@pointerInput
+                }
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    downAtMs = System.currentTimeMillis()
+                    pointerDown = true
+                    var aborted = false
+                    val pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (change.isConsumed) {
+                            aborted = true
+                            break
+                        }
+                        if ((change.position - down.position).getDistance() > slop) {
+                            aborted = true
+                            break
+                        }
+                        val inside = change.position.x in 0f..size.width.toFloat() &&
+                            change.position.y in 0f..size.height.toFloat()
+                        if (!change.pressed) {
+                            if (!aborted && inside && !dispatching) {
+                                change.consume()
+                                val capturedDownAt = downAtMs
+                                dispatching = true
+                                scope.launch {
+                                    val elapsed = System.currentTimeMillis() - capturedDownAt
+                                    val wait = (45L - elapsed).coerceAtLeast(0L)
+                                    if (wait > 0L) delay(wait)
+                                    try {
+                                        currentOnClick()
+                                    } finally {
+                                        dispatching = false
+                                    }
+                                }
+                            }
+                            break
+                        }
+                    }
+                    pointerDown = false
+                }
+            },
     ) {
         if (enabled) {
             Box(
@@ -182,7 +257,7 @@ fun TactileSurface(
                 .fillMaxWidth()
                 .padding(bottom = depth)
                 .graphicsLayer { translationY = travel.toPx() }
-                .background(faceColor, shape)
+                .background(renderedFaceColor, shape)
                 .then(
                     if (borderColor.isSpecified) {
                         Modifier.border(dimens.hairline, borderColor, shape)

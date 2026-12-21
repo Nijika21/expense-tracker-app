@@ -1,7 +1,14 @@
 package com.nijika21.yourmoney.ui.nav
 
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -13,13 +20,22 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -30,13 +46,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -47,6 +68,7 @@ import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.nijika21.yourmoney.data.security.AppGateState
 import com.nijika21.yourmoney.domain.model.Jenis
+import com.nijika21.yourmoney.platform.notification.TxNotificationListenerService
 import com.nijika21.yourmoney.ui.backup.AutoBackupScreen
 import com.nijika21.yourmoney.ui.backup.AutoBackupViewModel
 import com.nijika21.yourmoney.ui.backup.BackupRestoreSheetHost
@@ -58,6 +80,7 @@ import com.nijika21.yourmoney.ui.talangan.TalanganScreen
 import com.nijika21.yourmoney.ui.cashentry.BlindQuickCashScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatScreen
 import com.nijika21.yourmoney.ui.cashentry.CatatViewModel
+import com.nijika21.yourmoney.ui.components.TonalButton
 import com.nijika21.yourmoney.ui.detail.TransactionSheetHost
 import com.nijika21.yourmoney.ui.detail.TransactionSheetViewModel
 import com.nijika21.yourmoney.ui.diagnostics.DiagnosticsScreen
@@ -69,6 +92,8 @@ import com.nijika21.yourmoney.ui.dompet.ReconcileSheetHost
 import com.nijika21.yourmoney.ui.dompet.WalletDetailSheetHost
 import com.nijika21.yourmoney.ui.home.HomeScreen
 import com.nijika21.yourmoney.ui.home.HomeViewModel
+import com.nijika21.yourmoney.ui.icons.YmIcon
+import com.nijika21.yourmoney.ui.icons.YourMoneyIcons
 import com.nijika21.yourmoney.ui.lainnya.LainnyaScreen
 import com.nijika21.yourmoney.ui.lainnya.ParserRulesScreen
 import com.nijika21.yourmoney.ui.lainnya.ParserRulesViewModel
@@ -148,12 +173,44 @@ object Destination {
 
 private enum class LockOverlayScreen { PIN, RECOVERY, RESET_PIN }
 
+private data class NavPermissionFlags(
+    val postNotificationsGranted: Boolean,
+    val notificationListenerGranted: Boolean,
+    val exactAlarmGranted: Boolean,
+    val batteryUnrestricted: Boolean,
+)
+
+private fun readNavPermissionFlags(context: Context): NavPermissionFlags {
+    val postNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+    val exactAlarm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+    } else {
+        true
+    }
+    val batteryOk = context.getSystemService(PowerManager::class.java)
+        ?.isIgnoringBatteryOptimizations(context.packageName) == true
+    return NavPermissionFlags(
+        postNotificationsGranted = postNotif,
+        notificationListenerGranted = TxNotificationListenerService.isEnabled(context),
+        exactAlarmGranted = exactAlarm,
+        batteryUnrestricted = batteryOk,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YourMoneyNavGraph(
     onOpenListenerSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit = {},
     onOpenUsageAccessSettings: () -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
+    onPromptStartupPermissions: () -> Unit = {},
+    permissionRefreshTick: Int = 0,
     onOpenBatterySettings: () -> Unit = {},
     onSuppressNextLock: () -> Unit = {},
     onRestartApp: () -> Unit = {},
@@ -225,6 +282,18 @@ fun YourMoneyNavGraph(
         }
     }
 
+    LaunchedEffect(gateState) {
+        if (gateState == AppGateState.SetupWizard || gateState == AppGateState.Unlocked) {
+            onPromptStartupPermissions()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (gateState == AppGateState.SetupWizard || gateState == AppGateState.Unlocked) {
+            onPromptStartupPermissions()
+        }
+    }
+
     Box(modifier.fillMaxSize()) {
         when (gateState) {
             AppGateState.Loading -> {
@@ -234,6 +303,9 @@ fun YourMoneyNavGraph(
             AppGateState.SetupWizard -> {
                 val setupVm: SetupWizardViewModel = hiltViewModel()
                 val setupState by setupVm.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(permissionRefreshTick) {
+                    setupVm.refreshReadiness()
+                }
                 SetupWizardScreen(
                     state = setupState,
                     onRefreshReadiness = setupVm::refreshReadiness,
@@ -352,6 +424,23 @@ fun YourMoneyNavGraph(
             val riwayatPaged = riwayatViewModel.pagedItems.collectAsLazyPagingItems()
             val tutorialPending by securityViewModel.tutorialPending.collectAsStateWithLifecycle()
 
+            var permFlags by remember { mutableStateOf(readNavPermissionFlags(context)) }
+            LaunchedEffect(permissionRefreshTick) {
+                permFlags = readNavPermissionFlags(context)
+            }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                permFlags = readNavPermissionFlags(context)
+            }
+            val reminderEnabled = reminderPromptState.enabled
+            val postNotifMissing = !permFlags.postNotificationsGranted
+            val listenerMissing = dompetState.hasNonCashWallets && !permFlags.notificationListenerGranted
+            val exactAlarmMissing = reminderEnabled && !permFlags.exactAlarmGranted
+            val batteryRestricted = !permFlags.batteryUnrestricted
+            val hasReminderPermissionIssue = reminderEnabled &&
+                (postNotifMissing || exactAlarmMissing || batteryRestricted)
+            val hasAnyPermissionIssue = postNotifMissing || listenerMissing || exactAlarmMissing || batteryRestricted
+            var showEmptyRemindersSheet by remember { mutableStateOf(false) }
+
             LaunchedEffect(riwayatViewModel) {
                 riwayatViewModel.events.collect { msg ->
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -434,12 +523,13 @@ fun YourMoneyNavGraph(
                                 state = homeState,
                                 pendingReminderCount = reminderPromptState.pendingCount,
                                 onOpenReminder = {
-                                    val route = when {
-                                        reminderPromptState.pendingCount > 1 -> Destination.REMINDER_QUEUE
-                                        reminderPromptState.pendingCount == 1 -> Destination.REMINDER_PROMPT
-                                        else -> Destination.REMINDER_SETTINGS
+                                    when {
+                                        reminderPromptState.pendingCount > 1 ->
+                                            navController.navigate(Destination.REMINDER_QUEUE) { launchSingleTop = true }
+                                        reminderPromptState.pendingCount == 1 ->
+                                            navController.navigate(Destination.REMINDER_PROMPT) { launchSingleTop = true }
+                                        else -> showEmptyRemindersSheet = true
                                     }
-                                    navController.navigate(route) { launchSingleTop = true }
                                 },
                                 onOpenTransaction = sheetViewModel::open,
                                 onAnswerDuplicate = homeViewModel::answerDuplicate,
@@ -558,6 +648,8 @@ fun YourMoneyNavGraph(
                             onOpenCategories = { navController.navigate(Destination.CATEGORIES) { launchSingleTop = true } },
                             onOpenTalangan = { navController.navigate(Destination.TALANGAN) { launchSingleTop = true } },
                             onOpenAutoBackup = { navController.navigate(Destination.AUTO_BACKUP) { launchSingleTop = true } },
+                            showReminderPermissionDot = hasReminderPermissionIssue,
+                            showSystemPermissionDot = hasAnyPermissionIssue,
                             bottomBarClearance = bottomBarClearance,
                         )
                         }
@@ -569,6 +661,7 @@ fun YourMoneyNavGraph(
                     pagerPosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                     pendingReminderCount = reminderPromptState.pendingCount,
                     fabMenuOpen = fabMenuOpen,
+                    showPermissionDot = hasAnyPermissionIssue,
                     suppressScrim = tutorialActive && tutorialStep == 2,
                     hasNonCashWallets = dompetState.hasNonCashWallets,
                     onSelectTab = { tab ->
@@ -617,6 +710,52 @@ fun YourMoneyNavGraph(
                     onBuangPerubahan = sheetViewModel::buangPerubahan,
                     onHapus = sheetViewModel::hapus,
                 )
+
+                if (showEmptyRemindersSheet) {
+                    val colors = YourMoneyTheme.colors
+                    val type = YourMoneyTheme.typography
+                    val shapes = YourMoneyTheme.shapes
+                    ModalBottomSheet(
+                        onDismissRequest = { showEmptyRemindersSheet = false },
+                        containerColor = colors.surface,
+                        shape = shapes.sheet,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = dimens.screenPadding)
+                                .navigationBarsPadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            YmIcon(
+                                icon = YourMoneyIcons.Bell,
+                                tint = colors.textSecondary,
+                                size = 28.dp,
+                            )
+                            Spacer(Modifier.height(dimens.gapM))
+                            Text(
+                                text = "Tidak ada pengingat hari ini",
+                                style = type.screenTitle,
+                                color = colors.textPrimary,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(dimens.gapS))
+                            Text(
+                                text = "Pengingat tunai yang belum dijawab akan muncul di sini.",
+                                style = type.body,
+                                color = colors.textSecondary,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(dimens.gapL))
+                            TonalButton(
+                                text = "Tutup",
+                                onClick = { showEmptyRemindersSheet = false },
+                                shape = shapes.controlCompact,
+                            )
+                            Spacer(Modifier.height(dimens.gapL))
+                        }
+                    }
+                }
 
                 WalletDetailSheetHost(
                     state = walletSheetState,
@@ -801,6 +940,9 @@ fun YourMoneyNavGraph(
         ) {
             val vm: ReminderSettingsViewModel = hiltViewModel()
             val settingsState by vm.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(permissionRefreshTick) {
+                vm.refreshPermissions()
+            }
 
             PengaturanPengingatScreen(
                 state = settingsState,
@@ -1007,6 +1149,9 @@ fun YourMoneyNavGraph(
         ) {
             val setupVm: SetupWizardViewModel = hiltViewModel()
             val setupState by setupVm.uiState.collectAsStateWithLifecycle()
+            LaunchedEffect(permissionRefreshTick) {
+                setupVm.refreshReadiness()
+            }
             PermissionReadinessScreen(
                 readiness = setupState.readiness,
                 onRefresh = setupVm::refreshReadiness,

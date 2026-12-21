@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -314,6 +315,7 @@ fun PengaturanPengingatScreen(
                                         title = label,
                                         value = "Aktifkan",
                                         valueAccent = true,
+                                        showAlertDot = true,
                                         shape = rowShape,
                                         onClick = action,
                                     )
@@ -416,6 +418,7 @@ private fun SettingRow(
     value: String,
     shape: Shape,
     valueAccent: Boolean = false,
+    showAlertDot: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = YourMoneyTheme.colors
@@ -435,6 +438,14 @@ private fun SettingRow(
             color = colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
+        if (showAlertDot) {
+            Box(
+                modifier = Modifier
+                    .size(dimens.dotSize)
+                    .background(colors.danger, CircleShape),
+            )
+            Spacer(Modifier.width(dimens.gapS))
+        }
         Text(
             value,
             style = type.label.copy(fontWeight = FontWeight.W700),

@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.Dp
  * without feeling rushed or sluggish.
  */
 object YourMoneyMotion {
-    const val PRESS_DOWN_MS = 85
+    const val PRESS_DOWN_MS = 35
     const val COLOR_MS = 280
     const val SHEET_SWAP_MS = 300
     const val ROUTE_ENTER_MS = 380

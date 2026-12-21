@@ -13,7 +13,7 @@ Your Money memproses notifikasi transaksi **100% lokal di perangkat** tanpa izin
 
 | Tier | Komponen | Cara Kerja |
 | --- | --- | --- |
-| **Tier 1** | 14 Built-in Parsers (`ParserRegistry`) | Parser khusus untuk 14 bank & e-wallet Indonesia. Mendukung format Bahasa Indonesia & Inggris, penyaringan promo, serta ekstraksi `reportedBalance` (saldo dari notifikasi). |
+| **Tier 1** | 15 Built-in Parsers (`ParserRegistry`) | Parser khusus untuk 15 bank & e-wallet (termasuk PayPal). Mendukung format Bahasa Indonesia & Inggris, penyaringan promo, serta ekstraksi `reportedBalance` (saldo dari notifikasi). |
 | **Tier 2** | Template Engine (`NotificationTemplateEngine`) | Jika format bank berubah atau pengguna menautkan aplikasi baru, pengguna dapat mengajarkan pola melalui **`Perlu dicek` → `Ingat pola notifikasi ini`**. Hanya menerima placeholder aman (`{NOMINAL}`, `{KETERANGAN}`, `{ABAIKAN}`) yang di-compile lewat `Regex.escape` (bebas ReDoS). |
 | **Tier 3** | Generic Fallback (`GenericFallbackExtractor`) | Menyiapkan draf nominal, arah (`Keluar`/`Masuk`), dan keterangan untuk notifikasi `UNRECOGNIZED` agar konfirmasi di **`Perlu dicek`** cukup 1 ketuk. |
 

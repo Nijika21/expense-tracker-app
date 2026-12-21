@@ -45,6 +45,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -135,20 +136,24 @@ fun SetupWizardScreen(
         initialPage = state.pageIndex.coerceIn(0, pages.lastIndex),
     ) { pages.size }
     var configuringPin by rememberSaveable { mutableStateOf(false) }
+    var lastSyncedPage by remember { mutableIntStateOf(pagerState.currentPage) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         onRefreshReadiness()
     }
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (state.pageIndex != pagerState.currentPage) {
-            onPageChanged(pagerState.currentPage)
+    LaunchedEffect(pagerState.settledPage) {
+        val settled = pagerState.settledPage
+        lastSyncedPage = settled
+        if (state.pageIndex != settled) {
+            onPageChanged(settled)
         }
     }
 
     LaunchedEffect(state.pageIndex, pages.size) {
         val target = state.pageIndex.coerceIn(0, pages.lastIndex)
-        if (target != pagerState.currentPage) {
+        if (target != lastSyncedPage && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
+            lastSyncedPage = target
             pagerState.animateScrollToPage(
                 target,
                 animationSpec = YourMoneyMotion.pagerTabSpring,
@@ -158,6 +163,8 @@ fun SetupWizardScreen(
 
     fun goToPage(page: Int) {
         val target = page.coerceIn(0, pages.lastIndex)
+        lastSyncedPage = target
+        onPageChanged(target)
         scope.launch {
             pagerState.animateScrollToPage(
                 target,
@@ -262,6 +269,7 @@ fun SetupWizardScreen(
 
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             userScrollEnabled = !state.finishing,
             modifier = Modifier.weight(1f),
         ) { page ->
@@ -916,6 +924,12 @@ private fun PageAutoCapture(
                         color = colors.masuk,
                     )
                 } else {
+                    Box(
+                        modifier = Modifier
+                            .size(dimens.dotSize)
+                            .background(colors.danger, CircleShape),
+                    )
+                    Spacer(Modifier.width(dimens.gapS))
                     Text(
                         text = "Opsional",
                         style = type.caption,
@@ -1485,6 +1499,12 @@ private fun PermissionRow(
         if (granted) {
             YmIcon(YourMoneyIcons.Check, tint = colors.masuk, size = 16.dp)
         } else {
+            Box(
+                modifier = Modifier
+                    .size(dimens.dotSize)
+                    .background(colors.danger, CircleShape),
+            )
+            Spacer(Modifier.width(dimens.gapS))
             Text(
                 "Aktifkan",
                 style = type.label.copy(fontWeight = FontWeight.W600),

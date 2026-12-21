@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -82,6 +84,8 @@ fun LainnyaScreen(
     onOpenCategories: () -> Unit = {},
     onOpenTalangan: () -> Unit = {},
     onOpenAutoBackup: () -> Unit = {},
+    showReminderPermissionDot: Boolean = false,
+    showSystemPermissionDot: Boolean = false,
     modifier: Modifier = Modifier,
     bottomBarClearance: Dp = 88.dp,
 ) {
@@ -129,6 +133,7 @@ fun LainnyaScreen(
                         icon = YourMoneyIcons.Bell,
                         title = "Pengingat tunai",
                         value = reminderTime,
+                        showAlertDot = showReminderPermissionDot,
                         shape = shapes.cardTop,
                         onClick = onOpenReminderSettings,
                     )
@@ -314,6 +319,7 @@ fun LainnyaScreen(
                     MenuRow(
                         icon = YourMoneyIcons.Battery,
                         title = "Izin & baterai",
+                        showAlertDot = showSystemPermissionDot,
                         shape = shapes.cardTop,
                         onClick = onOpenPermissionReadiness,
                     )
@@ -413,6 +419,7 @@ private fun MenuRow(
     onClick: () -> Unit,
     value: String? = null,
     badgeCount: Int = 0,
+    showAlertDot: Boolean = false,
     titleColor: Color = YourMoneyTheme.colors.textPrimary,
 ) {
     val colors = YourMoneyTheme.colors
@@ -441,6 +448,14 @@ private fun MenuRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (showAlertDot) {
+            Box(
+                modifier = Modifier
+                    .size(dimens.dotSize)
+                    .background(colors.danger, CircleShape),
+            )
+            Spacer(Modifier.width(dimens.gapS))
+        }
         if (badgeCount > 0) {
             Box(
                 modifier = Modifier

@@ -104,6 +104,7 @@ fun YourMoneyBottomNavOverlay(
     pagerPosition: () -> Float,
     pendingReminderCount: Int,
     fabMenuOpen: Boolean,
+    showPermissionDot: Boolean = false,
     suppressScrim: Boolean = false,
     hasNonCashWallets: Boolean = true,
     onSelectTab: (NavTab) -> Unit,
@@ -298,6 +299,7 @@ fun YourMoneyBottomNavOverlay(
                             tab = NavTab.LAINNYA,
                             selected = selectedTab == NavTab.LAINNYA,
                             showPendingDot = pendingReminderCount > 0,
+                            showPermissionDot = showPermissionDot,
                             onClick = { onSelectTab(NavTab.LAINNYA) },
                             modifier = Modifier.weight(1f),
                         )
@@ -453,6 +455,7 @@ private fun NavIconSlot(
     tab: NavTab,
     selected: Boolean,
     showPendingDot: Boolean,
+    showPermissionDot: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -493,13 +496,16 @@ private fun NavIconSlot(
                 NavTab.DOMPET -> AnimatedDompetIcon(selected = selected)
                 NavTab.LAINNYA -> AnimatedLainnyaIcon(selected = selected)
             }
-            if (showPendingDot) {
+            if (showPermissionDot || showPendingDot) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 4.dp, y = (-4).dp)
                         .size(YourMoneyTheme.dimens.dotSize)
-                        .background(YourMoneyTheme.colors.warning, CircleShape),
+                        .background(
+                            if (showPermissionDot) YourMoneyTheme.colors.danger else YourMoneyTheme.colors.warning,
+                            CircleShape,
+                        ),
                 )
             }
         }
